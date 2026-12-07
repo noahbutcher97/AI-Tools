@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { formatPeerListing, listPeers, loadPeers, sshEnvironment } from "./ssh-peers.mjs";
+import { formatPeerListing, listPeers, loadPeers, relayBundle, sshEnvironment } from "./ssh-peers.mjs";
 
 const config = {
   local: "desk",
@@ -90,4 +90,65 @@ test("a failed peer says what ssh said", async () => {
   });
   assert.equal(result.hosts[1].detail, "ssh: Could not resolve hostname tower[2J");
   assert.match(formatPeerListing(result), /^tower {2}unreachable: ssh: Could not resolve/m);
+});
+
+const boxConfig = {
+  local: "desk",
+  peers: [{ host: "box", ssh: "me@100.64.0.9", identity: "C:/keys/to_box", cli: "C:/Users/me/.cross-agent-relay/relay/cli.mjs", sync: true }],
+};
+
+test("a peer may name its own key, so ssh needs no config entry for it", async (t) => {
+  const config = loadPeers(file(t, boxConfig));
+  const calls = [];
+  await listPeers(config, { localList: local, run: async (command, args) => { calls.push(args); return { code: 0, stdout: peerReply() }; } });
+  const args = calls[0];
+  assert.equal(args[args.indexOf("-i") + 1], "C:/keys/to_box");
+  assert.ok(args.includes("IdentitiesOnly=yes"));
+});
+
+test("a synced peer with the current relay is listed in one call", async () => {
+  const calls = [];
+  const result = await listPeers(boxConfig, {
+    localList: local, bundle: { version: "v1", files: { "cli.mjs": "eA==" } },
+    run: async (command, args, input) => { calls.push({ args, input }); return { code: 0, stdout: peerReply() }; },
+  });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].input, undefined);
+  assert.equal(result.hosts[1].status, "ready");
+  assert.equal(result.hosts[1].synced, undefined);
+});
+
+test("a synced peer with an old or missing relay gets a fresh copy and is listed", async () => {
+  const calls = [];
+  const replies = [JSON.stringify({ needsSync: true, found: null }), JSON.stringify({ installed: "v2" }), peerReply()];
+  const result = await listPeers(boxConfig, {
+    localList: local, bundle: { version: "v2", files: { "cli.mjs": "eA==" } },
+    run: async (command, args, input) => { calls.push({ args, input }); return { code: 0, stdout: replies.shift() }; },
+  });
+  assert.equal(calls.length, 3);
+  assert.deepEqual(JSON.parse(calls[1].input), { files: { "cli.mjs": "eA==" } });
+  assert.equal(result.hosts[1].status, "ready");
+  assert.equal(result.hosts[1].synced, "v2");
+});
+
+test("a copy that does not install is reported instead of listing a stale relay", async () => {
+  const replies = [JSON.stringify({ needsSync: true, found: "v1" }), ""];
+  const result = await listPeers(boxConfig, {
+    localList: local, bundle: { version: "v2", files: {} },
+    run: async () => ({ code: replies.length === 1 ? 1 : 0, stdout: replies.shift() ?? "" }),
+  });
+  assert.equal(result.hosts[1].status, "sync_failed");
+  assert.equal(result.complete, false);
+});
+
+test("the copied relay is the runtime files only, versioned by their content", () => {
+  const first = relayBundle();
+  assert.ok(first.files["cli.mjs"] && first.files["antigravity-reader.mjs"] && first.files["private-spool.ps1"]);
+  assert.ok(Object.keys(first.files).every(name => !name.endsWith(".test.mjs") && !name.includes("/")));
+  assert.equal(relayBundle().version, first.version);
+  assert.match(first.version, /^[0-9a-f]{16}$/);
+});
+
+test("a peers file with an unsafe key path is refused", (t) => {
+  assert.throws(() => loadPeers(file(t, { ...boxConfig, peers: [{ ...boxConfig.peers[0], identity: "C:/k\" -oProxyCommand=x" }] })), /peers\.json/);
 });
