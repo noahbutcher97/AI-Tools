@@ -4,7 +4,9 @@ import { z } from "zod/v3";
 
 import { toolJsonResult } from "../../lib/tool-result.mjs";
 import { registerDiscordTools } from "../../bridges/discord/tools.mjs";
-import { getDiscordConfig, isValidTier } from "./config.mjs";
+import { getDiscordConfig, getModelConfig, getSearchConfig, isValidTier } from "./config.mjs";
+import { registerModelTools } from "./tools/models.mjs";
+import { registerSearchTools } from "./tools/search.mjs";
 
 const CORS_HEADERS = Object.freeze({
   "Access-Control-Allow-Origin": "*",
@@ -30,7 +32,7 @@ export function withCorsHeaders(response) {
 
 /**
  * Create a fresh, stateless McpServer scoped strictly to one connector tier.
- * - read-post: everyday connector (Discord full permissions in Phase 1; Search & ask-model in Phase 2)
+ * - read-post: everyday connector (Discord full perms + Search/Reader + Ask-another-model)
  * - write-deploy: isolated connector reserved for destructive/spending cloud/infra tools (Phase 3)
  */
 export function createHubServer(tier, env = {}, options = {}) {
@@ -39,11 +41,14 @@ export function createHubServer(tier, env = {}, options = {}) {
   }
 
   const enabledBridges = [];
+  let searchStatus = { search: [], read: [], research: [] };
+  let modelProviders = {};
+
   const server = new McpServer({
     name: `ai-tools-hub-${tier}`,
-    version: "1.0.0",
+    version: "1.1.0",
     description: tier === "read-post"
-      ? "Personal remote MCP hub (read-post connector)."
+      ? "Personal remote MCP hub (read-post connector: Discord, web search/reader, and cross-model queries)."
       : "Personal remote MCP hub (write-deploy connector for privileged/spending operations).",
   });
 
@@ -60,20 +65,46 @@ export function createHubServer(tier, env = {}, options = {}) {
       sleepImpl: options.sleepImpl,
     });
     enabledBridges.push("discord");
+
+    const searchReg = registerSearchTools(server, getSearchConfig(env), {
+      z,
+      fetchImpl: options.fetchImpl,
+    });
+    searchStatus = {
+      search: searchReg.searchProviders,
+      read: searchReg.readProviders,
+      research: searchReg.researchProviders,
+    };
+    if (searchReg.registered.length > 0) {
+      enabledBridges.push("search");
+    }
+
+    const modelCfg = getModelConfig(env);
+    const modelReg = registerModelTools(server, modelCfg.keys, {
+      z,
+      defaults: modelCfg.defaults,
+      fetchImpl: options.fetchImpl,
+    });
+    modelProviders = modelReg.modelProviders;
+    if (modelReg.registered.length > 0) {
+      enabledBridges.push("models");
+    }
   }
 
   server.tool(
     "hub_status",
-    "Show connector tier and enabled bridges on this remote MCP hub (never returns secrets).",
+    "Show connector tier, enabled bridges, search providers, and model providers on this remote MCP hub (never returns secrets).",
     {},
     async () => toolJsonResult({
       tier,
       enabledBridges,
+      searchProviders: searchStatus,
+      modelProviders,
       authMode: options.authMode || "unknown",
     }),
   );
 
-  return { server, enabledBridges };
+  return { server, enabledBridges, searchStatus, modelProviders };
 }
 
 /**

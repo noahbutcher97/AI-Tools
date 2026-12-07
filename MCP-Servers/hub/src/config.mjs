@@ -20,6 +20,39 @@ export function getDiscordConfig(env = {}) {
   };
 }
 
+export function getSearchConfig(env = {}) {
+  return {
+    kagi: String(env.KAGI_API_KEY || "").trim(),
+    brave: String(env.BRAVE_API_KEY || "").trim(),
+    tavily: String(env.TAVILY_API_KEY || "").trim(),
+    jina: String(env.JINA_API_KEY || "").trim(),
+    perplexity: String(env.PERPLEXITY_API_KEY || "").trim(),
+  };
+}
+
+export function getModelConfig(env = {}) {
+  return {
+    keys: {
+      openai: String(env.OPENAI_API_KEY || "").trim(),
+      gemini: String(env.GEMINI_API_KEY || "").trim(),
+      grok: String(env.GROK_API_KEY || "").trim(),
+      deepseek: String(env.DEEPSEEK_API_KEY || "").trim(),
+      kimi: String(env.KIMI_API_KEY || "").trim(),
+      perplexity: String(env.PERPLEXITY_API_KEY || "").trim(),
+      anthropic: String(env.ANTHROPIC_API_KEY || "").trim(),
+    },
+    defaults: {
+      openai: String(env.MODEL_DEFAULT_OPENAI || "").trim(),
+      gemini: String(env.MODEL_DEFAULT_GEMINI || "").trim(),
+      grok: String(env.MODEL_DEFAULT_GROK || "").trim(),
+      deepseek: String(env.MODEL_DEFAULT_DEEPSEEK || "").trim(),
+      kimi: String(env.MODEL_DEFAULT_KIMI || "").trim(),
+      perplexity: String(env.MODEL_DEFAULT_PERPLEXITY || "").trim(),
+      anthropic: String(env.MODEL_DEFAULT_ANTHROPIC || "").trim(),
+    },
+  };
+}
+
 export function getGitHubOAuthConfig(env = {}) {
   const clientId = String(env.GITHUB_CLIENT_ID || "").trim();
   const clientSecret = String(env.GITHUB_CLIENT_SECRET || "").trim();

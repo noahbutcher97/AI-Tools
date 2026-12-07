@@ -6,9 +6,9 @@ Design spec: [docs/superpowers/specs/2026-12-05-remote-mcp-hub-design.md](../../
 
 ## Connectors
 
-| Endpoint | Purpose | Phase 1 tools |
+| Endpoint | Purpose | Enabled tools |
 |---|---|---|
-| `https://<hub-host>/read-post/mcp` | Everyday connector added across web, mobile, Duet, Dots, CLIs, and IDEs | Full Discord bot toolset (19 tools incl. `discord_request`) + `hub_status` |
+| `https://<hub-host>/read-post/mcp` | Everyday connector added across web, mobile, Duet, Dots, CLIs, and IDEs | Full Discord bot toolset (19 tools incl. `discord_request`), Search & Web Reader (`web_search`, `web_read`, `web_research`), Ask-Another-Model (`ask_model`, `ask_models_compare`, `list_provider_models`), and `hub_status` |
 | `https://<hub-host>/write-deploy/mcp` | Privileged connector reserved for future destructive/spending cloud/infra services | `hub_status` (Phase 3 will add RunPod / R2 / Spaces / ComfyUI write tools) |
 
 `perforce` and `relay` are permanently excluded from this hub.

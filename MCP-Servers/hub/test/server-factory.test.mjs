@@ -106,6 +106,52 @@ test("handleMcpHttpRequest serves stateless Streamable HTTP JSON responses for r
   );
 });
 
+test("read-post registers search and model tools when Phase 2 secrets are configured and hub_status hides secrets", async () => {
+  const env = {
+    DISCORD_BOT_TOKEN: "secret-discord",
+    BRAVE_API_KEY: "secret-brave",
+    JINA_API_KEY: "secret-jina",
+    PERPLEXITY_API_KEY: "secret-pplx",
+    OPENAI_API_KEY: "secret-openai",
+    GEMINI_API_KEY: "secret-gemini",
+  };
+
+  const listResp = await handleMcpHttpRequest(
+    jsonRpcRequest("https://hub.example/read-post/mcp", {
+      jsonrpc: "2.0",
+      id: 10,
+      method: "tools/list",
+      params: {},
+    }),
+    "read-post",
+    env,
+  );
+  assert.equal(listResp.status, 200);
+  const names = (await listResp.json()).result.tools.map((t) => t.name);
+  for (const expected of ["web_search", "web_read", "web_research", "ask_model", "ask_models_compare", "list_provider_models"]) {
+    assert.ok(names.includes(expected), `expected tool ${expected} to be registered`);
+  }
+
+  const statusResp = await handleMcpHttpRequest(
+    jsonRpcRequest("https://hub.example/read-post/mcp", {
+      jsonrpc: "2.0",
+      id: 11,
+      method: "tools/call",
+      params: { name: "hub_status", arguments: {} },
+    }),
+    "read-post",
+    env,
+  );
+  const statusText = await statusResp.text();
+  for (const secret of Object.values(env)) {
+    assert.ok(!statusText.includes(secret), "hub_status must never leak secret values");
+  }
+  const parsed = JSON.parse(JSON.parse(statusText).result.content[0].text);
+  assert.deepEqual(parsed.enabledBridges, ["discord", "search", "models"]);
+  assert.deepEqual(parsed.searchProviders.search, ["brave", "jina"]);
+  assert.deepEqual(Object.keys(parsed.modelProviders).sort(), ["gemini", "openai", "perplexity"]);
+});
+
 test("hub source code never imports relay or perforce bridges", () => {
   const files = readdirSync(srcDir).filter((f) => f.endsWith(".mjs"));
   assert.ok(files.length > 0);
