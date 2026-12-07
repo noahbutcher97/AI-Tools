@@ -6,7 +6,6 @@ import { execFile } from "node:child_process";
 import path from "node:path";
 
 const EXECUTABLES = {
-  "antigravity": "Antigravity desktop app",
   "cursor": "Cursor",
   "cursor-agent": "Cursor",
   "gemini": "Gemini CLI",

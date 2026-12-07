@@ -3,6 +3,7 @@
 // Each conversation gets <root>/presence/<conversationId>.lock. The files stay
 // behind after the process exits, so existence says nothing: a conversation is
 // live while a process still holds its lock open.
+// The desktop app holds the lock only while a conversation is open in it.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";

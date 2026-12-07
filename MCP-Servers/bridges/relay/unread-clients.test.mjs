@@ -20,7 +20,7 @@ test("running clients the relay has no reader for are named once each", () => {
     mine("Cursor.exe", "Cursor.exe"),
     mine("Cursor.exe", "Cursor.exe --type=renderer"),
     mine("Antigravity.exe"),
-  ]).noReader, ["Antigravity desktop app", "Cursor", "Gemini CLI", "Grok", "Grok Bot", "Hermes", "opencode"]);
+  ]).noReader, ["Cursor", "Gemini CLI", "Grok", "Grok Bot", "Hermes", "opencode"]);
 });
 
 test("a look-alike path or a shell that only mentions a client is not that client", () => {
