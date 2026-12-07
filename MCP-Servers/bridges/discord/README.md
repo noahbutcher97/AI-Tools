@@ -1,43 +1,51 @@
 # Discord MCP Bridge
 
-Local stdio MCP bridge for Discord guild, channel, and message operations using a Discord bot token.
+Discord MCP bridge for guild, channel, message, thread, role, member, webhook, invite, and REST API v10 operations using a Discord bot token.
+
+The tool definitions live in `tools.mjs` (`registerDiscordTools(server, config, options)`) with zero filesystem dependencies so both the local stdio server (`server.mjs`) and the remote hub (`MCP-Servers/hub/`) share one implementation.
 
 ## Requirements
 
 - Node.js 18 or newer.
 - A Discord application with a bot user.
-- The bot installed into each target server with the least permissions needed for your workflow.
+- The bot installed into each target server with the permissions needed for your workflow.
 
 ## Discord Setup
 
 1. Open the Discord Developer Portal: https://discord.com/developers/applications
 2. Create or open an application.
-3. Open the Bot page and reset/copy the bot token.
-4. Store the token through the AI-Tools installer. Do not commit it.
-5. Open Installation or OAuth2 settings and create a server install link with the `bot` scope.
-6. Grant only the permissions the bridge needs:
-   - View Channels
-   - Read Message History
-   - Send Messages, only if `discord_send_message` is needed
-7. Install the bot into the target server.
-8. Optionally set `DISCORD_ALLOWED_GUILD_IDS` to a comma-separated list of server IDs. This keeps guild-scoped tools from reading or writing outside the allowlist.
+3. Open the Bot page and copy the bot token.
+4. Store the token through the AI-Tools installer (`.mcp.local.json`) or Worker secrets. Do not commit it.
+5. Open Installation or OAuth2 settings and install the bot into target servers with the permissions you want it to exercise.
+6. Optionally set `DISCORD_ALLOWED_GUILD_IDS` to a comma-separated list of server IDs to restrict guild-scoped operations. Leave unset to allow all guilds the bot belongs to.
 
-## Message Content
+## Message Content & Privileged Intents
 
-Discord can omit message content for bots that do not have the privileged Message Content intent and matching channel permissions. The bridge still returns the API response, but `discord_get_channel_messages` adds a warning when messages are present with empty content and no embeds or attachments.
-
-Only enable the Message Content intent if your use case needs message text. Keep the bridge configured with the narrowest server/channel permissions that satisfy the workflow.
+Discord can omit message content or guild member lists unless the bot has the matching Privileged Gateway Intents (`MESSAGE_CONTENT`, `GUILD_MEMBERS`) enabled in the Discord Developer Portal and channel permissions. `discord_get_channel_messages` adds a warning when messages return with empty content and no embeds or attachments.
 
 ## Tools
 
-- `connection_info`: show authenticated bot identity and the configured guild allowlist.
+- `connection_info`: show authenticated bot identity and configured guild allowlist.
 - `discord_list_guilds`: list guilds the bot belongs to and mark allowlist status.
+- `discord_get_guild`: inspect guild details, scheduled events, or audit logs.
 - `discord_get_guild_channels`: list channels in one guild.
 - `discord_get_channel`: get one channel by ID.
+- `discord_manage_channel`: create, edit, or delete channels/categories and permission overwrites.
 - `discord_get_channel_messages`: read recent channel messages.
-- `discord_send_message`: send a channel message.
+- `discord_get_message`: get a single message by ID.
+- `discord_send_message`: send a message (text, embeds, replies, optional mentions).
+- `discord_edit_message`: edit an existing bot message.
+- `discord_delete_message`: delete one message or bulk-delete 2–100 recent messages.
+- `discord_manage_pins`: list, pin, or unpin channel messages.
+- `discord_manage_reactions`: add, remove, or list reactions on a message.
+- `discord_manage_threads`: create threads/forum posts, list active/archived threads, join/leave, and manage thread members.
+- `discord_manage_webhooks`: list, create, or delete channel webhooks.
+- `discord_manage_roles`: list, create, edit, or delete guild roles and assign/remove roles on members.
+- `discord_manage_members`: list, search, get, or modify guild members (nickname, roles, timeout, mute, deaf).
+- `discord_manage_invites`: list, create, or delete channel/guild invites.
+- `discord_request`: generic Discord REST API v10 passthrough for any endpoint the bot's Discord permissions allow.
 
-`discord_send_message` suppresses mentions by default with `allowed_mentions: { "parse": [] }`. Set `allowMentions: true` and pass `allowedMentionsJson` only when mention parsing is intentional.
+`discord_send_message` and `discord_edit_message` suppress mentions by default (`allowed_mentions: { "parse": [] }`). Set `allowMentions: true` and pass `allowedMentionsJson` when mention parsing is intentional.
 
 ## Installer Fields
 
@@ -52,12 +60,6 @@ Run local tests:
 cd MCP-Servers/bridges/discord
 npm test
 npm audit --omit=dev --audit-level=moderate
-```
-
-Validate credentials through the installer:
-
-```powershell
-node Installers/MCP-Suite/Scripts/install.mjs --workspace=D:/tmp/discord-live-smoke --bridges=discord --non-interactive --field=DISCORD_BOT_TOKEN=$env:DISCORD_BOT_TOKEN
 ```
 
 ## References

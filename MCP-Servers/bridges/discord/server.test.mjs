@@ -6,6 +6,8 @@ import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
+import { DISCORD_TOOL_NAMES } from "./tools.mjs";
+
 const bridgeDir = dirname(fileURLToPath(import.meta.url));
 
 test("Discord MCP server registers the expected tool surface", async () => {
@@ -27,14 +29,7 @@ test("Discord MCP server registers the expected tool surface", async () => {
     const result = await client.listTools();
     assert.deepEqual(
       result.tools.map((tool) => tool.name).sort(),
-      [
-        "connection_info",
-        "discord_get_channel",
-        "discord_get_channel_messages",
-        "discord_get_guild_channels",
-        "discord_list_guilds",
-        "discord_send_message",
-      ],
+      [...DISCORD_TOOL_NAMES].sort(),
     );
   } finally {
     await client.close();

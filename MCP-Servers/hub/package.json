@@ -1,0 +1,24 @@
+{
+  "name": "ai-tools-remote-mcp-hub",
+  "version": "1.0.0",
+  "description": "Personal remote MCP hub on Cloudflare Workers with OAuth 2.1, static Bearer auth, and read-post / write-deploy connector isolation.",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "deploy:dry-run": "wrangler deploy --dry-run",
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "@cloudflare/workers-oauth-provider": "^1.4.0",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "zod": "^4.0.0"
+  },
+  "devDependencies": {
+    "wrangler": "^4.171.1"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

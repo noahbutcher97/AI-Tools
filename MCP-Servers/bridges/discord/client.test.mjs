@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { DiscordClient, parseAllowedGuildIds, parseAllowedMentionsInput } from "./client.mjs";
+import {
+  DiscordClient,
+  encodeEmoji,
+  parseAllowedGuildIds,
+  parseAllowedMentionsInput,
+  parseJsonInput,
+} from "./client.mjs";
 
 function jsonResponse(status, body, headers = {}) {
   return {
@@ -184,4 +190,74 @@ test("request retries one Discord 429 using retry_after", async () => {
   assert.deepEqual(result, { id: "bot-1" });
   assert.equal(calls.length, 2);
   assert.deepEqual(sleeps, [250]);
+});
+
+test("encodeEmoji handles unicode and custom Discord emoji formats", () => {
+  assert.equal(encodeEmoji("🔥"), encodeURIComponent("🔥"));
+  assert.equal(encodeEmoji("<:party:123456>"), encodeURIComponent("party:123456"));
+  assert.equal(encodeEmoji("<a:spin:999>"), encodeURIComponent("spin:999"));
+  assert.throws(() => encodeEmoji("../bad"), /Invalid Discord emoji/);
+});
+
+test("parseJsonInput validates JSON strings and passes empty through", () => {
+  assert.equal(parseJsonInput("", "payloadJson"), undefined);
+  assert.deepEqual(parseJsonInput('{"name":"general"}', "payloadJson"), { name: "general" });
+  assert.throws(() => parseJsonInput("{bad", "payloadJson"), /payloadJson must be valid JSON/);
+});
+
+test("rawRequest blocks path escape and enforces optional guild allowlist", async () => {
+  const calls = [];
+  const client = new DiscordClient({
+    token: "token",
+    allowedGuildIds: "guild-1",
+    fetchImpl: async (url, opts) => {
+      calls.push({ url, opts });
+      return jsonResponse(200, { ok: true });
+    },
+  });
+
+  await assert.rejects(() => client.rawRequest("https://evil.example/steal"), /Invalid Discord API path/);
+  await assert.rejects(() => client.rawRequest("//evil.example/steal"), /Invalid Discord API path/);
+  await assert.rejects(() => client.rawRequest("/../other"), /escapes base URL/);
+  await assert.rejects(
+    () => client.rawRequest("/guilds/guild-2/emojis"),
+    /guild 'guild-2' is not in DISCORD_ALLOWED_GUILD_IDS/,
+  );
+  assert.equal(calls.length, 0);
+
+  const ok = await client.rawRequest("/guilds/guild-1/emojis", {
+    method: "POST",
+    body: { name: "test" },
+    auditLogReason: "added by bot",
+  });
+  assert.deepEqual(ok, { ok: true });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].opts.headers["X-Audit-Log-Reason"], "added%20by%20bot");
+});
+
+test("expanded write methods send expected REST v10 requests without allowlist overhead", async () => {
+  const calls = [];
+  const client = new DiscordClient({
+    token: "token",
+    fetchImpl: async (url, opts) => {
+      calls.push({ url, opts });
+      return jsonResponse(204, null);
+    },
+  });
+
+  await client.addReaction("ch-1", "msg-1", "<:ok:42>");
+  await client.deleteMessage("ch-1", "msg-1", { auditLogReason: "cleanup" });
+  await client.addGuildMemberRole("g-1", "u-1", "r-1");
+  await client.bulkDeleteMessages("ch-1", ["1", "2"]);
+
+  assert.equal(calls.length, 4);
+  assert.equal(calls[0].url, "https://discord.com/api/v10/channels/ch-1/messages/msg-1/reactions/ok%3A42/@me");
+  assert.equal(calls[0].opts.method, "PUT");
+  assert.equal(calls[1].url, "https://discord.com/api/v10/channels/ch-1/messages/msg-1");
+  assert.equal(calls[1].opts.method, "DELETE");
+  assert.equal(calls[1].opts.headers["X-Audit-Log-Reason"], "cleanup");
+  assert.equal(calls[2].url, "https://discord.com/api/v10/guilds/g-1/members/u-1/roles/r-1");
+  assert.equal(calls[2].opts.method, "PUT");
+  assert.equal(calls[3].url, "https://discord.com/api/v10/channels/ch-1/messages/bulk-delete");
+  assert.deepEqual(JSON.parse(calls[3].opts.body), { messages: ["1", "2"] });
 });

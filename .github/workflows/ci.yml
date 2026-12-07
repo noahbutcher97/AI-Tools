@@ -149,3 +149,24 @@ jobs:
         run: |
           cd MCP-Servers/bridges/${{ matrix.bridge }}
           npm ci --dry-run
+
+  hub-tests:
+    name: Remote MCP hub tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '20'
+      - name: Install Discord bridge and hub deps
+        run: |
+          cd MCP-Servers/bridges/discord && npm ci --ignore-scripts
+          cd ../../hub && npm ci --ignore-scripts
+      - name: Validate hub lockfile
+        run: |
+          cd MCP-Servers/hub
+          npm ci --dry-run
+      - name: Run hub unit tests
+        run: |
+          cd MCP-Servers/hub
+          npm test
