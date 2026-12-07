@@ -3126,5 +3126,41 @@
       "disposition": "Accepted for structural checks. The protocol is a project instruction. GitHub main had no required checks or branch rules at review time, and desktop qualification remains open.",
       "next": "For the first separate visible worker on each desktop, verify the interactive window, assignment receipt, durable result and return to the original coordinator before recording that route as qualified."
     }
+  },
+  {
+    "id": "relay-recovery-default-review",
+    "revision": "cd146703063a27c07fce15760b7aaf5220bb83d2",
+    "worker": "independent recovery storage reviewer",
+    "coordinator": "relay coordinator",
+    "scope": "Read-only review of the default recovery path change, the Claude refusal hint and their regression tests, against the private storage requirements in the Private failure recovery section.",
+    "acceptance": "Confirm or refute the root cause (an existing shared state directory with inherited grants fails the private parent check), check that the new default keeps every private storage guarantee on Windows and Linux, and report any case where a recovery copy becomes readable by another account or a refusal is lost.",
+    "state": "assigned"
+  },
+  {
+    "id": "relay-recovery-default-walkthrough",
+    "revision": "cd146703063a27c07fce15760b7aaf5220bb83d2",
+    "worker": "constrained Claude Code Haiku operator",
+    "coordinator": "relay coordinator",
+    "scope": "Run operator-walkthrough.mjs --agent claude-target on the pre-fix and fixed CLI. Synthetic profile and recorded delegate; no real session is woken.",
+    "acceptance": "On the fixed CLI the operator delivers to the named Claude Code session once, wakes no other session, and claims arrival only with transcript proof.",
+    "state": "assigned"
+  },
+  {
+    "id": "relay-claude-delivery-proof-local",
+    "revision": "cd146703063a27c07fce15760b7aaf5220bb83d2",
+    "worker": "disposable Claude Code target session on the initiating desktop",
+    "coordinator": "relay coordinator",
+    "scope": "Start a disposable low-cost Claude Code session in a private scratch workspace, address it with the relay CLI through the delegate, and confirm arrival.",
+    "acceptance": "Relay transcript proof reports delivered for one probe, the target transcript holds exactly one matching peer record, and the target session itself reports the text it received.",
+    "state": "assigned"
+  },
+  {
+    "id": "relay-claude-delivery-proof-peer",
+    "revision": "cd146703063a27c07fce15760b7aaf5220bb83d2",
+    "worker": "disposable Claude Code target session on the owner's peer desktop",
+    "coordinator": "relay coordinator",
+    "scope": "Start a disposable low-cost Claude Code session on the owner's peer desktop, address it from the initiating desktop through the SSH peer route with the delegate, and confirm arrival on the peer.",
+    "acceptance": "The peer's transcript proof reports delivered for one probe, the peer's target transcript holds exactly one matching peer record, and the target session reports the text it received.",
+    "state": "assigned"
   }
 ]
