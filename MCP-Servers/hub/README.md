@@ -73,7 +73,7 @@ Update each row only after testing from the real client:
 
 | Client | Endpoint | Auth Tested | Status |
 |---|---|---|---|
-| Claude Desktop / `claude.ai` (+ mobile & Claude Duet) | `/read-post/mcp` | OAuth 2.1 (CIMD + GitHub owner pin) | Connected & verified in Worker logs (2026-12-07); awaiting live Discord tool-call check |
+| Claude Desktop / `claude.ai` / Claude Code (+ mobile & Claude Duet) | `/read-post/mcp` | OAuth 2.1 (CIMD + GitHub owner pin) | **Qualified live (2026-12-07)** — end-to-end `connection_info`, `discord_list_guilds`, `discord_get_guild_channels`, `discord_get_channel_messages` verified |
 | ChatGPT (+ mobile & OpenAI Dots) | `/read-post/mcp` | OAuth 2.1 (CIMD + GitHub owner pin) | Connected (`initialize` + `tools/list` 200 OK, 2026-12-07); awaiting live Discord tool-call check |
 | Gemini Connected Apps (+ mobile) | `/read-post/mcp` | OAuth 2.1 (DCR + GitHub owner pin) | Connected (`initialize` + `tools/list` 200 OK, 2026-12-07); awaiting live Discord tool-call check |
 | Grok Connectors (+ mobile) | `/read-post/mcp` | OAuth 2.1 (DCR + GitHub owner pin) | Connected (`initialize` + `tools/list` 200 OK, 2026-12-07); awaiting live Discord tool-call check |

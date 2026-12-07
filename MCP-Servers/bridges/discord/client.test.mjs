@@ -261,3 +261,18 @@ test("expanded write methods send expected REST v10 requests without allowlist o
   assert.equal(calls[3].url, "https://discord.com/api/v10/channels/ch-1/messages/bulk-delete");
   assert.deepEqual(JSON.parse(calls[3].opts.body), { messages: ["1", "2"] });
 });
+
+test("request invokes fetch without binding DiscordClient as this (Cloudflare Workers safety)", async () => {
+  const client = new DiscordClient({
+    token: "token",
+    fetchImpl: async function strictFetch() {
+      if (this && this !== globalThis) {
+        throw new TypeError("Illegal invocation: function called with incorrect 'this' reference.");
+      }
+      return jsonResponse(200, { id: "bot-1" });
+    },
+  });
+
+  const user = await client.getCurrentUser();
+  assert.deepEqual(user, { id: "bot-1" });
+});

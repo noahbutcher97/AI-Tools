@@ -34,6 +34,7 @@ export function encodeEmoji(value) {
   return encodeURIComponent(normalized);
 }
 
+const DEFAULT_FETCH = (...args) => globalThis.fetch(...args);
 const DEFAULT_SLEEP = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function readJsonSafe(resp) {
@@ -91,10 +92,10 @@ function buildApiUrl(baseUrl, path, queryParams = {}) {
 }
 
 export class DiscordClient {
-  constructor({ token, allowedGuildIds = "", fetchImpl = fetch, sleepImpl = DEFAULT_SLEEP }) {
+  constructor({ token, allowedGuildIds = "", fetchImpl = DEFAULT_FETCH, sleepImpl = DEFAULT_SLEEP }) {
     this.baseUrl = "https://discord.com/api/v10";
     this.token = token;
-    this.fetch = fetchImpl;
+    this.fetch = fetchImpl === globalThis.fetch ? DEFAULT_FETCH : fetchImpl;
     this.sleep = sleepImpl;
     this.allowedGuildIds = parseAllowedGuildIds(allowedGuildIds);
   }
@@ -124,7 +125,8 @@ export class DiscordClient {
       fetchOpts.body = JSON.stringify(body);
     }
 
-    const resp = await this.fetch(url.toString(), fetchOpts);
+    const doFetch = this.fetch;
+    const resp = await doFetch(url.toString(), fetchOpts);
     if (resp.status === 429 && retry) {
       const json = await readJsonSafe(resp);
       const retryAfter = Number(json?.retry_after ?? resp.headers?.get?.("Retry-After") ?? 1);
