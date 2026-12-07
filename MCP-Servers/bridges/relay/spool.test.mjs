@@ -139,6 +139,11 @@ test("the default recovery copy is saved when the shared state directory already
     assert.equal(result.spooled, "~/.cross-agent-relay/recovery/spool.log");
     assert.ok(fs.readFileSync(path.join(state, "recovery", "spool.log"), "utf8").includes(body));
     assert.equal(fs.existsSync(path.join(state, "spool.log")), false);
+    // Negative control: the earlier default, directly in the shared directory.
+    const earlier = await sendMessage({ to: "fixture", message: body, claudeSessionsDir: home, codexHome: home,
+      spoolPath: path.join(state, "spool.log") });
+    assert.equal(earlier.spoolState, "unavailable");
+    assert.equal(fs.existsSync(path.join(state, "spool.log")), false);
   } finally {
     if (saved === undefined) delete process.env.RELAY_SPOOL; else process.env.RELAY_SPOOL = saved;
   }

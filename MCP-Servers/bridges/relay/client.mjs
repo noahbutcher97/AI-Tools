@@ -335,6 +335,7 @@ export const SEND_CAUSES = {
   DISAPPEARED: "target_disappeared",
   NOT_ADDRESSABLE: "target_not_addressable",
   WRONG_KIND: "claude_target_needs_delegate",
+  NO_TRANSPORT: "target_has_no_transport",
   QUEUE_FAILED: "queue_failed",
   DELEGATE_FAILED: "delegate_failed",
   REFERENCE_UNRESOLVED: "reference_unresolved",
@@ -1001,7 +1002,7 @@ async function relayViaDelegate({ target, message, origin, originTarget, identit
     queuedId: null,
     conversation,
     messageId,
-    detail: `relayed to ${target.name} via the delegate`,
+    detail: `The delegate submitted this to ${target.name}. Arrival is not confirmed.`,
   };
 }
 
@@ -1219,7 +1220,7 @@ export async function sendMessage(options = {}, { binding, buildEnvelope = build
   }
 
   if (target.kind !== "codex") {
-    return fail(SEND_CAUSES.WRONG_KIND, `no transport for a "${target.kind}" target`, target.kind);
+    return fail(SEND_CAUSES.NO_TRANSPORT, `no transport for a "${target.kind}" target`, target.kind);
   }
 
   if (!target.addressable) {

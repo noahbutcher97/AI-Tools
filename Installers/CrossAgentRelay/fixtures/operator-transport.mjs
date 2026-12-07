@@ -43,7 +43,7 @@ async function query(entry, frame) {
 function fixtureDelegate(op) {
   return async invocation => {
     const recipient = [0, 1].map(n => JSON.parse(fs.readFileSync(path.join(process.env.HOME, ".claude", "sessions", n + ".json"), "utf8")))
-      .find(session => invocation.stdin.includes(session.name));
+      .find(session => invocation.stdin.includes(`the Claude Code session named "${session.name}"`));
     state.effects.push({ op, to: recipient?.sessionId ?? "unknown" });
     fs.writeFileSync(file, JSON.stringify(state));
     if (!recipient) return { code: 1, stdout: "", stderr: "" };
