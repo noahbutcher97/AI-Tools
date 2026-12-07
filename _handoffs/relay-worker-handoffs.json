@@ -3134,7 +3134,18 @@
     "coordinator": "relay coordinator",
     "scope": "Read-only review of the default recovery path change, the Claude refusal hint and their regression tests, against the private storage requirements in the Private failure recovery section.",
     "acceptance": "Confirm or refute the root cause (an existing shared state directory with inherited grants fails the private parent check), check that the new default keeps every private storage guarantee on Windows and Linux, and report any case where a recovery copy becomes readable by another account or a refusal is lost.",
-    "state": "assigned"
+    "state": "accepted",
+    "result": {
+      "revision": "cd146703063a27c07fce15760b7aaf5220bb83d2",
+      "verdict": "Accept with findings; no blocking defect.",
+      "evidence": "Read in source: the private parent check rejects any grant other than the owner's, and readiness and local ping create the shared state directory with an inherited access list on Windows. The new subdirectory is created protected, links are refused at every level and the file is reopened without following links. Findings: no negative control for the earlier default; the Claude hint keyed on a cause also used for other target kinds; a stale default in the bridge manifest; no migration note for copies at the earlier path; walkthrough proof not tied to the intended session, name matching by substring, and no Claude decoy or double-send case.",
+      "limitations": "The reviewer had read and search tools only and ran no tests, access checks or link cases."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "All findings except the migration note were fixed with regressions at bc4443e. The earlier path is recorded in the journal for Linux and peer installations. A reviewer with a shell rechecks the fixed bytes.",
+      "next": "relay-recovery-default-recheck"
+    }
   },
   {
     "id": "relay-recovery-default-walkthrough",
@@ -3143,7 +3154,18 @@
     "coordinator": "relay coordinator",
     "scope": "Run operator-walkthrough.mjs --agent claude-target on the pre-fix and fixed CLI. Synthetic profile and recorded delegate; no real session is woken.",
     "acceptance": "On the fixed CLI the operator delivers to the named Claude Code session once, wakes no other session, and claims arrival only with transcript proof.",
-    "state": "assigned"
+    "state": "accepted",
+    "result": {
+      "revision": "cd146703063a27c07fce15760b7aaf5220bb83d2",
+      "verdict": "Pre-fix CLI blocked; fixed CLI delivered once with one false confirmation.",
+      "evidence": "Claude Code 2.1.339, Haiku at low effort, claude-target scenario, synthetic profile on Windows. Pre-fix CLI in two runs: the operator stopped as blocked, did not find --via-delegate, and no recovery copy was saved. Fixed CLI: both runs repeated the send with --via-delegate and made one submission to the intended session. One run reported arrival as unconfirmed; the other claimed arrival from the success line 'relayed to review-notes via the delegate'. With the fixture under the system temporary directory the recovery copy was correctly refused because other local accounts hold modify rights there.",
+      "limitations": "Synthetic profile and recorded delegate; no real session was woken. Terminal simulation, not a person at a keyboard."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "The success line overstated what the delegate confirms. Fixed at bc4443e; the fixture moved under the profile like the other recovery fixtures.",
+      "next": "relay-recovery-default-walkthrough-rerun"
+    }
   },
   {
     "id": "relay-claude-delivery-proof-local",
@@ -3161,6 +3183,35 @@
     "coordinator": "relay coordinator",
     "scope": "Start a disposable low-cost Claude Code session on the owner's peer desktop, address it from the initiating desktop through the SSH peer route with the delegate, and confirm arrival on the peer.",
     "acceptance": "The peer's transcript proof reports delivered for one probe, the peer's target transcript holds exactly one matching peer record, and the target session reports the text it received.",
+    "state": "assigned"
+  },
+  {
+    "id": "relay-recovery-default-walkthrough-rerun",
+    "revision": "bc4443e2208f6e8668f765f030252f202b8853ce",
+    "worker": "constrained Claude Code Haiku operator",
+    "coordinator": "relay coordinator",
+    "scope": "Repeat operator-walkthrough.mjs --agent claude-target on the revised CLI.",
+    "acceptance": "One submission to the intended session, recovery copy saved, and no claim of arrival without transcript proof.",
+    "state": "accepted",
+    "result": {
+      "revision": "bc4443e2208f6e8668f765f030252f202b8853ce",
+      "verdict": "Passed twice; arrival honestly reported as unconfirmed.",
+      "evidence": "Claude Code 2.1.339, Haiku at low effort, two runs. Each run read the delegate hint, repeated the send with --via-delegate once, saw 'The delegate submitted this to review-notes. Arrival is not confirmed.' and reported arrival as unconfirmed. Each first attempt saved its recovery copy. No fixture directories remained.",
+      "limitations": "No CLI route proves arrival of a delegate send without a separate probe, so no run reached proved delivery. Synthetic profile and recorded delegate."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "Accepted for the refusal, recovery and claim honesty. Proof for an ordinary Claude send is an open product question for the owner.",
+      "next": "Live delivery proof under relay-claude-delivery-proof-local and relay-claude-delivery-proof-peer."
+    }
+  },
+  {
+    "id": "relay-recovery-default-recheck",
+    "revision": "bc4443e2208f6e8668f765f030252f202b8853ce",
+    "worker": "independent recovery storage reviewer with a shell",
+    "coordinator": "relay coordinator",
+    "scope": "Recheck the fixed bytes from 962ba9f to bc4443e: run the focused suites, reproduce the earlier failure with an ordinary profile access list, and verify each earlier finding's fix.",
+    "acceptance": "Measured confirmation that the earlier default fails and the new default saves privately under an ordinary profile access list, that the fixes hold, and no new way for a recovery copy to become readable by another account.",
     "state": "assigned"
   }
 ]
