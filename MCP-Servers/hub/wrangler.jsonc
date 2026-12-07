@@ -24,7 +24,9 @@
 	"vars": {
 		"HUB_ORIGIN": "https://ai-tools-mcp-hub.posner-noah.workers.dev",
 		"ALLOWED_GITHUB_USER_ID": "58443849",
-		"DISCORD_ALLOWED_GUILD_IDS": ""
+		"DISCORD_ALLOWED_GUILD_IDS": "",
+		"HUB_ENABLE_SEARCH": "false",
+		"HUB_ENABLE_MODELS": "false"
 	},
 	"triggers": {
 		"crons": [

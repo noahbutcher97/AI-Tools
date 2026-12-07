@@ -9,6 +9,17 @@ export function isValidTier(tier) {
   return CONNECTOR_TIERS.includes(tier);
 }
 
+export function isFlagEnabled(value) {
+  return /^(1|true|yes|on)$/i.test(String(value ?? "").trim());
+}
+
+export function getHubFeatureFlags(env = {}) {
+  return {
+    enableSearch: isFlagEnabled(env.HUB_ENABLE_SEARCH),
+    enableModels: isFlagEnabled(env.HUB_ENABLE_MODELS),
+  };
+}
+
 export function getDiscordConfig(env = {}) {
   const token = String(env.DISCORD_BOT_TOKEN || "").trim();
   if (!token) {

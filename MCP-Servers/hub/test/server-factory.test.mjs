@@ -106,9 +106,32 @@ test("handleMcpHttpRequest serves stateless Streamable HTTP JSON responses for r
   );
 });
 
-test("read-post registers search and model tools when Phase 2 secrets are configured and hub_status hides secrets", async () => {
+test("read-post keeps search and model tools disabled unless HUB_ENABLE_* flags are true", async () => {
+  const envWithSecretsOnly = {
+    DISCORD_BOT_TOKEN: "secret-discord",
+    BRAVE_API_KEY: "secret-brave",
+    OPENAI_API_KEY: "secret-openai",
+  };
+  const offResp = await handleMcpHttpRequest(
+    jsonRpcRequest("https://hub.example/read-post/mcp", {
+      jsonrpc: "2.0",
+      id: 9,
+      method: "tools/list",
+      params: {},
+    }),
+    "read-post",
+    envWithSecretsOnly,
+  );
+  const offNames = (await offResp.json()).result.tools.map((t) => t.name);
+  assert.ok(!offNames.includes("web_search"), "web_search must stay off when HUB_ENABLE_SEARCH is unset/false");
+  assert.ok(!offNames.includes("ask_model"), "ask_model must stay off when HUB_ENABLE_MODELS is unset/false");
+});
+
+test("read-post registers search and model tools when Phase 2 flags and secrets are enabled and hub_status hides secrets", async () => {
   const env = {
     DISCORD_BOT_TOKEN: "secret-discord",
+    HUB_ENABLE_SEARCH: "true",
+    HUB_ENABLE_MODELS: "true",
     BRAVE_API_KEY: "secret-brave",
     JINA_API_KEY: "secret-jina",
     PERPLEXITY_API_KEY: "secret-pplx",

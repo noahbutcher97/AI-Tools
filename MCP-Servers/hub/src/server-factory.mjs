@@ -4,7 +4,13 @@ import { z } from "zod/v3";
 
 import { toolJsonResult } from "../../lib/tool-result.mjs";
 import { registerDiscordTools } from "../../bridges/discord/tools.mjs";
-import { getDiscordConfig, getModelConfig, getSearchConfig, isValidTier } from "./config.mjs";
+import {
+  getDiscordConfig,
+  getHubFeatureFlags,
+  getModelConfig,
+  getSearchConfig,
+  isValidTier,
+} from "./config.mjs";
 import { registerModelTools } from "./tools/models.mjs";
 import { registerSearchTools } from "./tools/search.mjs";
 
@@ -66,28 +72,33 @@ export function createHubServer(tier, env = {}, options = {}) {
     });
     enabledBridges.push("discord");
 
-    const searchReg = registerSearchTools(server, getSearchConfig(env), {
-      z,
-      fetchImpl: options.fetchImpl,
-    });
-    searchStatus = {
-      search: searchReg.searchProviders,
-      read: searchReg.readProviders,
-      research: searchReg.researchProviders,
-    };
-    if (searchReg.registered.length > 0) {
-      enabledBridges.push("search");
+    const flags = getHubFeatureFlags(env);
+    if (flags.enableSearch) {
+      const searchReg = registerSearchTools(server, getSearchConfig(env), {
+        z,
+        fetchImpl: options.fetchImpl,
+      });
+      searchStatus = {
+        search: searchReg.searchProviders,
+        read: searchReg.readProviders,
+        research: searchReg.researchProviders,
+      };
+      if (searchReg.registered.length > 0) {
+        enabledBridges.push("search");
+      }
     }
 
-    const modelCfg = getModelConfig(env);
-    const modelReg = registerModelTools(server, modelCfg.keys, {
-      z,
-      defaults: modelCfg.defaults,
-      fetchImpl: options.fetchImpl,
-    });
-    modelProviders = modelReg.modelProviders;
-    if (modelReg.registered.length > 0) {
-      enabledBridges.push("models");
+    if (flags.enableModels) {
+      const modelCfg = getModelConfig(env);
+      const modelReg = registerModelTools(server, modelCfg.keys, {
+        z,
+        defaults: modelCfg.defaults,
+        fetchImpl: options.fetchImpl,
+      });
+      modelProviders = modelReg.modelProviders;
+      if (modelReg.registered.length > 0) {
+        enabledBridges.push("models");
+      }
     }
   }
 
