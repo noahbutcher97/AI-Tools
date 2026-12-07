@@ -1343,9 +1343,11 @@ function defaultClaudeProjectsDir() {
 
 // Measured: D:\DevTools\AI-Tools is filed as D--DevTools-AI-Tools, and
 // D:\DevTools\AI-Tools\MCP-Servers\bridges\relay as the same with each
-// separator replaced. Every character outside [A-Za-z0-9_.-] becomes a dash.
+// separator replaced. A folder named .worktrees and one named relay_probe_dir
+// were filed with "-" in place of "." and "_", so every character other than a
+// letter or digit becomes a dash.
 export function encodeProjectDir(cwd) {
-  return String(cwd || "").replace(/[^A-Za-z0-9_.-]/g, "-");
+  return String(cwd || "").replace(/[^A-Za-z0-9]/g, "-");
 }
 
 async function resolveClaudeReference(target, options, re, limit) {
