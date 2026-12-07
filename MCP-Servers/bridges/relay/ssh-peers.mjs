@@ -170,6 +170,9 @@ export async function peerEffect(config, action, selector, options = {}, { run =
   }
   const argv = to !== undefined ? [action, to, "--json"]
     : [action, `--id=${id}`, ...(adapter === undefined ? [] : [`--adapter=${adapter}`]), "--json"];
+  // Claude sessions take relay messages only through a short-lived Claude
+  // delegate on their own machine; pass on the caller's permission to start it.
+  if (options.allowDelegate) argv.push("--via-delegate");
   if (action === "send") {
     if (options.dryRun) argv.push("--dry-run");
     if (options.kind && options.kind !== "notice") argv.push("--kind", options.kind);

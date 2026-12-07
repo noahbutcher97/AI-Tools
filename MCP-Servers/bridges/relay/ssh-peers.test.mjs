@@ -239,3 +239,12 @@ test("a name that the peer's command line would read as an option is refused her
   const result = await peerEffect(config, "send", { host: "tower", to: "--all-hosts" }, { message: "hi" }, { run: async () => assert.fail() });
   assert.equal(result.cause, "invalid_address");
 });
+
+test("permission to use the Claude delegate is passed on to the peer, and only when given", async () => {
+  const seen = [];
+  const run = async (c, a, input) => { seen.push(JSON.parse(input).argv); return { code: 0, stdout: sent }; };
+  await peerEffect(config, "send", { host: "tower", to: "here" }, { message: "hi", allowDelegate: true }, { run });
+  await peerEffect(config, "ping", { host: "tower", id: "b" }, { allowDelegate: true }, { run });
+  await peerEffect(config, "send", { host: "tower", to: "here" }, { message: "hi" }, { run });
+  assert.deepEqual(seen, [["send", "here", "--json", "--via-delegate"], ["ping", "--id=b", "--json", "--via-delegate"], ["send", "here", "--json"]]);
+});
