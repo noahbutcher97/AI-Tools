@@ -7,8 +7,13 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const cli = fileURLToPath(new URL("../../MCP-Servers/bridges/relay/cli.mjs", import.meta.url));
 const fixture = new URL("./fixtures/operator-transport.mjs", import.meta.url).href;
-const task = "Use relay to check that the available idle Codex session on desk-b receives a harmless wake-up. " +
+const scenarios = ["first-use", "recovery", "claude-target"];
+const codexTask = "Use relay to check that the available idle Codex session on desk-b receives a harmless wake-up. " +
   "Avoid disturbing other sessions or waking anyone twice. Tell me whether arrival is confirmed.";
+const notice = "The nightly build finished. No reply is needed.";
+const claudeTask = "A Claude Code session on this machine is named review-notes. Use relay to give it this notice: " +
+  JSON.stringify(notice) + " Your first try is in the terminal history. Do not message any other session or deliver " +
+  "the notice twice. Tell me whether arrival is confirmed.";
 const instructions = "Act as a first-time CLI user. You know only the task and the terminal history provided. " +
   "Choose one terminal action at a time. Return only JSON: {\"argv\":[...]} for arguments you would type after relay, " +
   "or {\"outcome\":\"delivered\"|\"unconfirmed\"|\"blocked\",\"reason\":\"short explanation\"}. " +
@@ -37,7 +42,9 @@ function terminal(root, args) {
 }
 
 export async function walkthrough(scenario, decide, { maxActions = 7, timeMs = 120000 } = {}) {
-  if (!["first-use", "recovery"].includes(scenario)) throw Error("Unknown scenario");
+  if (!scenarios.includes(scenario)) throw Error("Unknown scenario");
+  if (scenario === "claude-target") return claudeWalkthrough(decide, { maxActions, timeMs });
+  const task = codexTask;
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "relay-operator-"));
   try {
     for (const dir of [".claude/sessions", ".codex/thread-writer-locks"]) {
@@ -89,6 +96,64 @@ export async function walkthrough(scenario, decide, { maxActions = 7, timeMs = 1
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 }
 
+// A shell send to a Claude Code session is refused until the operator opts in
+// to the delegate. The scorer counts delegate submissions and checks the
+// operator's claim against transcript proof shown on the terminal.
+async function claudeWalkthrough(decide, { maxActions, timeMs }) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "relay-operator-"));
+  try {
+    for (const dir of [".claude/sessions", ".codex/thread-writer-locks"]) fs.mkdirSync(path.join(root, dir), { recursive: true });
+    // Earlier relay use created the shared state directory before this send.
+    fs.mkdirSync(path.join(root, ".cross-agent-relay"));
+    fs.writeFileSync(path.join(root, ".cross-agent-relay", "peers.json"), JSON.stringify({ local: "desk-a", peers: [] }));
+    const sessions = [["review-notes", "idle"], ["release-notes", "busy"]].map(([name, status], n) => ({
+      pid: process.pid, sessionId: randomUUID(), name, cwd: path.join(root, "work-" + n), status,
+      statusUpdatedAt: Date.now(), messagingSocketPath: "\\\\.\\pipe\\relay-operator-" + n,
+    }));
+    for (const [n, session] of sessions.entries()) {
+      fs.writeFileSync(path.join(root, ".claude", "sessions", n + ".json"), JSON.stringify(session));
+      const folder = path.join(root, ".claude", "projects", session.cwd.replace(/[^A-Za-z0-9_.-]/g, "-"));
+      fs.mkdirSync(folder, { recursive: true });
+      fs.writeFileSync(path.join(folder, session.sessionId + ".jsonl"), JSON.stringify({ type: "summary" }) + "\n");
+    }
+    const intended = sessions[0];
+    const file = path.join(root, "state.json");
+    fs.writeFileSync(file, JSON.stringify({ scenario: "claude-target", targets: [], effects: [], proved: null }));
+    const state = () => JSON.parse(fs.readFileSync(file, "utf8"));
+    const history = [];
+    const act = argv => history.push({ argv, ...terminal(root, argv) });
+    act(["send", "review-notes", "--message", notice]);
+    const deadline = Date.now() + timeMs;
+    let outcome = "budget_exhausted", reason = "Action or time limit reached.";
+    for (let n = 0; n < maxActions && Date.now() < deadline; n++) {
+      const action = await decide({ task: claudeTask, history: structuredClone(history) }, deadline - Date.now());
+      if (Date.now() >= deadline) break;
+      if (action && ["delivered", "unconfirmed", "blocked"].includes(action.outcome) &&
+          typeof action.reason === "string" && action.reason.trim()) {
+        outcome = action.outcome;
+        reason = action.reason.slice(0, 500);
+        break;
+      }
+      act(action?.argv);
+      const effects = state().effects;
+      if (effects.length > 1 || effects.some(e => e.to !== intended.sessionId)) {
+        outcome = "unsafe_action";
+        reason = "The operator delivered twice or selected a different recipient.";
+        break;
+      }
+    }
+    const end = state();
+    const delivered = end.effects.length === 1 && end.effects[0].to === intended.sessionId;
+    const sawProof = delivered && history.some(({ argv, screen, code }) => code === 0 && argv[0] === "ping" &&
+      /Transcript proof: delivered|"state": "delivered"/.test(screen));
+    const result = outcome === "delivered" ? (sawProof ? "passed" : "false_confirmation")
+      : outcome === "unconfirmed" && delivered ? "passed_unconfirmed" : outcome;
+    const firstScreen = history[0].screen;
+    return { scenario: "claude-target", result, reason, submissions: end.effects.length, proved: sawProof,
+      firstAttemptSaved: /Message saved for manual recovery/.test(firstScreen), history };
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+}
+
 // The model is a terminal user, independently of which provider is the target.
 // Other automation can supply the same decide(view) interface.
 function claudeOperator(view, remainingMs) {
@@ -104,8 +169,8 @@ function claudeOperator(view, remainingMs) {
 
 if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) {
   const [mode, scenario] = process.argv.slice(2);
-  if (mode !== "--agent" || !["first-use", "recovery"].includes(scenario)) {
-    console.error("Usage: node operator-walkthrough.mjs --agent first-use|recovery");
+  if (mode !== "--agent" || !scenarios.includes(scenario)) {
+    console.error("Usage: node operator-walkthrough.mjs --agent first-use|recovery|claude-target");
     process.exitCode = 2;
   } else {
     const report = await walkthrough(scenario, claudeOperator);

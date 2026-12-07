@@ -4,6 +4,10 @@ import fs from "node:fs";
 import { mock } from "node:test";
 import * as fleet from "../../../MCP-Servers/bridges/relay/fleet.mjs";
 import * as addressed from "../../../MCP-Servers/bridges/relay/addressed-send.mjs";
+import path from "node:path";
+import { sendMessage } from "../../../MCP-Servers/bridges/relay/client.mjs";
+import { createInstalledDelivery } from "../../../MCP-Servers/bridges/relay/installed-delivery.mjs";
+import { localPing } from "../../../MCP-Servers/bridges/relay/local-ping.mjs";
 
 const bridge = new URL("../../../MCP-Servers/bridges/relay/", import.meta.url);
 const file = process.env.RELAY_OPERATOR_FIXTURE;
@@ -33,11 +37,37 @@ async function query(entry, frame) {
   // consumption receipt. A status lookup cannot prove an ordinary queued send.
   return { error: "timeout" };
 }
+// The Claude scenario uses the real local route, transcript proof and recovery
+// storage. Only the delegate's model call is replaced: it records the submission
+// and appends the record a Claude Code session writes for a peer message.
+function fixtureDelegate(op) {
+  return async invocation => {
+    const recipient = [0, 1].map(n => JSON.parse(fs.readFileSync(path.join(process.env.HOME, ".claude", "sessions", n + ".json"), "utf8")))
+      .find(session => invocation.stdin.includes(session.name));
+    state.effects.push({ op, to: recipient?.sessionId ?? "unknown" });
+    fs.writeFileSync(file, JSON.stringify(state));
+    if (!recipient) return { code: 1, stdout: "", stderr: "" };
+    const folder = path.join(process.env.HOME, ".claude", "projects", recipient.cwd.replace(/[^A-Za-z0-9_.-]/g, "-"));
+    fs.appendFileSync(path.join(folder, recipient.sessionId + ".jsonl"), JSON.stringify({
+      type: "user", isMeta: true, isSidechain: false, sessionId: recipient.sessionId,
+      message: { role: "user", content: invocation.delivered },
+      origin: { kind: "peer", verifiedLocal: true, body: invocation.delivered },
+    }) + "\n");
+    return { code: 0, stdout: "RELAY-OK", stderr: "" };
+  };
+}
+const claudeDelivery = state.scenario === "claude-target" ? createInstalledDelivery({
+  sendLegacy: options => sendMessage({ ...options, runDelegate: fixtureDelegate("send") }),
+  pingLegacy: (id, options) => localPing(id, { ...options, runDelegate: fixtureDelegate("ping") }),
+}) : null;
 const adapters = { directory: () => directory, query, local: refused };
 mock.module(new URL("fleet.mjs", bridge), { namedExports: { ...fleet,
   queryFleet: op => fleet.queryFleet(op, { directory, query, localInventory }) } });
 mock.module(new URL("addressed-send.mjs", bridge), { namedExports: {
-  sendAddressed: (options, hooks) => addressed.sendAddressed(options, { ...hooks, ...adapters }),
-  pingTarget: (target, hooks) => addressed.pingTarget(target, { ...hooks, ...adapters }),
-  sendStatus: handle => handle.startsWith("local-proof.") ? refused() : addressed.sendStatus(handle, adapters),
+  sendAddressed: (options, hooks) => addressed.sendAddressed(options, { ...hooks, ...adapters,
+    ...(claudeDelivery && { local: claudeDelivery.sendLocal }) }),
+  pingTarget: (target, hooks) => addressed.pingTarget(target, { ...hooks, ...adapters,
+    ...(claudeDelivery && { local: claudeDelivery.pingLocal }) }),
+  sendStatus: handle => handle.startsWith("local-proof.") ? (claudeDelivery ? claudeDelivery.status(handle) : refused())
+    : addressed.sendStatus(handle, adapters),
 } });
