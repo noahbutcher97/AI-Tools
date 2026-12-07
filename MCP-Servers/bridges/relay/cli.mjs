@@ -25,13 +25,14 @@ import { checkReadiness, fleetReadiness, loadedBuild, readReadiness } from "./re
 import { resolveCallerIdentity, resolveWatchCaller } from "./identity.mjs";
 import { receive } from "./receive.mjs";
 import { inventory, queryFleet } from "./fleet.mjs";
+import { activePeers, formatPeerListing, listPeers } from "./ssh-peers.mjs";
 
 const help = `Usage: relay <command> [options]
 
   list                         List sessions in the current workspace
   list --scope all             List sessions in all local workspaces
   list --json                  Show raw session IDs and coverage for each local reader
-  list --all-hosts             List sessions on enrolled machines
+  list --all-hosts             List sessions on enrolled machines or SSH peers
   resolve --id LITERAL [--adapter KEY] [--host LABEL] [--json]
                                Look up an exact session ID locally or on one enrolled host
   send <target> --message TEXT Send a notice; --dry-run previews the destination
@@ -178,6 +179,15 @@ async function main() {
     return;
   }
 
+  const peers = options.allHosts && options.command === "list" ? activePeers() : null;
+  if (peers) {
+    const result = await listPeers(peers, {
+      localList: () => listInstalledTargets({ scope: options.explicitScope || "all", cwd: options.cwd || process.cwd() }),
+    });
+    console.log(options.json ? JSON.stringify(result, null, 2) : formatPeerListing(result));
+    process.exitCode = result.complete ? 0 : 3;
+    return;
+  }
   if (options.allHosts) {
     const result = await queryFleet(options.command === "list" ? "inventory" : "probe", {
       localInventory: () => inventory({ scope: options.explicitScope || "all", cwd: options.cwd || process.cwd() }),

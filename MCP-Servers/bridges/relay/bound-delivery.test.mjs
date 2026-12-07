@@ -270,7 +270,7 @@ test("the final Codex survey distinguishes a discoverable ID from an eligible qu
     let opens = 0;
     let submissions = 0;
     let changed = false;
-    const local = createLocalAddresses({ root: () => profile, additionalAdapters: [{
+    const local = createLocalAddresses({ listingReaders: [], runningClients: async () => ({ noReader: [], otherAccounts: [], codexRunning: false }), root: () => profile, additionalAdapters: [{
       kind: "peer", async enumerate() {
         if (opens === 2 && !changed && scenario === "final peer enumeration") {
           withdrawRollout();

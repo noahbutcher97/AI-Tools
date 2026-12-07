@@ -10,6 +10,7 @@ import { pingTarget, sendAddressed, sendStatus } from "./addressed-send.mjs";
 import { addressedEffect } from "./addressed-effect.mjs";
 import { resolveCallerIdentity, resolveWatchCaller } from "./identity.mjs";
 import { inventory, queryFleet } from "./fleet.mjs";
+import { activePeers, formatPeerListing, listPeers } from "./ssh-peers.mjs";
 import { fleetReadiness, loadedBuild, readReadiness } from "./readiness.mjs";
 
 // Cross-agent relay — MCP face (spec 4.1, 4.4).
@@ -65,11 +66,20 @@ server.tool(
   async ({ scope, cwd, all_hosts = false }, extra) => {
     if (all_hosts) {
       try {
+        const peers = activePeers();
+        if (peers) {
+          const result = await listPeers(peers, {
+            localList: () => listInstalledTargets({ scope: scope || "all", cwd: cwd || process.cwd() }),
+          });
+          return toolJsonResult({ ...result, rendered: formatPeerListing(result) });
+        }
         return toolJsonResult(await queryFleet("inventory", {
           localInventory: () => inventory({ scope: scope || "all", cwd: cwd || process.cwd() }),
         }));
-      } catch {
-        return toolJsonResult({ ok: false, cause: "directory_unavailable" });
+      } catch (error) {
+        // peers.json errors name the file and the shape it needs.
+        const detail = error.message.startsWith("peers.json") ? error.message : undefined;
+        return toolJsonResult({ ok: false, cause: "directory_unavailable", ...(detail && { detail }) });
       }
     }
     scope ??= "cwd";
@@ -81,6 +91,7 @@ server.tool(
       targets: result.targets,
       warnings: result.warnings,
       complete: result.complete,
+      unread: result.unread,
       inventory: result.inventory,
       rendered: formatTargets(result),
       // A listing is a snapshot: both registries turn over in minutes, and a

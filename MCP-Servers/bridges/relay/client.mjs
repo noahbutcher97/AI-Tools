@@ -1637,6 +1637,7 @@ export function formatTargets({ targets = [], warnings = [], inventory = [], com
   for (const t of targets) {
     const state = t.status === "idle" && t.idleFor !== null ? `idle ${formatDuration(t.idleFor)}` : t.status;
     const bits = [`${t.name || t.id}`, `[${t.kind}]`, state];
+    if (t.title) bits.push(`"${t.title}"`);
     if (t.turns !== null && t.turns !== undefined) bits.push(`${t.turns} turns`);
     if (t.cwd) bits.push(t.cwd);
     lines.push(bits.join("  "));
@@ -1697,6 +1698,8 @@ function projectLocalInventory(kind, result, hasRoute) {
       kind, id: row.id, name: null, cwd: inventoryText(row.cwd, 32767) ? row.cwd : null,
       status: ["idle", "busy"].includes(row.status) ? row.status : "unknown",
       idleFor: null, turns: null, pid: null, startedAt: null,
+      // Display only: send never resolves a title.
+      ...(inventoryText(row.title, 256) && { title: row.title }),
       addressable: hasRoute ? null : false,
       reason: hasRoute ? "Delivery route installed, eligibility unchecked. Use relay send --dry-run or relay_send with dry_run to check." : "local inventory only",
     });

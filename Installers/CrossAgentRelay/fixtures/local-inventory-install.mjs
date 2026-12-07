@@ -45,6 +45,9 @@ export const installedAdapters = fixtureRoot ? [recorder, {
 const local = createLocalAddresses({
   root: () => fixtureRoot || path.join(process.env.USERPROFILE, "CrossAgentRelay"),
   additionalAdapters: installedAdapters,
+  // The synthetic profile must not depend on what this machine is running.
+  listingReaders: [],
+  runningClients: async () => ({ noReader: [], otherAccounts: [], codexRunning: false }),
 });
 export const listInstalledTargets = local.list;
 export const localHostLabel = local.hostLabel;

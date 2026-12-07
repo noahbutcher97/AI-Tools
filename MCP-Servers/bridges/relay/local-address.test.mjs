@@ -22,7 +22,7 @@ function setup(t) {
   }));
   const write = (name, record) => fs.writeFileSync(path.join(root, name), JSON.stringify(record));
   write("inventory-adapters.json", { enabled: ["sample"] });
-  return { local: createLocalAddresses({ root: () => root, additionalAdapters: readers }), write, calls };
+  return { local: createLocalAddresses({ listingReaders: [], runningClients: async () => ({ noReader: [], otherAccounts: [], codexRunning: false }), root: () => root, additionalAdapters: readers }), write, calls };
 }
 
 test("local list and exact lookup use the same installed readers before and after enrollment", async t => {
@@ -83,7 +83,7 @@ function changingInstallation(t, { change, during = 2, present = true }) {
     ready: () => true,
     submit() { submissions++; return { ok: true }; },
   }));
-  const addresses = createLocalAddresses({ root: () => root, additionalAdapters: adapters });
+  const addresses = createLocalAddresses({ listingReaders: [], runningClients: async () => ({ noReader: [], otherAccounts: [], codexRunning: false }), root: () => root, additionalAdapters: adapters });
   const dispatch = createInstalledDelivery({
     resolve: addresses.resolve, adapters, sendLegacy() { legacyCalls++; return { ok: true }; },
   });

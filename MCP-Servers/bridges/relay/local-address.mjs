@@ -1,9 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
-import { createLocalInventory } from "./client.mjs";
+import { createAntigravityReader } from "./antigravity-reader.mjs";
+import { createLocalInventory, sharesWorkspace } from "./client.mjs";
 import { exactKeys, HOST, matches } from "./delivery-protocol.mjs";
 import { installationRoot } from "./fleet.mjs";
 import { installedReaders } from "./installed-readers.mjs";
+import { runningUnreadClients } from "./unread-clients.mjs";
 
 function readOptional(root, file) {
   try {
@@ -39,24 +41,53 @@ const resolutionDetails = {
 // Only installation code supplies readers and the configuration root. Both
 // public faces re-read the enabled set for each request.
 export function createLocalAddresses({ root = installationRoot, additionalAdapters = installedReaders,
-  survey = (installed, selector, options) => installed.resolve(selector, options) } = {}) {
-  function readers(dir) {
+  survey = (installed, selector, options) => installed.resolve(selector, options),
+  // Listing-only readers never take part in resolution, so one that fails or
+  // misreads cannot block or misdirect a send.
+  listingReaders = [createAntigravityReader()], runningClients = runningUnreadClients } = {}) {
+  function readers(dir, extra = []) {
     const config = readOptional(dir, "inventory-adapters.json");
-    if (config === undefined) return createLocalInventory(additionalAdapters);
+    if (config === undefined) return createLocalInventory([...additionalAdapters, ...extra]);
     if (!exactKeys(config, ["enabled"]) || !Array.isArray(config.enabled)) {
       throw new Error("invalid inventory configuration");
     }
-    return createLocalInventory(additionalAdapters, config.enabled);
+    return createLocalInventory([...additionalAdapters, ...extra], [...config.enabled, ...extra.map(r => r.kind)]);
+  }
+
+  function gaps(scan, everything) {
+    if (scan === null) return { unread: null, warnings: ["could not check for running agents that relay cannot list"] };
+    const unread = [];
+    const warnings = [];
+    for (const client of scan.noReader) {
+      unread.push(client);
+      warnings.push(`${client} is running, but relay cannot list its sessions`);
+    }
+    for (const client of scan.otherAccounts) {
+      unread.push(`${client} under another account`);
+      warnings.push(`${client} is running under another Windows account; relay cannot list those sessions`);
+    }
+    // Codex threads are listed only while a turn holds their writer lock.
+    if (scan.codexRunning && !everything.some(row => row.kind === "codex")) {
+      unread.push("Codex idle threads");
+      warnings.push("Codex is running, but relay lists only Codex threads in the middle of a turn");
+    }
+    return { unread, warnings };
   }
 
   async function list(options) {
     let inventory;
     try {
-      inventory = readers(root());
+      inventory = readers(root(), listingReaders);
     } catch {
       return { complete: false, inventory: [], targets: [], warnings: ["Local inventory configuration unavailable."] };
     }
-    return inventory(options);
+    const { scope = "cwd", cwd = process.cwd() } = options ?? {};
+    const [listed, scan] = await Promise.all([inventory({ ...options, scope: "all" }), runningClients().catch(() => null)]);
+    // Listing only. Resolution and send keep their own completeness, so an
+    // unseen client never blocks a message to one that can be seen.
+    const { unread, warnings } = gaps(scan, listed.targets);
+    const targets = scope === "all" ? listed.targets : listed.targets.filter(row => sharesWorkspace(row.cwd, cwd));
+    return { ...listed, targets, unread, warnings: [...listed.warnings, ...warnings], complete: listed.complete && unread?.length === 0 };
   }
 
   async function lookup(selector, { aliasTargetId, requireCodexEligibility = false, maxAmbiguousAdapters } = {}) {
