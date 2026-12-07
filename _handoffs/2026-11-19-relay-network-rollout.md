@@ -491,3 +491,14 @@ Owner decision: on machines only the owner administers, working matters more tha
 - Process owners come from each process token. WMI `GetOwner` took 33 s for 33 processes over SSH. The token read took 0.4 s locally and 0.9 s over SSH. If the owner check cannot compile, the listing says it could not check instead of guessing.
 - Windows `ssh.exe` exits 255 without `ProgramData`, which MCP clients do not pass on. The enrolled-host transport in `fleet.mjs` was not checked for the same problem.
 - Not covered: sending to a peer, `ping`/`doctor --all-hosts` over SSH peers, and Grok, Cursor, opencode and Hermes beyond naming them.
+
+### Shared build box (owner decisions, 2026-12-07)
+
+The box is administered by someone else, who can read anything placed on it. Owner's choices:
+
+- Code: only the relay's runtime files are copied, automatically (`"sync": true` in `peers.json`), and nothing else from this repository goes on the box. The listing call checks the copy's content version and recopies when it differs (measured: about 8 s with a copy, 2 s without). Listing needs no npm packages.
+- Access: each owner machine has its own key into the owner's box account, named per peer with `"identity"`, so no SSH config entry is needed. No key on the box reaches the owner's machines.
+- Replies from sessions on the box: the owner's machines will collect them from an outbox on the box, never the box connecting back. Any key stored on the box is available to its administrator.
+- The owner's agents and jobs on the box run in the owner's account.
+- Listing the administrator's own sessions: build it switched off, and enable it only once that administrator agrees.
+- Next: send to a session on a peer, then the reply outbox, then reading another account's session list.
