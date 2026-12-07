@@ -75,7 +75,11 @@ function bootstrap(args) {
   const code = `const A=${JSON.stringify(args)};
 const fs=require("fs"),path=require("path"),cp=require("child_process");
 const vf=path.join(A.dir,"relay-version.txt");
-if(A.mode==="install"){let s="";process.stdin.setEncoding("utf8");process.stdin.on("data",d=>s+=d);
+if(A.mode==="run"){if(A.version&&(()=>{try{return fs.readFileSync(vf,"utf8").trim()}catch{return ""}})()!==A.version){process.stdout.write(JSON.stringify({needsSync:true}));process.exit(0);}
+let s="";process.stdin.setEncoding("utf8");process.stdin.on("data",d=>s+=d);
+process.stdin.on("end",()=>{const p=JSON.parse(s);if(!Array.isArray(p.argv)||!p.argv.every(a=>typeof a==="string"))throw new Error("bad argv");
+let out;try{out=cp.execFileSync(process.execPath,[path.join(A.dir,"cli.mjs"),...p.argv],{input:p.input,encoding:"utf8",maxBuffer:4194304});}catch(e){out=e.stdout||"";}process.stdout.write(out);});}
+else if(A.mode==="install"){let s="";process.stdin.setEncoding("utf8");process.stdin.on("data",d=>s+=d);
 process.stdin.on("end",()=>{const p=JSON.parse(s);fs.mkdirSync(A.dir,{recursive:true});
 for(const[n,b]of Object.entries(p.files)){if(!/^[A-Za-z0-9._-]+$/.test(n))throw new Error("bad name");fs.writeFileSync(path.join(A.dir,n),Buffer.from(b,"base64"));}
 fs.writeFileSync(vf,A.version);process.stdout.write(JSON.stringify({installed:A.version}));});}
@@ -138,9 +142,67 @@ const failed = (host, status, stderr = "") => {
   return { host, status, ...(detail && { detail }), targets: [], warnings: [], complete: false };
 };
 
+const sshCommand = () => process.platform === "win32"
+  ? path.join(process.env.SystemRoot, "System32", "OpenSSH", "ssh.exe") : "ssh";
+const sshArgs = (peer, stdin) => [...(stdin ? [] : ["-n"]), "-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5",
+  ...(peer.identity ? ["-i", peer.identity, "-o", "IdentitiesOnly=yes"] : []), peer.ssh];
+const peerDir = peer => path.posix.dirname(peer.cli.replaceAll("\\", "/"));
+const parse = text => { try { return JSON.parse(text); } catch { return undefined; } };
+
+// Copies the relay to a synced peer. True once the peer reports this version.
+async function install(run, peer, bundle) {
+  const reply = await run(sshCommand(), [...sshArgs(peer, true), bootstrap({ dir: peerDir(peer), version: bundle.version, mode: "install" })],
+    JSON.stringify({ files: bundle.files }));
+  return reply.code === 0 && parse(reply.stdout)?.installed === bundle.version ? null : reply;
+}
+
+// Sends or pings a session on a peer through that peer's own relay. Returns
+// null for a host that is not a peer. A send is attempted at most once: after
+// a lost connection the outcome is unknown and nothing is retried.
+export async function peerEffect(config, action, selector, options = {}, { run = runSsh, bundle } = {}) {
+  const peer = config.peers.find(item => item.host === selector.host);
+  if (!peer) return null;
+  if (peer.sync) bundle ??= relayBundle();
+  const { id, adapter, to } = selector;
+  if (to !== undefined && (typeof to !== "string" || !to || to.startsWith("-") || to.includes("/") || clean(to) !== to)) {
+    return { ok: false, cause: "invalid_address", dispatch: "not_submitted", target: { host: peer.host, to },
+      detail: "Use the session's name or ID as relay list shows it." };
+  }
+  const argv = to !== undefined ? [action, to, "--json"]
+    : [action, `--id=${id}`, ...(adapter === undefined ? [] : [`--adapter=${adapter}`]), "--json"];
+  if (action === "send") {
+    if (options.dryRun) argv.push("--dry-run");
+    if (options.kind && options.kind !== "notice") argv.push("--kind", options.kind);
+    if (options.conversation) argv.push("--conversation", options.conversation);
+    if (options.inReplyTo) argv.push("--in-reply-to", options.inReplyTo);
+    if (options.re) argv.push("--re", options.re);
+    const from = options.identity?.id ?? options.origin;
+    if (from) argv.push("--from", from);
+  }
+  const payload = JSON.stringify({ argv, input: action === "send" ? options.message : "" });
+  const target = to !== undefined ? { host: peer.host, to } : { host: peer.host, adapter, id };
+  const call = () => run(sshCommand(), [...sshArgs(peer, true),
+    bootstrap({ dir: peerDir(peer), version: peer.sync ? bundle.version : null, mode: "run" })], payload);
+  let reply = await call();
+  if (parse(reply.stdout)?.needsSync) {
+    const failure = await install(run, peer, bundle);
+    if (failure) {
+      return { ok: false, state: "sync_failed", cause: "sync_failed", target, dispatch: "not_submitted",
+        detail: `Could not update the relay on ${peer.host}; nothing was sent. ${clean(String(failure.stderr ?? "").trim().split("\n").at(-1)) ?? ""}`.trim() };
+    }
+    reply = await call();
+  }
+  const result = parse(reply.stdout);
+  if (!result || typeof result !== "object" || reply.timedOut) {
+    const said = clean(String(reply.stderr ?? "").trim().split("\n").at(-1).trim());
+    return { ok: false, state: "unknown", cause: "unknown", target,
+      detail: `Outcome unknown on ${peer.host}${said ? ` (${said})` : ""}. Check with relay list --all-hosts before sending again.` };
+  }
+  return { ...result, target: to !== undefined ? target : { ...target, adapter: result.target?.adapter ?? adapter } };
+}
+
 export async function listPeers(config, { localList, run = runSsh, bundle } = {}) {
-  const command = process.platform === "win32"
-    ? path.join(process.env.SystemRoot, "System32", "OpenSSH", "ssh.exe") : "ssh";
+  const command = sshCommand();
   const local = async () => {
     try {
       return hostResult(config.local, await localList());
@@ -149,8 +211,6 @@ export async function listPeers(config, { localList, run = runSsh, bundle } = {}
     }
   };
   if (config.peers.some(peer => peer.sync)) bundle ??= relayBundle();
-  const sshArgs = (peer, stdin) => [...(stdin ? [] : ["-n"]), "-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5",
-    ...(peer.identity ? ["-i", peer.identity, "-o", "IdentitiesOnly=yes"] : []), peer.ssh];
   const listReply = (peer, reply) => {
     if (reply.timedOut) return failed(peer.host, "timeout");
     if (reply.code !== 0) return failed(peer.host, reply.code === 255 ? "unreachable" : "relay_failed", reply.stderr);
@@ -164,16 +224,13 @@ export async function listPeers(config, { localList, run = runSsh, bundle } = {}
   };
   const remote = async (peer) => {
     if (!peer.sync) return listReply(peer, await run(command, [...sshArgs(peer), `node "${peer.cli}" list --scope all --json`]));
-    const args = { dir: path.posix.dirname(peer.cli.replaceAll("\\", "/")), version: bundle.version };
+    const args = { dir: peerDir(peer), version: bundle.version };
     const first = await run(command, [...sshArgs(peer), bootstrap({ ...args, mode: "list" })]);
     let state;
     try { state = JSON.parse(first.stdout); } catch {}
     if (!state?.needsSync) return listReply(peer, first);
-    const install = await run(command, [...sshArgs(peer, true), bootstrap({ ...args, mode: "install" })],
-      JSON.stringify({ files: bundle.files }));
-    let installed;
-    try { installed = JSON.parse(install.stdout); } catch {}
-    if (install.code !== 0 || installed?.installed !== bundle.version) return failed(peer.host, "sync_failed", install.stderr);
+    const failure = await install(run, peer, bundle);
+    if (failure) return failed(peer.host, "sync_failed", failure.stderr);
     const result = listReply(peer, await run(command, [...sshArgs(peer), bootstrap({ ...args, mode: "list" })]));
     return result.status === "ready" ? { ...result, synced: bundle.version } : result;
   };

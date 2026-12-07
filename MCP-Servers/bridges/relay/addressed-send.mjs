@@ -1,5 +1,6 @@
 import { localReceiptStatus, pingLocal, sendLocal } from "./installed-delivery.mjs";
 import { boundRemoteStatus } from "./addressed-effect.mjs";
+import { activePeers, peerEffect } from "./ssh-peers.mjs";
 import { INVENTORY_SURVEY_MS, loadDirectory, requestHost } from "./fleet.mjs";
 import { digest, exactKeys, matches, newRequestId, parseAddress, UUID, validDeliveryFrame } from "./delivery-protocol.mjs";
 
@@ -30,7 +31,18 @@ async function exchange(entry, local, frame, query) {
 }
 
 export async function sendAddressed(options, { directory = loadDirectory, query = requestHost, local = sendLocal,
-  onHandle = () => {} } = {}) {
+  onHandle = () => {}, peers = activePeers, viaPeer = peerEffect } = {}) {
+  // An SSH peer's session is named as it is on that machine, so a name with
+  // spaces works remotely exactly as it does locally.
+  const split = typeof options.to === "string" ? options.to.indexOf(":") : -1;
+  if (split > 0 && options.requestId === undefined) {
+    let config = null;
+    try { config = peers(); } catch {}
+    const host = options.to.slice(0, split);
+    const to = options.to.slice(split + 1);
+    if (config && host === config.local) return local({ ...options, to });
+    if (config?.peers.some(peer => peer.host === host)) return viaPeer(config, "send", { host, to }, options);
+  }
   let address;
   try { address = parseAddress(options.to); } catch { return failed("invalid_address"); }
   if (!address.host) return options.requestId ? failed("request_id_requires_remote_host") : local(options);

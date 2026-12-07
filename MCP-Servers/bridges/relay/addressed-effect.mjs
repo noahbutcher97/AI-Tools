@@ -1,4 +1,5 @@
 import { localHostLabel } from "./local-address.mjs";
+import { activePeers, peerEffect } from "./ssh-peers.mjs";
 import { pingBound, sendBound } from "./installed-delivery.mjs";
 import { loadDirectory, requestHost, INVENTORY_SURVEY_MS } from "./fleet.mjs";
 import { resolveAddress } from "./resolve-address.mjs";
@@ -71,6 +72,17 @@ export async function boundRemoteStatus(handle) {
 
 export async function addressedEffect(action, selector, options = {}) {
   const { host } = selector;
+  // SSH peers (peers.json) on machines you administer, when not enrolled.
+  let peers = null;
+  if (host !== undefined) try { peers = activePeers(); } catch {}
+  if (peers && host === peers.local) {
+    const { host: _, ...local } = selector;
+    return addressedEffect(action, local, options);
+  }
+  if (peers && options.requestId === undefined) {
+    const result = await peerEffect(peers, action, selector, options);
+    if (result) return result;
+  }
   if (host !== undefined) {
     let local;
     try { local = localHostLabel(); } catch { return failed("host_unavailable"); }

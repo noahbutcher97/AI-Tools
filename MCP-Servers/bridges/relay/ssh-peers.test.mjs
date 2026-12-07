@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { formatPeerListing, listPeers, loadPeers, relayBundle, sshEnvironment } from "./ssh-peers.mjs";
+import { formatPeerListing, listPeers, loadPeers, peerEffect, relayBundle, sshEnvironment } from "./ssh-peers.mjs";
 
 const config = {
   local: "desk",
@@ -151,4 +151,91 @@ test("the copied relay is the runtime files only, versioned by their content", (
 
 test("a peers file with an unsafe key path is refused", (t) => {
   assert.throws(() => loadPeers(file(t, { ...boxConfig, peers: [{ ...boxConfig.peers[0], identity: "C:/k\" -oProxyCommand=x" }] })), /peers\.json/);
+});
+
+const sent = JSON.stringify({ ok: true, state: "queued", detail: "queued", target: { adapter: "claude", id: "b" } });
+
+test("a send to a peer runs that peer's own relay with the message on stdin, never on its command line", async () => {
+  const calls = [];
+  const message = "line one\n\"quoted\" & del x %PATH% `whoami`";
+  const result = await peerEffect(config, "send", { host: "tower", id: "b", adapter: "claude" },
+    { message, kind: "request", conversation: "c-1", inReplyTo: "m-1", re: "excerpt", origin: "desk-session" },
+    { run: async (command, args, input) => { calls.push({ args, input }); return { code: 0, stdout: sent }; } });
+  assert.equal(calls.length, 1);
+  assert.doesNotMatch(calls[0].args.join(" "), /quoted|del x|whoami|desk-session/);
+  const payload = JSON.parse(calls[0].input);
+  assert.equal(payload.input, message);
+  assert.deepEqual(payload.argv, ["send", "--id=b", "--adapter=claude", "--json", "--kind", "request",
+    "--conversation", "c-1", "--in-reply-to", "m-1", "--re", "excerpt", "--from", "desk-session"]);
+  assert.equal(result.ok, true);
+  assert.equal(result.state, "queued");
+  assert.deepEqual(result.target, { host: "tower", adapter: "claude", id: "b" });
+});
+
+test("a verified local caller is passed on as a claim, since the peer cannot check it", async () => {
+  let payload;
+  await peerEffect(config, "send", { host: "tower", id: "b" }, { message: "hi", identity: { id: "me-1" }, origin: "ignored" },
+    { run: async (c, a, input) => { payload = JSON.parse(input); return { code: 0, stdout: sent }; } });
+  assert.deepEqual(payload.argv.slice(-2), ["--from", "me-1"]);
+});
+
+test("a dry run and a ping reach the peer's relay the same way", async () => {
+  const seen = [];
+  const run = async (c, a, input) => { seen.push(JSON.parse(input).argv); return { code: 0, stdout: JSON.stringify({ ok: true, state: "eligible" }) }; };
+  await peerEffect(config, "send", { host: "tower", id: "b" }, { message: "hi", dryRun: true }, { run });
+  await peerEffect(config, "ping", { host: "tower", id: "b" }, {}, { run });
+  assert.deepEqual(seen, [["send", "--id=b", "--json", "--dry-run"], ["ping", "--id=b", "--json"]]);
+});
+
+test("a peer that refuses keeps its own reason, and the exit code does not hide it", async () => {
+  const refused = JSON.stringify({ ok: false, cause: "missing", detail: "No exact local match." });
+  const result = await peerEffect(config, "send", { host: "tower", id: "zz" }, { message: "hi" },
+    { run: async () => ({ code: 1, stdout: refused }) });
+  assert.equal(result.ok, false);
+  assert.equal(result.cause, "missing");
+  assert.equal(result.target.host, "tower");
+});
+
+test("a lost connection after sending is reported as unknown, never retried", async () => {
+  let calls = 0;
+  const result = await peerEffect(config, "send", { host: "tower", id: "b" }, { message: "hi" },
+    { run: async () => { calls++; return { code: 255, stdout: "", timedOut: true }; } });
+  assert.equal(calls, 1);
+  assert.equal(result.ok, false);
+  assert.equal(result.state, "unknown");
+});
+
+test("a failed connection reports what ssh said and leaves the outcome unknown", async () => {
+  const result = await peerEffect(config, "send", { host: "tower", id: "b" }, { message: "hi" },
+    { run: async () => ({ code: 255, stdout: "", stderr: "ssh: connect to host tower port 22: Connection timed out" }) });
+  assert.equal(result.state, "unknown");
+  assert.match(result.detail, /Connection timed out/);
+});
+
+test("a synced peer with an old relay is updated before the message is sent once", async () => {
+  const calls = [];
+  const replies = [JSON.stringify({ needsSync: true }), JSON.stringify({ installed: "v3" }), sent];
+  const result = await peerEffect(boxConfig, "send", { host: "box", id: "b" }, { message: "hi" },
+    { bundle: { version: "v3", files: {} }, run: async (c, a, input) => { calls.push(input); return { code: 0, stdout: replies.shift() }; } });
+  assert.equal(calls.length, 3);
+  assert.equal(JSON.parse(calls[0]).input, "hi");
+  assert.equal(JSON.parse(calls[2]).input, "hi");
+  assert.equal(result.state, "queued");
+});
+
+test("a host that is not a peer is left to the other routes", async () => {
+  assert.equal(await peerEffect(config, "send", { host: "elsewhere", id: "b" }, { message: "hi" }, { run: async () => assert.fail() }), null);
+});
+
+test("a send by session name reaches the peer as its own name send", async () => {
+  let payload;
+  const result = await peerEffect(config, "send", { host: "tower", to: "OnSight Steam upload tool" }, { message: "hi" },
+    { run: async (c, a, input) => { payload = JSON.parse(input); return { code: 0, stdout: sent }; } });
+  assert.deepEqual(payload.argv, ["send", "OnSight Steam upload tool", "--json"]);
+  assert.equal(result.target.host, "tower");
+});
+
+test("a name that the peer's command line would read as an option is refused here", async () => {
+  const result = await peerEffect(config, "send", { host: "tower", to: "--all-hosts" }, { message: "hi" }, { run: async () => assert.fail() });
+  assert.equal(result.cause, "invalid_address");
 });
