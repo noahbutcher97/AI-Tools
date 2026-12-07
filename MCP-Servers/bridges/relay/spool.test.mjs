@@ -116,6 +116,34 @@ for (const [object, name, sid, permission] of [
   });
 }
 
+// Doctor, ping and peer setup create ~/.cross-agent-relay with ordinary
+// inherited access before any send fails. On Windows that directory carries
+// the profile's SYSTEM and Administrators grants; mkdir's mode is ignored there.
+// The default recovery copy must still be saved privately in that state.
+test("the default recovery copy is saved when the shared state directory already exists", async t => {
+  const home = recoveryFixture();
+  if (process.platform === "win32") {
+    // An ordinary profile grants SYSTEM and Administrators; the test profile does not.
+    execFileSync(path.join(process.env.SystemRoot, "System32", "icacls.exe"),
+      [home, "/grant", "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F"], { stdio: "ignore" });
+  }
+  const state = path.join(home, ".cross-agent-relay");
+  fs.mkdirSync(state, { mode: 0o755 });
+  fs.writeFileSync(path.join(state, "peers.json"), "{}");
+  t.mock.method(os, "homedir", () => home);
+  const saved = process.env.RELAY_SPOOL;
+  delete process.env.RELAY_SPOOL;
+  try {
+    const result = await sendMessage({ to: "fixture", message: body, claudeSessionsDir: home, codexHome: home });
+    assert.equal(result.spoolState, "saved", result.spoolError);
+    assert.equal(result.spooled, "~/.cross-agent-relay/recovery/spool.log");
+    assert.ok(fs.readFileSync(path.join(state, "recovery", "spool.log"), "utf8").includes(body));
+    assert.equal(fs.existsSync(path.join(state, "spool.log")), false);
+  } finally {
+    if (saved === undefined) delete process.env.RELAY_SPOOL; else process.env.RELAY_SPOOL = saved;
+  }
+});
+
 test("a stalled Windows permission check frees the event loop and ends without retaining the body", {
   skip: process.platform !== "win32", timeout: 20000,
 }, async () => {

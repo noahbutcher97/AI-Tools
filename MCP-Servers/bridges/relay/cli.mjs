@@ -266,6 +266,11 @@ async function runSend(options) {
   } else {
     console.error(`relay: ${result.cause ?? result.state}`);
     if (result.detail) console.error(`  ${result.detail}`);
+    if (result.cause === "claude_target_needs_delegate") {
+      console.error("  To deliver to a Claude Code session, repeat this command with --via-delegate.");
+      console.error("  A confined Claude helper then submits it (one model call). Inside a Claude Code");
+      console.error("  session, its SendMessage tool reaches the session directly.");
+    }
     if (result.adapters?.length) console.error(`  Adapters: ${JSON.stringify(result.adapters)}`);
     if (result.handle && !result.detail?.includes("ping --status")) console.error("  Check the receipt: relay ping --status " + result.handle);
     // Only report a location when something was actually written. Printing a

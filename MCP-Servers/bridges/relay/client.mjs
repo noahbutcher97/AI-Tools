@@ -789,8 +789,11 @@ async function defaultRunDelegate({ command, args, stdin }) {
 
 // Outside the repository on purpose: a spool under the bridge directory would
 // appear in git status and eventually in a commit, carrying message bodies.
+// The recovery file's parent must be private to the sender. Other relay state
+// creates ~/.cross-agent-relay first with ordinary inherited access, so the
+// spool gets a subdirectory that only the private storage check creates.
 export function defaultSpoolPath() {
-  return path.join(os.homedir(), ".cross-agent-relay", "spool.log");
+  return path.join(os.homedir(), ".cross-agent-relay", "recovery", "spool.log");
 }
 
 // The confirmation `codex queue` prints on success. Parsed for the message id,
@@ -920,7 +923,7 @@ async function spool(spoolPath, entry) {
   try {
     let location = "the configured spool file";
     if (spoolPath === process.env.RELAY_SPOOL) location = "the file named by RELAY_SPOOL";
-    else if (spoolPath === defaultSpoolPath()) location = "~/.cross-agent-relay/spool.log";
+    else if (spoolPath === defaultSpoolPath()) location = "~/.cross-agent-relay/recovery/spool.log";
     const spoolState = await appendPrivateSpool(spoolPath, block);
     if (spoolState === "uncertain") return { spoolState, spooled: null,
       spoolError: `Relay could not confirm the recovery write. A partial or complete copy may exist in ${location}.` };
