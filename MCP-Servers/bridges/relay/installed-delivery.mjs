@@ -39,17 +39,25 @@ export function createInstalledDelivery({ resolve = resolveLocalAddress, resolve
   const pingBound = (selector, options = {}) => probe(selector, { ...options, profile, sendBound, proofAdapters, checkProofBinding });
   const status = handle => localStatus(handle, { profile, proofAdapters, checkProofBinding });
 
+  // Every local send, by name or by exact ID, reserves its own receipt.
+  async function withReceipt({ onHandle, dryRun }, submit) {
+    const receipt = dryRun ? null : receiptReserver({ profile, proofAdapters, checkProofBinding, onHandle });
+    const result = await submit(receipt ? (target, text) => receipt.reserve(target, text) : undefined);
+    return withArrival(result, receipt?.handle);
+  }
+
   async function sendLocal({ onHandle, ...options }, host) {
     const selector = { id: options.to, ...(host && { host }) };
     const initial = await resolve(selector);
     if (!initial.ok && initial.state !== "missing") return refused(initial);
-    const receipt = options.dryRun ? null : receiptReserver({ profile, proofAdapters, checkProofBinding, onHandle });
-    const onReceipt = receipt ? (target, text) => receipt.reserve(target, text) : undefined;
-    const result = initial.ok && initial.target.adapter !== "claude"
-      ? await sendBound(selector, { ...options, onReceipt, expectedBinding: initial.target })
-      : await sendLegacy({ ...options, onReceipt, claudeProjectsDir: path.join(profile, ".claude", "projects"),
-        checkLocalBinding: legacyGuard(resolve, resolveAlias, selector, initial) });
-    return withArrival(result, receipt?.handle);
+    return withReceipt({ onHandle, dryRun: options.dryRun }, onReceipt => initial.ok && initial.target.adapter !== "claude"
+      ? sendBound(selector, { ...options, onReceipt, expectedBinding: initial.target })
+      : sendLegacy({ ...options, onReceipt, claudeProjectsDir: path.join(profile, ".claude", "projects"),
+        checkLocalBinding: legacyGuard(resolve, resolveAlias, selector, initial) }));
+  }
+
+  function sendExact(selector, { onHandle, ...options } = {}) {
+    return withReceipt({ onHandle, dryRun: options.dryRun }, onReceipt => sendBound(selector, { ...options, onReceipt }));
   }
 
   // A submitted send carries its receipt and, after a short wait, whether its
@@ -60,9 +68,12 @@ export function createInstalledDelivery({ resolve = resolveLocalAddress, resolve
     if (!result.ok) return { ...result, handle };
     const proof = await waitForReceipt(handle, { profile, proofAdapters, checkProofBinding }, receiptWaitMs);
     const arrival = ["delivered", "pending"].includes(proof.state) ? proof.state : "proof_unavailable";
-    const submitted = String(result.detail ?? "").replace(/ Arrival is not confirmed\.$/, "");
+    let submitted = String(result.detail ?? "").replace(/ Arrival is not confirmed\.$/, "").trim();
+    if (submitted && !/[.!?]$/.test(submitted)) submitted += ".";
+    // The reserved cursor was readable a moment ago, so an unreadable transcript
+    // now is more likely passing than permanent.
     const said = arrival === "delivered" ? "Arrival proved in the recipient's transcript."
-      : arrival === "pending" ? "Arrival not confirmed yet." : "Arrival cannot be checked for this recipient.";
+      : arrival === "pending" ? "Arrival not confirmed yet." : "Arrival could not be checked just now.";
     return { ...result, handle, arrival, detail: `${submitted} ${said}`.trim() };
   }
 
@@ -76,7 +87,7 @@ export function createInstalledDelivery({ resolve = resolveLocalAddress, resolve
     return pingBound(selector, { ...options, expectedBinding: initial.target });
   }
 
-  return { sendBound, pingBound, status, sendLocal, pingLocal };
+  return { sendBound, sendExact, pingBound, status, sendLocal, pingLocal };
 }
 
-export const { sendBound, pingBound, status: localReceiptStatus, sendLocal, pingLocal } = createInstalledDelivery();
+export const { sendBound, sendExact, pingBound, status: localReceiptStatus, sendLocal, pingLocal } = createInstalledDelivery();

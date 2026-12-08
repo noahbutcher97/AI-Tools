@@ -54,7 +54,7 @@ test("a refused Claude send names the delegate route and keeps a recovery copy",
       return { argv: [...history[0].argv, "--via-delegate"] };
     }
     assert.match(history.at(-1).screen, /Arrival not confirmed yet/);
-    assert.match(history.at(-1).screen, /Check arrival without resending: relay ping --status local-proof\./);
+    assert.match(history.at(-1).screen, /Check arrival later without resending: relay ping --status local-proof\./);
     return { outcome: "unconfirmed", reason: "The delegate relayed it; no arrival proof was shown." };
   });
   assert.equal(report.firstAttemptSaved, true, report.history[0].screen);

@@ -4,4 +4,4 @@ import { installedAdapters, permitsLocalProof, resolveLocalAddress, resolveLocal
 const installed = createInstalledDelivery({
   resolve: resolveLocalAddress, resolveAlias: resolveLocalAlias, checkProofBinding: permitsLocalProof, adapters: installedAdapters,
 });
-export const { sendBound, pingBound, sendLocal, pingLocal, status: localReceiptStatus } = installed;
+export const { sendBound, sendExact, pingBound, sendLocal, pingLocal, status: localReceiptStatus } = installed;

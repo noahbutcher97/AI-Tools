@@ -59,8 +59,15 @@ test("public local send and ping pin the exact binding; cold status proves only 
     assert.equal((await call("relay_send", { ...binding, adapter: "other", message: "test" })).cause, "unsupported_route");
     assert.equal((await call("relay_send", { ...binding, dry_run: true, message: "test" })).ok, true);
     assert.equal(fs.existsSync(submitted), false);
-    assert.equal((await call("relay_send", { ...binding, message: "Example notice." })).state, "queued");
-    assert.equal(cli("send", "SamplePlain", "--message", "From CLI").state, "queued");
+    // A send by exact ID or by name carries its own receipt, pending until the
+    // recipient's reader shows that exact text.
+    const sentById = await call("relay_send", { ...binding, message: "Example notice." });
+    assert.equal(sentById.state, "queued");
+    assert.match(sentById.handle, /^local-proof\./);
+    assert.equal(sentById.arrival, "pending");
+    const byName = runCli("send", "SamplePlain", "--message", "From CLI");
+    assert.match(byName.stdout, /Arrival not confirmed yet\.\r?\nCheck arrival later without resending: relay ping --status local-proof\./);
+    assert.match(byName.stderr, /^relay receipt local-proof\./);
     const probe = runCli("ping", "--id", id, "--adapter", "sample", "--json");
     const pending = JSON.parse(probe.stdout);
     assert.equal(pending.state, "pending");
@@ -83,6 +90,10 @@ test("public local send and ping pin the exact binding; cold status proves only 
     const delivered = cli("ping", "--status", pending.handle);
     assert.equal(delivered.state, "delivered");
     assert.deepEqual(delivered.binding, binding);
+    assert.equal(cli("ping", "--status", sentById.handle).state, "pending");
+    write("inbound.json", [records[0]]);
+    assert.equal(cli("ping", "--status", sentById.handle).state, "delivered");
+    assert.equal(cli("ping", "--status", pending.handle).state, "pending");
     write("machine.json", { host: "host-b" });
     assert.equal((await call("relay_ping", { status: pending.handle })).state, "proof_unavailable");
     write("machine.json", { host: binding.host });

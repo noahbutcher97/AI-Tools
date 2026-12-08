@@ -175,3 +175,18 @@ test("every addressed local send route passes the receipt hook to the local send
   assert.equal(peerOptions.action, "send");
   assert.equal(peerOptions.options.onHandle, onHandle);
 });
+
+test("an unreadable transcript after submission is reported as not checkable just now, with the receipt kept", async t => {
+  const fixture = claudeProfile(t);
+  const delivery = createInstalledDelivery({ profile: fixture.profile, receiptWaitMs: 0,
+    resolve: async () => ({ ok: true, target: { host: null, adapter: "claude", id: ID } }),
+    sendLegacy: async options => {
+      await options.onReceipt({ kind: "claude", id: ID, cwd: path.join(fixture.profile, "work") }, "queued text");
+      fs.writeFileSync(fixture.file, "[]\n");
+      return { ok: true, detail: "queued into " + ID + " as m-1" };
+    } });
+  const result = await delivery.sendLocal({ to: ID, message: "Synthetic notice." });
+  assert.equal(result.arrival, "proof_unavailable");
+  assert.match(result.handle, /^local-proof\./);
+  assert.equal(result.detail, "queued into " + ID + " as m-1. Arrival could not be checked just now.");
+});

@@ -239,8 +239,11 @@ export async function peerEffect(config, action, selector, options = {}, { run =
     // The peer prints its transcript receipt before it submits a probe or a
     // send. When the outcome is lost, that receipt checks it without another wake.
     const receipt = (action === "ping" || action === "send") && seen;
+    // A send cut off here may never have been submitted, and then its receipt
+    // stays pending, so the operator is not told it is safe to wait forever.
     if (receipt) return { ok: false, state: "unknown", cause: "unknown", target, handle: `${peer.host}:${receipt}`,
-      detail: `Outcome unknown on ${peer.host}. Check without another wake: relay ping --status ${peer.host}:${receipt}` };
+      detail: `Outcome unknown on ${peer.host}. Check without another wake: relay ping --status ${peer.host}:${receipt}` +
+        (action === "send" ? ". If it stays pending, the message may not have been sent: check relay list --all-hosts before sending again." : "") };
     const said = clean(String(reply.stderr ?? "").trim().split("\n").at(-1).trim());
     return { ok: false, state: "unknown", cause: "unknown", target,
       detail: `Outcome unknown on ${peer.host}${said ? ` (${said})` : ""}. Check with relay list --all-hosts before sending again.` };

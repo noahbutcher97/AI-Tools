@@ -357,6 +357,7 @@ test("a peer probe's receipt is shown as it arrives, once, and only from a whole
   assert.deepEqual(sent, ["tower:local-proof.SEND"]);
   assert.equal(lost.handle, "tower:local-proof.SEND");
   assert.match(lost.detail, /relay ping --status tower:local-proof\.SEND/);
+  assert.match(lost.detail, /may not have been sent: check relay list --all-hosts before sending again/);
   // A status check submits nothing, so it shows no receipt.
   await peerEffect(config, "status", { host: "tower" }, { handle: "local-proof.x", onHandle: h => sent.push(h) },
     { run: async (c, a, input, ms, onStderr) => { assert.equal(onStderr, undefined); return { code: 0, stdout: "{}" }; } });

@@ -265,7 +265,9 @@ async function runSend(options) {
     console.log(result.detail ?? result.state);
     // The check is printed here rather than in the detail, so a peer's
     // receipt carries the peer's name that checking it needs.
-    if (result.handle && result.arrival === "pending") console.log("Check arrival without resending: relay ping --status " + result.handle);
+    if (result.handle && result.arrival && result.arrival !== "delivered") {
+      console.log("Check arrival later without resending: relay ping --status " + result.handle);
+    }
   } else {
     console.error(`relay: ${result.cause ?? result.state}`);
     if (result.detail) console.error(`  ${result.detail}`);
