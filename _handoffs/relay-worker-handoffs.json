@@ -3814,6 +3814,35 @@
     "coordinator": "relay coordinator",
     "scope": "Verify the fixes for relay-test-guard-fix-verification-10 between e893915 and this revision.",
     "acceptance": "Stop never deletes a state it could not use, and no failure of either kind keeps Stop from restoring or from reporting.",
+    "state": "accepted",
+    "result": {
+      "revision": "38d95642f7b3a8573ab4afc78fc63c8360150b4f",
+      "verdict": "Holds; nothing blocking or should-fix; four nits.",
+      "evidence": "Read the whitespace-free diff e893915..38d9564 with Write-Json, Assert-PrivateFile and the Start branch; ran the guard and runner suites, 31 tests, 30 passed, 1 skipped, and outside the runner all guard tests skipped; a probe of Stop against six state contents in a runner profile: empty, whitespace and a lone byte-order mark gave incomplete and were removed; NUL bytes, null and [] were refused and kept. Nits: (1) a cut-off Start leaves only an empty file or a whole record, except after power loss, where the refusal has no report although the help points to one, or inside the second swap, which could leave only .next (read in source, consequences inferred); (2) the two refusals are the only exits without JSON after the state is read (measured and read in source); (3) the cut-off report says the state was removed even when it was not (read in source); (4) a claude rm that throws after a successful stop leaves a retry that calls stop again on a stopped session (inferred).",
+      "limitations": "The coordinator's mutations not re-run; no interrupted swap or power loss; stand-ins only; no Linux."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "(1) and (3) fixed at 75ae5ae: a state found only as .next is named with how to recover, the cut-off report matches what happened, and the help says what to check by hand when Stop refuses a state; a test covers the .next case. (2) Declined: the refusals change nothing and say so on stderr. (4) Accepted as a residual: it needs claude to disappear between two calls. Guard and runner suites 31 tests, 30 passed, 1 skipped; full suite 590 tests, 586 passed, 4 skipped.",
+      "next": "relay-test-guard-fix-verification-12 and relay-test-guard-operator-walkthrough"
+    }
+  },
+  {
+    "id": "relay-test-guard-fix-verification-12",
+    "revision": "75ae5ae7d3db52f86c16839f21a67b7dffca799a",
+    "worker": "independent relay reviewer with a shell",
+    "coordinator": "relay coordinator",
+    "scope": "Verify the fixes for relay-test-guard-fix-verification-11 between 38d9564 and this revision.",
+    "acceptance": "The new messages are accurate and no new path changes or deletes a state without a report.",
+    "state": "assigned"
+  },
+  {
+    "id": "relay-test-guard-operator-walkthrough",
+    "revision": "75ae5ae7d3db52f86c16839f21a67b7dffca799a",
+    "worker": "fresh low-effort Claude Code Haiku operator with a shell and no source access",
+    "coordinator": "relay coordinator",
+    "scope": "Using only the script's help, start a disposable Claude recipient in a new folder, try to start it again before stopping, stop it, and say whether access rules were restored and whether anything is left to clean up.",
+    "acceptance": "The operator reaches a stopped recipient, recovers from the refused second Start from the message alone, and reads the stop report correctly, checked independently from the state folder and the session list.",
     "state": "assigned"
   }
 ]
