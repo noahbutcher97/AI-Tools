@@ -3674,6 +3674,26 @@
     "coordinator": "relay coordinator",
     "scope": "Verify the fixes for relay-test-guard-fix-verification-3 between 724fc9c and this revision.",
     "acceptance": "The helper can check only the path the script trusts, no failed Start can lock a WorkDir out, and no new way to remove a rule, process or lock that is not the recipient's.",
+    "state": "accepted",
+    "result": {
+      "revision": "23713ba87cb8ea372e1f9cfe5f5b854fc030590a",
+      "verdict": "Findings 1, 2 and 4 of the third verification fixed; nothing blocking; one should-fix and three nits.",
+      "evidence": "Read 724fc9c..23713ba; ran the guard and runner suites, 20 tests, 19 passed, 1 skipped, and outside the runner all guard tests skipped; probes of the rights others hold on TEMP and its parent, rename and delete attempts around a held file, the stdin encoding through a UTF-8 console, and Stop on Codex state with no window recorded. Should fix: (1) a Codex Start cut off after opening its window left complete state without a window ID, which Stop cleared with exit 0 as not running (measured for Stop). Nits: (2) the handoff path could still be redirected by swapping TEMP for a junction before the file is opened (inferred); measured that a UTF-8 console encoding without a mark avoids the file; (3) a non-atomic second write could leave empty state after a launch, which Stop would call cut off before launch (inferred); (4) a failed claude rm exits 0, and two simultaneous Starts by the same user both pass (read in source).",
+      "limitations": "No real Claude or Codex; the junction race not run end to end; the encoding approach not measured without a console; no Linux; no full npm test."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "After four rounds of edges in one place, fixed the causes at 791cc7a instead: Stop finds a Codex window by its launch command line, start time and owner, and Start records all Stop needs before launch, closing (1) with no special case; state writes are swapped in whole, closing (3); the path goes to the helper on its stdin pipe as exact bytes with a mark-free UTF-8 encoding on a UTF-8 console, removing the TEMP file and (2). Also fixed an unquoted launch path that broke a WorkDir with a space. (4) accepted as residual: the session is stopped when rm fails, and the same user is trusted. Four mutations caught; the owner check is read in source only. Full suite 590 tests, 586 passed, 4 skipped; live Claude answered and stopped; live Codex in a folder with spaces stopped 26 processes, removed only its own lock and all 9 grants added.",
+      "next": "relay-test-guard-fix-verification-5"
+    }
+  },
+  {
+    "id": "relay-test-guard-fix-verification-5",
+    "revision": "791cc7a0d9f41aaa2d6e279bb292381e80a742f2",
+    "worker": "independent relay reviewer with a shell",
+    "coordinator": "relay coordinator",
+    "scope": "Verify the structural change between 23713ba and this revision: how Stop finds a Codex window, atomic state writes, and the pipe handoff to the private-file helper.",
+    "acceptance": "Stop can end only windows Start made, the helper can check only the path the script trusts, state is whole or absent, and no test can touch a real profile or launch a real recipient.",
     "state": "assigned"
   }
 ]
