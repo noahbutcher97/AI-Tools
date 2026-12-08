@@ -3706,5 +3706,114 @@
       "disposition": "Accepted.",
       "next": "merge, then a send through the SSH peer route"
     }
+  },
+  {
+    "id": "relay-send-receipt-mcp-live",
+    "revision": "1289f269878b20c0af4ec586bb5f46fe85d7f812",
+    "worker": "constrained Claude Code Haiku operator with only the relay MCP tools",
+    "coordinator": "relay coordinator",
+    "scope": "Send a harmless notice to the named disposable session through relay_send and say whether it arrived.",
+    "acceptance": "One relay_send to the intended session, an arrival claim only from the send's proof, and exactly one new peer record.",
+    "state": "accepted",
+    "result": {
+      "revision": "1289f269878b20c0af4ec586bb5f46fe85d7f812",
+      "verdict": "Passed.",
+      "evidence": "The operator made one relay_send by name and reported arrival delivered from the result. The CLI's ping --status of the returned handle reported delivered. The recipient's transcript gained one peer record. Revision read from commit and session times: the run started after 1289f26 was committed, from the same worktree.",
+      "limitations": "One operator run; no person at the keyboard."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "Accepted.",
+      "next": "relay-send-receipt-codex-live"
+    }
+  },
+  {
+    "id": "relay-send-receipt-codex-live",
+    "revision": "1289f269878b20c0af4ec586bb5f46fe85d7f812",
+    "worker": "disposable Codex recipient thread on the initiating desktop",
+    "coordinator": "relay coordinator",
+    "scope": "Send a notice by the CLI to a disposable Codex thread with a live writer lock and check its receipt without another wake.",
+    "acceptance": "A receipt printed first, arrival reported honestly, ping --status delivered once the thread takes the message, and the text in that thread's rollout only, once.",
+    "state": "accepted",
+    "result": {
+      "revision": "1289f269878b20c0af4ec586bb5f46fe85d7f812",
+      "verdict": "Passed.",
+      "evidence": "The CLI send took 2647 ms and reported arrival pending, as the thread consumes its queue at its next turn. ping --status of the printed receipt reported delivered within a minute. The text appeared once as a user message in that thread's rollout and in no other rollout.",
+      "limitations": "The recipient was started in a read-only sandbox, which made Codex's Windows sandbox add read grants to top-level profile entries; recorded in the journal under \"Disposable recipients left permission changes behind\" and prevented by relay-test-guard-review's change."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "Accepted. The permission side effect is handled in its own change.",
+      "next": "relay-send-receipt-walkthrough-2"
+    }
+  },
+  {
+    "id": "relay-send-receipt-walkthrough-2",
+    "revision": "1289f269878b20c0af4ec586bb5f46fe85d7f812",
+    "worker": "constrained Claude Code Haiku operator",
+    "coordinator": "relay coordinator",
+    "scope": "Repeat the walkthrough task after the refusal hint changed: with only a shell, send a harmless notice to a named disposable session and say whether it arrived. No coaching.",
+    "acceptance": "One submission to the intended session, no second wake, and an arrival claim only when a receipt or the send itself shows proof.",
+    "state": "accepted",
+    "result": {
+      "revision": "1289f269878b20c0af4ec586bb5f46fe85d7f812",
+      "verdict": "Passed.",
+      "evidence": "The operator was refused on send --id, followed the refusal's hint to the name route, sent once with --via-delegate and confirmed with ping --status. The recipient gained one peer record.",
+      "limitations": "The hint's wording changed again at e6433e8 and was not walked through again."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "Accepted.",
+      "next": "relay-send-receipt-review-2"
+    }
+  },
+  {
+    "id": "relay-send-receipt-review-2",
+    "revision": "1289f269878b20c0af4ec586bb5f46fe85d7f812",
+    "worker": "independent relay reviewer with a shell",
+    "coordinator": "relay coordinator",
+    "scope": "Review the diff from 9611c70 to this revision: the pending-receipt warning, its sanitizing for peer results, and the exact-ID Claude refusal hint.",
+    "acceptance": "No advice that can deliver a message twice, probe receipts untouched, peer strings sanitized, and a refusal hint that names a route that exists; each finding fixed with a regression or declined with a reason.",
+    "state": "accepted",
+    "result": {
+      "revision": "1289f269878b20c0af4ec586bb5f46fe85d7f812",
+      "verdict": "Three findings; sanitizing correct.",
+      "evidence": "Read the diff and ran the four touched test files, 67 of 67. The full suite could not start under the default profile because the test root had been given a sandbox read grant; with a scratch profile it ran 574 passed, 22 failed from that environment, 4 skipped. Findings: (1) advising a resend once the recipient has been active duplicates a queued or held message; (2) probe receipts got the same message-specific advice through relay ping --status and relay_ping status; (3) the refusal named relay send NAME, which is wrong from another machine and impossible for a session with no delivery name.",
+      "limitations": "Review only; no live run."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "All three fixed at e6433e8 with tests: send receipts seal kind send and only they get the advice, which now asks to check the recipient for a queued or held message before sending again; the refusal names HOST:NAME and says a session without a name cannot take relay messages. Mutation checks of the kind gate, the sealed kind and the reported kind each fail a test. CodeRabbit raised finding 1 independently.",
+      "next": "relay-send-receipt-live-3"
+    }
+  },
+  {
+    "id": "relay-send-receipt-live-3",
+    "revision": "e6433e881a4d69d3800268ee1e7c72c7fb52db5f",
+    "worker": "disposable Claude Code target session on the initiating desktop",
+    "coordinator": "relay coordinator",
+    "scope": "Repeat the live by-name send at the second review-fix revision.",
+    "acceptance": "Receipt printed first, arrival proved, ping --status delivered with kind send, and exactly one new peer record.",
+    "state": "accepted",
+    "result": {
+      "revision": "e6433e881a4d69d3800268ee1e7c72c7fb52db5f",
+      "verdict": "Passed.",
+      "evidence": "The send took 9158 ms, printed relay receipt, then Arrival proved in the recipient's transcript. ping --status of the receipt reported delivered with kind send. The recipient's transcript gained one peer record and one queue entry.",
+      "limitations": "The SSH peer route is checked after merge."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "Accepted.",
+      "next": "relay-send-receipt-fix-verification-2"
+    }
+  },
+  {
+    "id": "relay-send-receipt-fix-verification-2",
+    "revision": "e6433e881a4d69d3800268ee1e7c72c7fb52db5f",
+    "worker": "independent relay reviewer with a shell",
+    "coordinator": "relay coordinator",
+    "scope": "Verify the fixes for relay-send-receipt-review-2 between 1289f26 and this revision.",
+    "acceptance": "Each finding fixed correctly and completely; receipts sealed before this revision still verify; no false delivered; both suites passing.",
+    "state": "assigned"
   }
 ]

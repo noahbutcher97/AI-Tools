@@ -545,16 +545,26 @@ Owner decision on 2026-12-07, chosen from multiple-choice options: "Receipt per 
 - **When.** The receipt is reserved after the last recipient check and immediately before submission, on the Claude delegate, Codex queue and installed-adapter routes.
 - **What the operator sees.** The receipt is printed on stderr first. After submission the send waits up to 2 s, as a probe does, then reports `arrival` as `delivered`, `pending` or `proof_unavailable`. Unless arrival is proved, the CLI prints `relay ping --status <receipt>`, which reads only the transcript.
 - **Failures.** A receipt that cannot be reserved never stops a send or its recovery copy. A failed send keeps its receipt only when submission may have happened.
-- **Peers.** A peer's receipt is named with the peer, and its early stderr line is now read for sends as well as probes. A send whose outcome is lost on a peer warns that a receipt left pending may mean nothing was sent.
+- **Peers.** A peer's receipt is named with the peer, and its early stderr line is now read for sends as well as probes.
+- **Pending.** A send's receipt is sealed with kind `send`. When one is pending, the check says that a queued or held message stays pending until the recipient takes it in, and asks the operator to check the recipient before sending again. Only a command cut off before it reported a result may have sent nothing. A probe's receipt gets no such advice, since probing again is a second wake. A send whose outcome is lost on a peer says the same.
+- **Exact-ID Claude refusal.** `send --id` to a Claude session is still refused, because the delegate cannot enforce an exact recipient. The refusal now names the route that works: `relay send NAME --via-delegate`, with `HOST:NAME` for another machine, or `relay_send` with `to`. It also says that a session without a name cannot take relay messages.
+
+**Second review.** An independent review of `1289f26` found three problems. The pending advice told the operator to send again once the recipient had been active, which duplicates a queued or held message. Probe receipts got the same message-specific advice. The refusal named a route that neither a peer's session nor a session without a name can use. All three were fixed at `e6433e8` with tests, and mutation checks of the kind gate, the sealed kind and the reported kind each fail a test. CodeRabbit raised the first finding independently.
 
 **Live result.** These checks used a disposable auto-mode Claude Code session on this desktop.
 - **At `e0a6e79`.** The branch CLI printed the receipt, then "Arrival proved in the recipient's transcript". `ping --status` of that receipt reported delivered. The recipient's transcript gained exactly one peer record. The only other transcript holding the text was the headless delegate's, which ran in dontAsk and held no peer record.
 - **Walkthrough at `e0a6e79`.** A fresh Claude Code Haiku operator was given only a shell and asked to send a harmless notice to the named session and say whether it arrived. It first tried `send --id` and was refused with `unsupported_route`, which predates this change. It then sent once by name with `--via-delegate` and reported arrival from the send result. It confirmed with `ping --status` and did not probe. The notice reached that session's transcript once.
 - **At `9611c70`, after the review fixes.** The same send repeated the result.
+- **MCP face at `1289f26`.** A Claude Code Haiku operator with only the relay's MCP tools made one `relay_send` to the same session and got `arrival: delivered`. `ping --status` of its handle reported delivered, and the recipient gained one peer record.
+- **Codex at `1289f26`.** The recipient was a disposable Codex thread with a live writer lock. The CLI send took 2647 ms, measured, and reported pending, because the thread consumes its queue at its next turn. `ping --status` reported delivered within a minute. The text reached that thread's rollout once and no other rollout. Starting that recipient in a read-only sandbox changed profile permissions; see "Disposable recipients left permission changes behind".
+- **Walkthrough at `1289f26`.** A fresh constrained operator hit the exact-ID refusal, followed its hint to the name route, sent once and confirmed with `ping --status`. One peer record.
+- **At `e6433e8`, after the second review.** The by-name send printed the receipt, then "Arrival proved in the recipient's transcript". `ping --status` reported delivered with kind `send`. The recipient gained exactly one peer record.
 
 **Unexercised.**
 - **Peer route.** The send through the SSH peer route is checked after merge, since the peer desktop runs its own relay checkout.
-- **Live Codex.** A live Codex recipient is unexercised; that route and installed adapters are covered by tests only.
-- **Wait cost.** A Codex send will usually report pending, because a thread consumes its queue later, so it costs the 2 s wait.
-- **Environments and faces.** Also unexercised: Linux, the build box, desktop-app recipients, the MCP face against a live session and a person at the keyboard.
-- **Unrelated failure.** `Installers/CrossAgentRelay/credential-isolation.test.mjs` fails with an SQLite error on main as well. It is not run in CI and was left alone.
+- **Installed adapters.** Live installed-adapter recipients are unexercised; that route is covered by tests only.
+- **Wait cost.** A Codex send usually reports pending and costs the 2 s wait, as measured above.
+- **Interrupted send.** A send cut off between its receipt and its submission was not reproduced live; the wording for it is covered by tests.
+- **Walkthrough after the second review.** The refusal and pending wording changed at `e6433e8`; the walkthrough was not repeated against the new text.
+- **Environments.** Also unexercised: Linux, the build box, desktop-app recipients and a person at the keyboard.
+- **Unrelated failure.** `Installers/CrossAgentRelay/credential-isolation.test.mjs` fails with an SQLite error on main as well. It is not run in CI and is filed as issue #53.
