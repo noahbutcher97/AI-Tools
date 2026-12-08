@@ -3826,5 +3826,25 @@
       "disposition": "All three fixed at 77eb922: every string in a peer result is cleaned at any depth while the handle and arrival are validated as sent, and kind is kept only when exactly send, with a test and two mutations; the comment names completion notices; the advice says the recipient's session. Full suite 601 tests, 597 passed, 4 skipped; walkthrough set 18 of 18.",
       "next": "merge after relay-test-guard, then a send through the SSH peer route"
     }
+  },
+  {
+    "id": "relay-send-receipt-fix-verification-3",
+    "revision": "77eb922d14f6cb3b6e6a393006156b4f82bac7b9",
+    "worker": "independent relay reviewer with a shell",
+    "coordinator": "relay coordinator",
+    "scope": "Verify the fixes for relay-send-receipt-fix-verification-2 between e6433e8 and this revision: deep cleaning of peer results and the two wording nits.",
+    "acceptance": "Nothing the caller relies on lost or changed, a raw handle with control characters still dropped, kind kept only when exactly send, and the suites passing.",
+    "state": "accepted",
+    "result": {
+      "revision": "77eb922d14f6cb3b6e6a393006156b4f82bac7b9",
+      "verdict": "Correct; nothing blocking; two nits.",
+      "evidence": "send-receipt and ssh-peers 46 of 46; npm test 601 tests, 597 passed, 4 skipped. A script fed 22 cases through peerEffect and sendStatus with a mocked runner: numbers, booleans, null and nested binding unchanged; a valid 8,000-character handle kept whole; six malformed handles dropped with their arrival; zero-width disguised keys could not plant handle, arrival, kind, ok or target; send advice only for kind send; no prototype pollution. Nits: (1) an adapter made only of control characters became an empty string instead of the requested adapter; (2) keys that clean to the same name collide, the later winning, only for fields the peer already decides.",
+      "limitations": "No real SSH round trip or human-readable CLI output from a live peer. The reviewer briefly detached the worktree's HEAD and restored it; no files changed."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "Nit 1 fixed in the next commit with a test that fails with the old fallback. Nit 2 accepted: protected fields are set after the spread or read raw.",
+      "next": "merge after relay-test-guard, then a send through the SSH peer route"
+    }
   }
 ]
