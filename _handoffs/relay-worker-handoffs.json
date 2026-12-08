@@ -3254,6 +3254,26 @@
     "coordinator": "relay coordinator",
     "scope": "Review the bytes from bc4443e to this revision: the Claude transcript folder rule, ping and status routing to SSH peers, and the walkthrough scorer fixes.",
     "acceptance": "Measured confirmation that peer ping and status carry no message body, cannot be redirected to another command or host, keep the receipt opaque, and that the folder rule and scorer fixes hold.",
+    "state": "accepted",
+    "result": {
+      "revision": "64f7a07f2cc85bf8fe4216b5485318e57c9d924c",
+      "verdict": "Accept with findings; no injection route, no wake from a status check, no misdirected receipt.",
+      "evidence": "Measured: the focused suites passed 45 of 45. With stubbed SSH runs, option-like, control, bidirectional and quoting text each arrived on the peer as a single argument or was refused; a status check sent exactly ping --status with an empty body even when given a message and delegate permission; an unknown host was refused without contact. Read in source: receipts are sealed per profile, folder names now hold only letters, digits and dashes, and transcript files stay pinned by session ID and file identity. Findings: a peer ping ran under a 25 s deadline while the peer's delegate may take 35 s and a lost outcome dropped the receipt; a second host: in the session text was routed onward by the peer; peer result text was not sanitised; the walkthrough accepted any body containing the notice, did not credit a receipt check, and crashed on an oversized action.",
+      "limitations": "No live SSH peer, no real delegate, no behaviour after an SSH connection drops on the peer, no non-ASCII or very long folder names, no live model operator."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "All findings fixed with regressions at 817f8c5; five of the six new tests fail on the earlier sources. An interrupted peer ping still prints no early receipt, because SSH output arrives only when the call ends.",
+      "next": "relay-checkpoint-fix-verification"
+    }
+  },
+  {
+    "id": "relay-checkpoint-fix-verification",
+    "revision": "817f8c53fdbff95bed5a26893a99cfdc616b13cb",
+    "worker": "independent relay fix verifier with a shell",
+    "coordinator": "relay coordinator",
+    "scope": "Verify the final review's findings against the diff from 64f7a07 to 817f8c5 only.",
+    "acceptance": "Measured confirmation that each finding is fixed and that the fixes add no way to wake a session, redirect a receipt or pass an unproven claim.",
     "state": "assigned"
   }
 ]
