@@ -16,12 +16,21 @@ leave such a change behind unreported.
   Restore  -Root DIR -State FILE [-ReportOnly]
 
 Run it with Windows PowerShell (powershell.exe), from a checkout: it uses the
-relay's private-file helper. WorkDir must be a new or empty folder that the
+relay's private-file helper. For example:
+
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File Disposable-Recipient.ps1 -Action Start -Kind claude -WorkDir D:\checks\one
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File Disposable-Recipient.ps1 -Action Stop -WorkDir D:\checks\one
+ WorkDir must be a new or empty folder that the
 recipient's tool already trusts. The recipient's state is kept outside it, in
 an owner-only folder under .cross-agent-relay in your profile, and Stop refuses
 state anyone else could have written. Stop stops only that recipient, removes
 added rules and prints a JSON report; it exits 1 if anything could not be
-stopped or restored, and keeps the state so Stop can be run again. -ReportOnly
+stopped or restored, and keeps the state so Stop can be run again; on exit 0
+the state is removed and a new Start may use the folder. In the report,
+stopped is the Claude session ID, which claude agents --json then no longer
+lists, or the names of the Codex window's processes that were ended; the acl
+lists show which rules were removed, and empty lists mean nothing was added.
+Starting twice in one WorkDir is refused until Stop has run. -ReportOnly
 leaves access rules as they are and keeps the state; Stop still stops the
 recipient. Snapshot and Restore also take only a state file in a folder only
 you can write.
