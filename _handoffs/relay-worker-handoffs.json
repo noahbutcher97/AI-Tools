@@ -3814,6 +3814,17 @@
     "coordinator": "relay coordinator",
     "scope": "Verify the fixes for relay-send-receipt-review-2 between 1289f26 and this revision.",
     "acceptance": "Each finding fixed correctly and completely; receipts sealed before this revision still verify; no false delivered; both suites passing.",
-    "state": "assigned"
+    "state": "accepted",
+    "result": {
+      "revision": "e6433e881a4d69d3800268ee1e7c72c7fb52db5f",
+      "verdict": "All three findings fixed; nothing blocking; one should-fix, two nits.",
+      "evidence": "Ran send-receipt and ssh-peers (45 of 45), the walkthrough set (18 of 18) and npm test (600 tests, 596 passed, 4 skipped). A script sealed 11 records with the real key: records without kind and with kind send verify; kind probe, null, SEND, an array, an extra key, v 3 and a tampered ciphertext all give proof_unavailable. No advice still urges a resend from pending alone. Should fix: (1) a peer's kind, checkedAt and nested binding reached the caller raw, since only six named fields were cleaned, and kind now decides the advice. Nits: (2) completion notices carry no kind, so the comment was incomplete; (3) the advice did not say where to look.",
+      "limitations": "No live send; a peer still on 1289f26 or 9611c70 would still print the old advice, and those revisions are not on main."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "All three fixed at 77eb922: every string in a peer result is cleaned at any depth while the handle and arrival are validated as sent, and kind is kept only when exactly send, with a test and two mutations; the comment names completion notices; the advice says the recipient's session. Full suite 601 tests, 597 passed, 4 skipped; walkthrough set 18 of 18.",
+      "next": "merge after relay-test-guard, then a send through the SSH peer route"
+    }
   }
 ]
