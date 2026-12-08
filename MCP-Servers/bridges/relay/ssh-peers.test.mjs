@@ -264,7 +264,11 @@ test("a receipt check runs the peer's own status command and sends no message", 
 test("a peer ping whose outcome is lost still returns the peer's receipt", async () => {
   let timeout;
   const result = await peerEffect(config, "ping", { host: "tower", to: "00000000-0000-4000-8000-000000000001" }, { allowDelegate: true },
-    { run: async (c, a, input, ms) => { timeout = ms; return { code: null, timedOut: true, stdout: "", stderr: "relay receipt local-proof.abc_DEF-1\n" }; } });
+    { run: async (c, a, input, ms, onStderr) => {
+      timeout = ms;
+      onStderr("relay receipt local-proof.abc_DEF-1\n");
+      return { code: null, timedOut: true, stdout: "", stderr: "relay receipt local-proof.abc_DEF-1\n" };
+    } });
   assert.ok(timeout >= 45000);
   assert.equal(result.state, "unknown");
   assert.equal(result.handle, "tower:local-proof.abc_DEF-1");
@@ -289,7 +293,10 @@ test("every peer result names the peer in its receipt, keeps ok strict and clean
     { run: async () => ({ code: 0, stdout: JSON.stringify({ ok: true, handle: "local-proof.x\u001b]0;t\u0007" }) }) });
   assert.equal(odd.handle, undefined);
   const lost = await peerEffect(config, "ping", { host: "tower", id: "00000000-0000-4000-8000-000000000001" }, {},
-    { run: async () => ({ code: null, timedOut: true, stdout: "", stderr: "relay receipt local-proof.lost\n" }) });
+    { run: async (c, a, input, ms, onStderr) => {
+      onStderr("relay receipt local-proof.lost\n");
+      return { code: null, timedOut: true, stdout: "", stderr: "relay receipt local-proof.lost\n" };
+    } });
   assert.equal(lost.handle, "tower:local-proof.lost");
 });
 
@@ -351,8 +358,18 @@ test("a lost peer ping names the same receipt it showed early, even after more o
   assert.deepEqual(shown, ["tower:local-proof.GOOD"]);
   assert.equal(result.handle, "tower:local-proof.GOOD");
   const prefixed = await peerEffect(config, "ping", { host: "tower", to: "00000000-0000-4000-8000-000000000001" }, {},
-    { run: async () => ({ code: null, timedOut: true, stdout: "", stderr: "xrelay receipt local-proof.BAD\n" }) });
+    { run: async (c, a, input, ms, onStderr) => {
+      onStderr("xrelay receipt local-proof.BAD\n");
+      return { code: null, timedOut: true, stdout: "", stderr: "xrelay receipt local-proof.BAD\n" };
+    } });
   assert.equal(prefixed.handle, undefined);
+  // Only the receipt the line rule saw counts, never text left in the window.
+  const windowOnly = await peerEffect(config, "ping", { host: "tower", to: "00000000-0000-4000-8000-000000000001" }, {},
+    { run: async (c, a, input, ms, onStderr) => {
+      onStderr("xxxxrelay receipt local-proof.CUT\nrelay receipt local-proof.TRAIL");
+      return { code: null, timedOut: true, stdout: "", stderr: "relay receipt local-proof.CUT\nrelay receipt local-proof.TRAIL" };
+    } });
+  assert.equal(windowOnly.handle, undefined);
 });
 
 test("a peer ping retried after a sync does not join the earlier call's partial line", async () => {

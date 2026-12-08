@@ -207,7 +207,7 @@ export async function peerEffect(config, action, selector, options = {}, { run =
   // A probe's receipt is shown as soon as the peer prints it, as a local probe's
   // is, so an operator who interrupts the call can still check it. Only a whole
   // line that is exactly a receipt counts, and only the first one; the same
-  // receipt is the handle if the outcome is then lost.
+  // receipt, and no other, is the handle if the outcome is then lost.
   let partial = "", seen = null;
   const early = action === "ping" ? (text) => {
     const lines = (partial + text).split("\n");
@@ -238,7 +238,7 @@ export async function peerEffect(config, action, selector, options = {}, { run =
   if (!result || typeof result !== "object" || reply.timedOut) {
     // The peer prints its transcript receipt before it submits a probe. When
     // the outcome is lost, that receipt still checks it without another wake.
-    const receipt = action === "ping" && (seen ?? String(reply.stderr ?? "").split("\n").map(receiptLine).find(Boolean));
+    const receipt = action === "ping" && seen;
     if (receipt) return { ok: false, state: "unknown", cause: "unknown", target, handle: `${peer.host}:${receipt}`,
       detail: `Outcome unknown on ${peer.host}. Check without another wake: relay ping --status ${peer.host}:${receipt}` };
     const said = clean(String(reply.stderr ?? "").trim().split("\n").at(-1).trim());
