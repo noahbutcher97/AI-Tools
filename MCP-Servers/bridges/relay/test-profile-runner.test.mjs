@@ -87,3 +87,28 @@ test("termination waits for the child to finish before removing its profile", { 
   assert.deepEqual(status, { code: 143, signal: null });
   assert.equal(fs.existsSync(profile), false);
 });
+
+test("the private run folder sits below the top-level test folder", () => {
+  const child = invoke(["--", "node", "-e", "console.log(JSON.stringify(require('node:os').homedir()))"]);
+  assert.equal(child.status, 0, child.stderr);
+  const profile = JSON.parse(child.stdout);
+  assert.equal(path.basename(path.dirname(profile)), "runs");
+  assert.equal(path.basename(path.dirname(path.dirname(profile))), ".ai-tools-test-runs");
+});
+
+// Measured on 2026-12-08: Codex's Windows sandbox added an inheritable read
+// grant to top-level profile folders, and the runner then refused to start.
+// The private folder one level down, created protected, is unaffected.
+test("a read grant on the parent refuses a private folder there but not one level down", { skip: process.platform !== "win32" ||
+  !os.tmpdir().includes(".ai-tools-test-runs") ? "needs Windows under the test-profile runner" : false }, t => {
+  const top = fs.mkdtempSync(path.join(os.tmpdir(), "grant-parent-"));
+  t.after(() => fs.rmSync(top, { recursive: true, force: true }));
+  const granted = spawnSync("icacls", [top, "/grant", "*S-1-5-32-545:(OI)(CI)RX"], { encoding: "utf8" });
+  assert.equal(granted.status, 0, granted.stdout + granted.stderr);
+  const powershell = path.join(process.env.SystemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+  const helper = fileURLToPath(new URL("./private-spool.ps1", import.meta.url));
+  const check = file => spawnSync(powershell, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", helper],
+    { input: file, timeout: 15000, windowsHide: true }).status;
+  assert.notEqual(check(path.join(top, ".private")), 0);
+  assert.equal(check(path.join(top, "runs", ".private")), 0);
+});
