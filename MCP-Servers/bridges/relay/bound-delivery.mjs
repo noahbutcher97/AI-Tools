@@ -109,7 +109,7 @@ export function createBoundDelivery({ resolve = resolveLocalAddress, adapters = 
 
     const route = routes.get(binding.adapter);
     if (!route) return refused("unsupported_route", binding.adapter === "claude"
-      ? "The local Claude delegate cannot enforce an exact recipient at its tool call. Address the session by its name instead: relay send NAME --via-delegate, or relay_send with to."
+      ? "The local Claude delegate cannot enforce an exact recipient at its tool call. Address the session by its name instead: relay send NAME --via-delegate, with HOST:NAME for a session on another machine, or relay_send with to. A session without a name cannot take relay messages."
       : "This installed reader has no exact delivery operation.");
     if (re != null) return refused("reference_unavailable", "This delivery adapter has no exact turn-reference reader.");
     const thread = conversation ?? mintConversationId(identity?.id ?? null);

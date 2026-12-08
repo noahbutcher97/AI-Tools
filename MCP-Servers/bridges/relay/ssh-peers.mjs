@@ -243,7 +243,8 @@ export async function peerEffect(config, action, selector, options = {}, { run =
     // stays pending, so the operator is not told it is safe to wait forever.
     if (receipt) return { ok: false, state: "unknown", cause: "unknown", target, handle: `${peer.host}:${receipt}`,
       detail: `Outcome unknown on ${peer.host}. Check without another wake: relay ping --status ${peer.host}:${receipt}` +
-        (action === "send" ? ". If it stays pending, the message may not have been sent: check relay list --all-hosts before sending again." : "") };
+        (action === "send" ? ". The command was cut off, so it may have sent nothing; a queued or held message also stays pending." +
+          " Check the recipient for a queued or held message before sending again." : "") };
     const said = clean(String(reply.stderr ?? "").trim().split("\n").at(-1).trim());
     return { ok: false, state: "unknown", cause: "unknown", target,
       detail: `Outcome unknown on ${peer.host}${said ? ` (${said})` : ""}. Check with relay list --all-hosts before sending again.` };

@@ -90,11 +90,15 @@ function peerAddress(value, peers) {
 const qualify = (host, result) => typeof result?.handle === "string" && result.handle.startsWith("local-proof.")
   ? { ...result, handle: host + ":" + result.handle } : result;
 
-// A receipt is printed before submission, so a pending one can belong to a
-// command that was cut off before it sent anything.
-const unsent = result => result?.state === "pending" && typeof result.detail === "string" && !result.detail.includes("may not have been sent")
-  ? { ...result, detail: result.detail + ". If the command that printed this receipt was interrupted, the message may not have been sent;" +
-    " if this stays pending after the recipient has been active, send it again." } : result;
+// A send's receipt is printed before submission, so a pending one can belong
+// to a command cut off before it sent anything. Pending alone never means
+// that: a queued or held message stays pending until the recipient takes it,
+// and sending again would deliver it twice. A probe's receipt gets no such
+// advice, since probing again is a second wake.
+export const SEND_PENDING = "A queued message, or one held for the recipient's approval, stays pending until the recipient takes it in." +
+  " Only a command cut off before it reported a result may have sent nothing: check the recipient for a queued or held message before sending again.";
+const unsent = result => result?.state === "pending" && result.kind === "send" && typeof result.detail === "string" &&
+  !result.detail.includes("may have sent nothing") ? { ...result, detail: result.detail + ". " + SEND_PENDING } : result;
 
 export async function sendStatus(handle, { directory = loadDirectory, query = requestHost,
   peers = activePeers, viaPeer = peerEffect } = {}) {

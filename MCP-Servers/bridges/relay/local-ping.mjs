@@ -74,17 +74,21 @@ export async function localStatus(handle, { profile = os.homedir(), verify = pro
     decipher.setAuthTag(bytes.subarray(12, 28));
     record = JSON.parse(Buffer.concat([decipher.update(bytes.subarray(28)), decipher.final()]).toString("utf8"));
     if (!matches(/^[0-9a-f]{64}$/, record.expected)) return unavailable();
+    // A send's receipt says so; a probe's, and any sealed before sends had
+    // receipts, carries no kind.
+    const send = record.kind === "send";
+    const kind = send ? ["kind"] : [];
     let state;
-    if (exactKeys(record, ["cursor", "expected"])) {
+    if (exactKeys(record, ["cursor", "expected", ...kind])) {
       state = await verify(record.cursor, record.expected, { profile });
     } else {
-      if (record.v !== 2 || !exactKeys(record, ["v", "binding", "cursor", "expected"])) return unavailable();
+      if (record.v !== 2 || !exactKeys(record, ["v", "binding", "cursor", "expected", ...kind])) return unavailable();
       const reader = await proofReader(record.binding, proofAdapters, checkProofBinding);
       if (!matchesCursor(record.binding, record.cursor)) return unavailable();
       state = await reader.verify(record.cursor, record.expected, { profile, binding: record.binding });
     }
     if (!["pending", "delivered", "proof_unavailable"].includes(state)) state = "proof_unavailable";
-    return { ok: state === "delivered", state, handle, to: record.cursor.id, ...(record.v === 2 && { binding: record.binding }),
+    return { ok: state === "delivered", state, handle, to: record.cursor.id, ...(send && { kind: "send" }), ...(record.v === 2 && { binding: record.binding }),
       checkedAt: new Date().toISOString(), detail: "Transcript proof: " + state };
   } catch { return unavailable(); }
 }
@@ -107,9 +111,9 @@ export function receiptReserver({ profile = os.homedir(), proofAdapters, checkPr
         if (typeof reader.capture !== "function") return;
         const cursor = JSON.parse(JSON.stringify(await reader.capture(binding, { profile })));
         if (!matchesCursor(binding, cursor)) return;
-        reserved = seal({ v: 2, binding, cursor, expected: digest(text) }, profile);
+        reserved = seal({ v: 2, binding, cursor, expected: digest(text), kind: "send" }, profile);
       } else {
-        reserved = seal({ cursor: await capture(target, { profile }), expected: digest(text) }, profile);
+        reserved = seal({ cursor: await capture(target, { profile }), expected: digest(text), kind: "send" }, profile);
       }
       if (reserved.length > MAX_HANDLE) return;
       handle = reserved;
