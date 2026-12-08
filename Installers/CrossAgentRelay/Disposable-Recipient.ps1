@@ -10,14 +10,26 @@ Codex's Windows sandbox add an inheritable read grant to top-level profile
 entries, which broke the relay test runner. A recipient started here cannot
 leave such a change behind unreported.
 
-  Start   -Kind claude|codex -WorkDir DIR [-Name NAME] [-Mode MODE]
-  Stop    -WorkDir DIR
+  Start    -Kind claude|codex -WorkDir DIR [-Name NAME] [-Mode MODE]
+  Stop     -WorkDir DIR [-ReportOnly]
   Snapshot -Root DIR -State FILE     (records rules; used by Start and by tests)
   Restore  -Root DIR -State FILE [-ReportOnly]
 
-Run it with Windows PowerShell (powershell.exe). WorkDir must be a new or empty folder that the recipient's tool already trusts.
-Start writes the recipient's state there; Stop reads it, stops only that
-recipient, removes added rules and prints a JSON report.
+Run it with Windows PowerShell (powershell.exe). WorkDir must be a new or empty
+folder that the recipient's tool already trusts, and stays yours: Start writes
+the recipient's state there and Stop trusts it only if you own it. Stop stops
+only that recipient, removes added rules and prints a JSON report; it exits 1
+if anything could not be stopped or restored. -ReportOnly leaves access rules
+as they are; Stop still stops the recipient.
+
+Limits. Only explicit rules on the root and the entries directly in it are
+compared. A rule added by anything else while the recipient ran, such as your
+own sandboxed Codex, is removed too. A change to whether an entry inherits from
+its parent is not detected, and an entry replaced during the run is compared
+with the old one. Writing an entry's rules makes Windows recompute inherited
+rules below it, which is how an inheritable grant is undone; a failure partway
+is reported under failed. Entries whose rules could not be read at Start are
+reported under unknown and never changed.
 #>
 param(
     [Parameter(Mandatory)][ValidateSet('Start', 'Stop', 'Snapshot', 'Restore')][string]$Action,
@@ -48,65 +60,74 @@ function Get-Entries([string]$Base) {
     @((Get-Item -LiteralPath $Base -Force).FullName) + @(Get-ChildItem -LiteralPath $Base -Force | ForEach-Object { $_.FullName })
 }
 
+# One string per entry, so an empty rule list survives the JSON round trip;
+# null marks an entry whose rules could not be read.
 function Save-Snapshot([string]$Base) {
     $rules = [ordered]@{}
     foreach ($path in Get-Entries $Base) {
-        # One string per entry: an empty rule list survives the JSON round trip.
         try { $rules[$path] = (@(Get-ExplicitRules $path) -join "`n") } catch { $rules[$path] = $null }
     }
     $rules
 }
 
-# Removes exactly the explicit rules that are present now but were not recorded.
-# Rules that disappeared are reported, never recreated. A rewrite of an entry's
-# rules can turn the owner's inherited rule into an explicit one, so rules for
-# the owner, SYSTEM and Administrators are only reported, never removed.
+# A recorded rule was merged into the run's grant for the same account when the
+# type and flags match and the added rights include all the recorded ones.
+function Test-Merged([string]$Recorded, [string]$Added) {
+    $a = $Recorded.Split('|'); $b = $Added.Split('|')
+    $a[0] -eq $b[0] -and $a[2] -eq $b[2] -and $a[3] -eq $b[3] -and $a[4] -eq $b[4] -and
+        (([int]$a[1] -band [int]$b[1]) -eq [int]$a[1])
+}
+
+function Restore-Entry([string]$Path, [string[]]$Before, [bool]$Apply, $Report, [string[]]$Trusted) {
+    $item = Get-Item -LiteralPath $Path -Force
+    $acl = $item.GetAccessControl('Access')
+    $added = @($acl.GetAccessRules($true, $false, [Security.Principal.SecurityIdentifier]) |
+        Where-Object { $Before -notcontains (Get-RuleKey $_) })
+    $addedKeys = @()
+    foreach ($rule in $added) {
+        $entry = [ordered]@{ path = $Path; rule = (Get-RuleKey $rule) }
+        # Rewriting rules can make the owner's inherited rule explicit; never touch
+        # the owner, SYSTEM or Administrators.
+        if ($Trusted -contains $rule.IdentityReference.Value) { $Report.trustedKept += $entry; continue }
+        $Report.removed += $entry
+        $addedKeys += $entry.rule
+        if ($Apply) { [void]$acl.RemoveAccessRuleSpecific($rule) }
+    }
+    $current = @($acl.GetAccessRules($true, $false, [Security.Principal.SecurityIdentifier]) | ForEach-Object { Get-RuleKey $_ })
+    foreach ($key in $Before) {
+        if ($current -contains $key) { continue }
+        if (@($addedKeys | Where-Object { Test-Merged $key $_ }).Count) {
+            if ($Apply) {
+                $p = $key.Split('|')
+                $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
+                    [Security.Principal.SecurityIdentifier]::new($p[0]), [Security.AccessControl.FileSystemRights][int]$p[1],
+                    [Security.AccessControl.InheritanceFlags][int]$p[3], [Security.AccessControl.PropagationFlags][int]$p[4],
+                    [Security.AccessControl.AccessControlType]$p[2]))
+            }
+            $Report.restored += [ordered]@{ path = $Path; rule = $key }
+        } else {
+            $Report.vanished += [ordered]@{ path = $Path; rule = $key }
+        }
+    }
+    if ($Apply -and $addedKeys.Count) { $item.SetAccessControl($acl) }
+}
+
+# Removes exactly the explicit rules present now that were not recorded. Rules
+# that disappeared are reported, never recreated, unless the run's grant was
+# merged into them. Each entry is handled on its own, so one failure does not
+# leave the rest unrestored.
 function Restore-Snapshot([string]$Base, $Recorded, [bool]$Apply) {
-    $report = [ordered]@{ removed = @(); restored = @(); trustedKept = @(); failed = @(); vanished = @(); newEntries = @() }
+    $report = [ordered]@{ removed = @(); restored = @(); trustedKept = @(); unknown = @(); failed = @(); vanished = @(); newEntries = @() }
     $trusted = @([Security.Principal.WindowsIdentity]::GetCurrent().User.Value, 'S-1-5-18', 'S-1-5-32-544')
     $known = @{}
     foreach ($property in $Recorded.PSObject.Properties) {
-        $known[$property.Name] = @(([string]$property.Value).Split("`n") | Where-Object { $_ })
+        $known[$property.Name] = if ($null -eq $property.Value) { $null } else { ,@(([string]$property.Value).Split("`n") | Where-Object { $_ }) }
     }
     foreach ($path in Get-Entries $Base) {
         if (-not $known.ContainsKey($path)) { $report.newEntries += $path; continue }
-        $before = $known[$path]
-        $item = Get-Item -LiteralPath $path -Force
-        $acl = $item.GetAccessControl('Access')
-        $added = @($acl.GetAccessRules($true, $false, [Security.Principal.SecurityIdentifier]) |
-            Where-Object { $before -notcontains (Get-RuleKey $_) })
-        $removedHere = 0
-        $replacedSids = @()
-        foreach ($rule in @($added)) {
-            $entry = [ordered]@{ path = $path; rule = (Get-RuleKey $rule) }
-            if ($trusted -contains $rule.IdentityReference.Value) { $report.trustedKept += $entry; continue }
-            if (-not $Apply) { $report.removed += $entry; continue }
-            [void]$acl.RemoveAccessRuleSpecific($rule)
-            $report.removed += $entry
-            $replacedSids += $rule.IdentityReference.Value
-            $removedHere++
-        }
-        # A grant to an account that already had a rule is merged into it, so
-        # the recorded rule for that account is put back. Other recorded rules
-        # that are gone are reported only.
-        $current = @($acl.GetAccessRules($true, $false, [Security.Principal.SecurityIdentifier]) | ForEach-Object { Get-RuleKey $_ })
-        foreach ($key in $before) {
-            if ($current -contains $key) { continue }
-            $parts = $key.Split('|')
-            if ($Apply -and $replacedSids -contains $parts[0]) {
-                $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
-                    [Security.Principal.SecurityIdentifier]::new($parts[0]), [Security.AccessControl.FileSystemRights][int]$parts[1],
-                    [Security.AccessControl.InheritanceFlags][int]$parts[3], [Security.AccessControl.PropagationFlags][int]$parts[4],
-                    [Security.AccessControl.AccessControlType]$parts[2]))
-                $report.restored += [ordered]@{ path = $path; rule = $key }
-            } else {
-                $report.vanished += [ordered]@{ path = $path; rule = $key }
-            }
-        }
-        if ($Apply -and $removedHere) {
-            try { $item.SetAccessControl($acl) }
-            catch { $report.failed += [ordered]@{ path = $path; error = $_.Exception.Message } }
-        }
+        if ($null -eq $known[$path]) { $report.unknown += $path; continue }
+        try { Restore-Entry $path $known[$path] $Apply $report $trusted }
+        catch { $report.failed += [ordered]@{ path = $path; error = $_.Exception.Message } }
     }
     $report
 }
@@ -115,18 +136,58 @@ function Write-Json($value, [string]$Path) {
     [IO.File]::WriteAllText($Path, ($value | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
 }
 
-# Processes started by the recipient: descendants of its window process that
-# were created after it, so a reused process ID cannot pull in another program.
-function Get-Descendants([int]$RootId, [datetime]$Since) {
+# A native command whose stderr output must not stop this script.
+function Invoke-Native([scriptblock]$Call) {
+    $saved = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $output = & $Call 2>&1 | ForEach-Object { "$_" } | Out-String
+        [pscustomobject]@{ code = $LASTEXITCODE; output = $output.Trim() }
+    } finally { $ErrorActionPreference = $saved }
+}
+
+# The recipient's process tree: each child must have started after its parent,
+# so a process whose parent ID was reused by the recipient is not included.
+function Get-Descendants($Window) {
     $all = @(Get-CimInstance Win32_Process)
-    $found = @(); $queue = [Collections.Queue]::new(); $queue.Enqueue($RootId)
+    $found = @($Window); $queue = [Collections.Queue]::new(); $queue.Enqueue($Window)
     while ($queue.Count) {
         $parent = $queue.Dequeue()
-        foreach ($p in $all | Where-Object { $_.ParentProcessId -eq $parent -and $_.CreationDate -ge $Since.AddSeconds(-1) -and $_.ProcessId -ne $parent }) {
-            if ($found.ProcessId -notcontains $p.ProcessId) { $found += $p; $queue.Enqueue([int]$p.ProcessId) }
+        foreach ($p in $all | Where-Object { $_.ParentProcessId -eq $parent.ProcessId -and $_.ProcessId -ne $parent.ProcessId -and $_.CreationDate -ge $parent.CreationDate }) {
+            if ($found.ProcessId -notcontains $p.ProcessId) { $found += $p; $queue.Enqueue($p) }
         }
     }
     $found
+}
+
+# Kills a listed process only if the live process with that ID started when the
+# listing said, so an ID reused in between is left alone.
+function Stop-Listed($Listed) {
+    try { $live = Get-Process -Id $Listed.ProcessId -ErrorAction Stop } catch { return 'gone' }
+    if ([Math]::Abs(($live.StartTime - $Listed.CreationDate).TotalSeconds) -ge 1) { return 'gone' }
+    try { $live.Kill(); [void]$live.WaitForExit(5000) } catch {}
+    if ($live.HasExited) { 'stopped' } else { 'running' }
+}
+
+function Get-CodexHome { if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $env:USERPROFILE '.codex' } }
+
+$ThreadLock = '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.lock$'
+function Get-ThreadLocks { @(Get-ChildItem -LiteralPath (Join-Path (Get-CodexHome) 'thread-writer-locks') -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -match $ThreadLock }) }
+
+# Measured on 2026-12-08: a live Codex keeps its thread's writer lock open, so
+# an exclusive open fails, and its rollout can appear seconds later.
+function Test-Held([string]$Path) {
+    try { $handle = [IO.File]::Open($Path, 'Open', 'Read', 'None'); $handle.Close(); $false } catch { $true }
+}
+
+# The cwd a thread's rollout began in, or null when it has no rollout yet.
+function Get-RolloutCwd([string]$Id, [datetime]$Since) {
+    $sessions = Join-Path (Get-CodexHome) 'sessions'
+    if (-not (Test-Path -LiteralPath $sessions)) { return $null }
+    $file = Get-ChildItem -LiteralPath $sessions -Recurse -File -Filter "rollout-*$Id.jsonl" | Where-Object { $_.LastWriteTime -ge $Since } | Select-Object -First 1
+    if (-not $file) { return $null }
+    try { $meta = (Get-Content -LiteralPath $file.FullName -TotalCount 1) | ConvertFrom-Json } catch { return '' }
+    if ($meta.type -eq 'session_meta') { [string]$meta.payload.cwd } else { '' }
 }
 
 switch ($Action) {
@@ -135,34 +196,39 @@ switch ($Action) {
     }
     'Restore' {
         $recorded = Get-Content -LiteralPath $State -Raw | ConvertFrom-Json
-        Restore-Snapshot $Root $recorded (-not $ReportOnly) | ConvertTo-Json -Depth 6
+        $report = Restore-Snapshot $Root $recorded (-not $ReportOnly)
+        $report | ConvertTo-Json -Depth 6
+        if ($report.failed.Count) { exit 1 }
     }
     'Start' {
         if (-not $Kind -or -not $WorkDir) { throw 'Start needs -Kind and -WorkDir.' }
         if ($Name -notmatch '^[A-Za-z0-9-]{1,40}$') { throw 'Use a name of letters, digits and dashes.' }
+        # The folder goes into a cmd line and a TOML key.
+        if ($WorkDir -match '[%''"^!&|<>]') { throw 'Use a WorkDir without % '' " ^ ! & | < or >.' }
         New-Item -ItemType Directory -Force -Path $WorkDir | Out-Null
         $WorkDir = (Resolve-Path -LiteralPath $WorkDir).Path
         if (@(Get-ChildItem -LiteralPath $WorkDir -Force).Count) { throw 'WorkDir must be new or empty.' }
         $stateFile = Join-Path $WorkDir '.disposable-recipient.json'
+        # Recorded before launch, so Stop can restore even if the launch half fails.
         $record = [ordered]@{ kind = $Kind; name = $Name; root = $Root; started = (Get-Date).ToString('o'); acl = (Save-Snapshot $Root) }
+        Write-Json $record $stateFile
         $prompt = 'You are a disposable test recipient for relay delivery checks. Reply only: ready.'
-        # Codex also starts the helpers of the owner's plugins and hooks; Stop ends
-        # them with the recipient, as they are its descendants.
         if ($Kind -eq 'claude') {
-            Push-Location $WorkDir
             # An empty --tools value disables every tool. Windows PowerShell before
             # 7.3 drops an empty argument to a native program, so it gets a quoted one.
             # No MCP servers either: measured on 2026-12-08, the owner's servers and
             # connectors made a no-tools session's first request exceed the context limit.
             $noTools = if ($PSVersionTable.PSVersion -lt [version]'7.3') { '""' } else { '' }
-            try { $out = & claude --bg -n $Name --model haiku --effort low --permission-mode $Mode --strict-mcp-config --tools $noTools -- $prompt 2>&1 | Out-String }
+            Push-Location $WorkDir
+            try { $run = Invoke-Native { claude --bg -n $Name --model haiku --effort low --permission-mode $Mode --strict-mcp-config --tools $noTools -- $prompt } }
             finally { Pop-Location }
-            $short = [regex]::Match($out, 'claude stop ([0-9a-f]{8})').Groups[1].Value
-            if (-not $short) { throw "Claude did not report a background session: $out" }
+            $short = [regex]::Match($run.output, 'claude stop ([0-9a-f]{8})').Groups[1].Value
+            if (-not $short) { throw "Claude did not report a background session (exit $($run.code)): $($run.output)" }
             $record.shortId = $short
         } else {
-            $codexHome = Join-Path $env:USERPROFILE '.codex'
-            $record.locksBefore = @(Get-ChildItem -LiteralPath (Join-Path $codexHome 'thread-writer-locks') -Filter *.lock -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
+            # Codex also starts the helpers of the owner's plugins and hooks; Stop ends
+            # them with the recipient, as they are its descendants.
+            $record.locksBefore = @(Get-ThreadLocks | ForEach-Object { $_.Name })
             $key = $WorkDir.ToLowerInvariant()
             $launch = @('@echo off', "title $Name (disposable relay test recipient)",
                 ('codex --sandbox read-only --ask-for-approval never -c model_reasoning_effort="low" -c "projects.''{0}''.trust_level=\"trusted\"" "{1}"' -f $key, $prompt))
@@ -177,30 +243,54 @@ switch ($Action) {
     }
     'Stop' {
         if (-not $WorkDir) { throw 'Stop needs -WorkDir.' }
+        $WorkDir = (Resolve-Path -LiteralPath $WorkDir).Path
         $stateFile = Join-Path $WorkDir '.disposable-recipient.json'
+        $me = [Security.Principal.WindowsIdentity]::GetCurrent().User
+        $owner = (Get-Item -LiteralPath $stateFile -Force).GetAccessControl('Owner').GetOwner([Security.Principal.SecurityIdentifier])
+        if ($owner -ne $me) { throw 'The state file is not yours; nothing was stopped or changed.' }
         $record = Get-Content -LiteralPath $stateFile -Raw | ConvertFrom-Json
         $result = [ordered]@{ kind = $record.kind; name = $record.name }
+        $exit = 0
         if ($record.kind -eq 'claude') {
-            & claude stop $record.shortId 2>&1 | Out-Null
-            & claude rm $record.shortId 2>&1 | Out-Null
-            $result.stopped = $record.shortId
-        } else {
-            $since = [datetime]::Parse($record.windowStarted)
-            $window = Get-CimInstance Win32_Process -Filter "ProcessId=$($record.windowId)"
-            $tree = @()
-            if ($window -and [Math]::Abs(($window.CreationDate - $since).TotalSeconds) -lt 1) { $tree = @($window) + @(Get-Descendants $record.windowId $since) }
-            foreach ($p in $tree | Sort-Object CreationDate -Descending) { try { Stop-Process -Id $p.ProcessId -Force } catch {} }
-            $result.stopped = @($tree | ForEach-Object { $_.Name })
-            Start-Sleep -Seconds 2
-            # A lock the stopped recipient created and no longer holds.
-            $locks = Join-Path $env:USERPROFILE '.codex\thread-writer-locks'
-            $result.locksRemoved = @()
-            foreach ($lock in Get-ChildItem -LiteralPath $locks -Filter *.lock -ErrorAction SilentlyContinue) {
-                if (@($record.locksBefore) -contains $lock.Name -or $lock.CreationTime -lt $since) { continue }
-                try { Remove-Item -LiteralPath $lock.FullName -Force; $result.locksRemoved += $lock.Name } catch {}
+            if ($record.shortId) {
+                $stop = Invoke-Native { claude stop $record.shortId }
+                if ($stop.code -eq 0) {
+                    $result.stopped = $record.shortId
+                    $removed = Invoke-Native { claude rm $record.shortId }
+                    if ($removed.code -ne 0) { $result.removeFailed = $removed.output }
+                } else { $result.stopFailed = $stop.output; $exit = 1 }
             }
+        } else {
+            $result.stopped = @(); $result.stillRunning = @(); $result.locksRemoved = @()
+            $window = $null
+            if ($record.windowId) {
+                $since = [datetime]::Parse($record.windowStarted)
+                $window = Get-CimInstance Win32_Process -Filter "ProcessId=$([int]$record.windowId)"
+            }
+            if ($window -and [Math]::Abs(($window.CreationDate - $since).TotalSeconds) -lt 1) {
+                foreach ($p in Get-Descendants $window | Sort-Object CreationDate -Descending) {
+                    switch (Stop-Listed $p) {
+                        'stopped' { $result.stopped += $p.Name }
+                        'running' { $result.stillRunning += $p.Name; $exit = 1 }
+                    }
+                }
+                # The recipient's own writer locks: thread locks that appeared during the
+                # run, that nothing holds open now it has stopped, and whose rollout, if
+                # any, began in WorkDir. Never Codex's coordination lock or a live thread's.
+                if (-not $result.stillRunning.Count) {
+                    foreach ($lock in Get-ThreadLocks) {
+                        if (@($record.locksBefore) -contains $lock.Name -or $lock.CreationTime -lt $since.AddSeconds(-1)) { continue }
+                        if (Test-Held $lock.FullName) { continue }
+                        $cwd = Get-RolloutCwd $lock.BaseName $since
+                        if ($null -ne $cwd -and -not [string]::Equals($cwd, $WorkDir, [StringComparison]::OrdinalIgnoreCase)) { continue }
+                        try { Remove-Item -LiteralPath $lock.FullName -Force; $result.locksRemoved += $lock.Name } catch {}
+                    }
+                }
+            } else { $result.notFound = 'The recipient window is not running; no process or lock was touched.' }
         }
         $result.acl = Restore-Snapshot $record.root $record.acl (-not $ReportOnly)
+        if ($result.acl.failed.Count) { $exit = 1 }
         $result | ConvertTo-Json -Depth 6
+        exit $exit
     }
 }

@@ -23,11 +23,11 @@ function privateRoot() {
     });
     if (checked.status !== 0) throw new Error("Could not prepare a private test root.");
   } else {
-    try { fs.mkdirSync(path.dirname(root), { mode: 0o700 }); }
-    catch (error) { if (error.code !== "EEXIST") throw error; }
-    try { fs.mkdirSync(root, { mode: 0o700 }); }
-    catch (error) { if (error.code !== "EEXIST") throw error; }
+    // Each level is checked before anything is created inside it, so a link in
+    // its place is refused rather than followed.
     for (const dir of [path.dirname(root), root]) {
+      try { fs.mkdirSync(dir, { mode: 0o700 }); }
+      catch (error) { if (error.code !== "EEXIST") throw error; }
       const stat = fs.lstatSync(dir);
       if (!stat.isDirectory() || stat.uid !== process.getuid() || (stat.mode & 0o077)) {
         throw new Error("Test root must be an owner-only directory.");
