@@ -15,12 +15,16 @@ leave such a change behind unreported.
   Snapshot -Root DIR -State FILE     (records rules; used by Start and by tests)
   Restore  -Root DIR -State FILE [-ReportOnly]
 
-Run it with Windows PowerShell (powershell.exe). WorkDir must be a new or empty
-folder that the recipient's tool already trusts, and stays yours: Start writes
-the recipient's state there and Stop trusts it only if you own it. Stop stops
-only that recipient, removes added rules and prints a JSON report; it exits 1
-if anything could not be stopped or restored. -ReportOnly leaves access rules
-as they are; Stop still stops the recipient.
+Run it with Windows PowerShell (powershell.exe), from a checkout: it uses the
+relay's private-file helper. WorkDir must be a new or empty folder that the
+recipient's tool already trusts. The recipient's state is kept outside it, in
+an owner-only folder under .cross-agent-relay in your profile, and Stop refuses
+state anyone else could have written. Stop stops only that recipient, removes
+added rules and prints a JSON report; it exits 1 if anything could not be
+stopped or restored, and keeps the state so Stop can be run again. -ReportOnly
+leaves access rules as they are and keeps the state; Stop still stops the
+recipient. Snapshot and Restore also take only a state file in a folder only
+you can write.
 
 Limits. Only explicit rules on the root and the entries directly in it are
 compared. A rule added by anything else while the recipient ran, such as your
@@ -138,25 +142,37 @@ function Write-Json($value, [string]$Path) {
     [IO.File]::WriteAllText($Path, ($value | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
 }
 
-# The state file names the folder whose rules Stop changes, so only you,
-# SYSTEM and Administrators may write it: it is created with protected rules
-# for those alone, and Stop refuses it otherwise.
+# Rules for these are never removed: rewriting an entry's rules can make an
+# inherited rule for the user explicit.
 $Trusted = @([Security.Principal.WindowsIdentity]::GetCurrent().User.Value, 'S-1-5-18', 'S-1-5-32-544')
-function New-PrivateFile([string]$Path) {
-    [IO.File]::WriteAllText($Path, '')
-    $acl = [Security.AccessControl.FileSecurity]::new()
-    $acl.SetAccessRuleProtection($true, $false)
-    foreach ($sid in $Trusted) {
-        $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new([Security.Principal.SecurityIdentifier]::new($sid), 'FullControl', 'Allow'))
-    }
-    (Get-Item -LiteralPath $Path -Force).SetAccessControl($acl)
+
+# State names the folder whose rules Stop changes and the processes it ends,
+# so it lives in an owner-only folder, never in WorkDir, where others may be
+# able to write or swap folders. The relay's helper creates each file in one
+# step with owner-only rules, and refuses a file or folder at any level that
+# anyone else could write, or a link.
+$Spool = Join-Path $PSScriptRoot '..\..\MCP-Servers\bridges\relay\private-spool.ps1'
+function Get-FullDir([string]$Dir) {
+    [IO.Path]::GetFullPath($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Dir)).TrimEnd('\')
 }
-function Test-PrivateFile([string]$Path) {
-    $acl = (Get-Item -LiteralPath $Path -Force).GetAccessControl()
-    $owner = $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value
-    $others = @($acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) |
-        Where-Object { $_.AccessControlType -eq 'Allow' -and $Trusted -notcontains $_.IdentityReference.Value })
-    $owner -eq $Trusted[0] -and $acl.AreAccessRulesProtected -and -not $others.Count
+function Get-StateFile([string]$Dir) {
+    $sha = [Security.Cryptography.SHA256]::Create()
+    $hash = -join ($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($Dir.ToLowerInvariant()))[0..15] | ForEach-Object { $_.ToString('x2') })
+    Join-Path $env:USERPROFILE ".cross-agent-relay\disposable-recipients\$hash.json"
+}
+# Creates the file if it is missing; throws unless the file and its folder are private.
+function Assert-PrivateFile([string]$Path) {
+    # The helper reads the path from stdin as UTF-8, with no mark or line ending.
+    # A redirected stdin writer adds a byte-order mark on a UTF-8 console
+    # (measured), so stdin is a file holding exactly those bytes.
+    $pathFile = [IO.Path]::GetTempFileName()
+    try {
+        [IO.File]::WriteAllBytes($pathFile, [Text.UTF8Encoding]::new($false).GetBytes($Path))
+        $helper = Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$Spool`"" `
+            -RedirectStandardInput $pathFile -NoNewWindow -Wait -PassThru
+        $code = $helper.ExitCode
+    } finally { Remove-Item -LiteralPath $pathFile -Force -ErrorAction SilentlyContinue }
+    if ($code -ne 0) { throw 'Someone else could have written the state file; nothing was stopped or changed.' }
 }
 
 # A native command whose stderr output must not stop this script.
@@ -224,9 +240,14 @@ function Get-RolloutCwd([string]$Id, [datetime]$Since) {
 
 switch ($Action) {
     'Snapshot' {
+        $State = [IO.Path]::GetFullPath($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($State))
+        Assert-PrivateFile $State
         Write-Json (Save-Snapshot $Root) $State
     }
     'Restore' {
+        $State = [IO.Path]::GetFullPath($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($State))
+        if (-not (Test-Path -LiteralPath $State -PathType Leaf)) { throw 'No state file there.' }
+        Assert-PrivateFile $State
         $recorded = Get-Content -LiteralPath $State -Raw | ConvertFrom-Json
         $report = Restore-Snapshot $Root $recorded (-not $ReportOnly)
         $report | ConvertTo-Json -Depth 6
@@ -236,15 +257,16 @@ switch ($Action) {
         if (-not $Kind -or -not $WorkDir) { throw 'Start needs -Kind and -WorkDir.' }
         if ($Name -notmatch '^[A-Za-z0-9-]{1,40}$') { throw 'Use a name of letters, digits and dashes.' }
         # The full folder path goes into a cmd line and a TOML key.
-        $WorkDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($WorkDir)
+        $WorkDir = Get-FullDir $WorkDir
         if ($WorkDir -match '[%''"^!&|<>]') { throw 'Use a WorkDir without % '' " ^ ! & | < or >.' }
+        $stateFile = Get-StateFile $WorkDir
+        if (Test-Path -LiteralPath $stateFile) { throw 'A recipient started in this WorkDir was never stopped; run Stop first.' }
         New-Item -ItemType Directory -Force -Path $WorkDir | Out-Null
-        $WorkDir = (Resolve-Path -LiteralPath $WorkDir).Path
         if (@(Get-ChildItem -LiteralPath $WorkDir -Force).Count) { throw 'WorkDir must be new or empty.' }
-        $stateFile = Join-Path $WorkDir '.disposable-recipient.json'
-        # Recorded before launch, so Stop can restore even if the launch half fails.
+        # Created before the snapshot, so a state folder new to the profile is in it,
+        # and written before launch, so Stop can restore even if the launch half fails.
+        Assert-PrivateFile $stateFile
         $record = [ordered]@{ kind = $Kind; name = $Name; root = $Root; started = (Get-Date).ToString('o'); acl = (Save-Snapshot $Root) }
-        New-PrivateFile $stateFile
         Write-Json $record $stateFile
         $prompt = 'You are a disposable test recipient for relay delivery checks. Reply only: ready.'
         if ($Kind -eq 'claude') {
@@ -277,9 +299,10 @@ switch ($Action) {
     }
     'Stop' {
         if (-not $WorkDir) { throw 'Stop needs -WorkDir.' }
-        $WorkDir = (Resolve-Path -LiteralPath $WorkDir).Path
-        $stateFile = Join-Path $WorkDir '.disposable-recipient.json'
-        if (-not (Test-PrivateFile $stateFile)) { throw 'Someone else could have written the state file; nothing was stopped or changed.' }
+        $WorkDir = Get-FullDir $WorkDir
+        $stateFile = Get-StateFile $WorkDir
+        if (-not (Test-Path -LiteralPath $stateFile -PathType Leaf)) { throw 'No recipient was started in this WorkDir; nothing was stopped or changed.' }
+        Assert-PrivateFile $stateFile
         $record = Get-Content -LiteralPath $stateFile -Raw | ConvertFrom-Json
         $result = [ordered]@{ kind = $record.kind; name = $record.name }
         $exit = 0
@@ -331,6 +354,8 @@ switch ($Action) {
         }
         $result.acl = Restore-Snapshot $record.root $record.acl (-not $ReportOnly)
         if ($result.acl.failed.Count) { $exit = 1 }
+        # Kept after a failure or a report-only stop, so Stop can finish the job later.
+        if ($exit -eq 0 -and -not $ReportOnly) { Remove-Item -LiteralPath $stateFile -Force }
         $result | ConvertTo-Json -Depth 6
         exit $exit
     }
