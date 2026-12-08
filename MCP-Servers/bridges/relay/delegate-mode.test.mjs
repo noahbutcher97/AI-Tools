@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
 import { buildDelegateInvocation, DELEGATE_PERMISSION_MODES, encodeProjectDir, permissionClassOf,
   readClaudePermissionClass, sendMessage } from "./client.mjs";
+import { sendProvedNotice } from "./local-ping.mjs";
 
 // The delegate runs in the recipient's permission class so Claude Code does not
 // hold the message for a click. A wrong or unknown class must fall back to the
@@ -17,8 +18,14 @@ const ID = "11111111-2222-4333-8444-555555555555";
 const OTHER = "99999999-2222-4333-8444-555555555555";
 const CWD = "D:\\Work\\Sample_Game.v2";
 
+// Some fixtures are 17 MiB, so every folder is removed when the file ends.
+const made = [];
+after(() => { for (const dir of made) fs.rmSync(dir, { recursive: true, force: true }); });
+
 function tmpdir() {
-  return fs.mkdtempSync(path.join(os.tmpdir(), "relay-delegate-mode-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "relay-delegate-mode-"));
+  made.push(dir);
+  return dir;
 }
 
 function mode(permissionMode, sessionId = ID) {
@@ -78,6 +85,19 @@ test("a record far behind the end and one cut by a chunk boundary are both found
   assert.equal(read(lines), "bypass");
 });
 
+test("a leading newline or a file of only newlines ends the scan", () => {
+  assert.equal(read(["", mode("auto")]), "prompting");
+  assert.equal(read(["", ""]), null);
+  assert.equal(read([""]), null);
+});
+
+test("a proved notice reads the mode from the profile its proof uses", async () => {
+  const profile = tmpdir();
+  let seen;
+  await sendProvedNotice(ID, "hello", { profile, send: async (options) => { seen = options.claudeProjectsDir; return { dispatch: "not_submitted" }; } });
+  assert.equal(seen, path.join(profile, ".claude", "projects"));
+});
+
 test("no record within the scan limit, or none at all, is unknown", () => {
   assert.equal(read([filler(4096)]), null);
   assert.equal(read([mode("bypassPermissions"), filler(17 << 20)]), null);
@@ -95,7 +115,9 @@ test("the two classes' invocations differ only in the mode value", () => {
   const bypass = build("bypass"), prompting = build("prompting");
   const at = bypass.args.indexOf("--permission-mode") + 1;
   assert.equal(prompting.args.indexOf("--permission-mode") + 1, at);
-  assert.deepEqual(prompting.args.with(at, bypass.args[at]), bypass.args);
+  const aligned = [...prompting.args];
+  aligned[at] = bypass.args[at];
+  assert.deepEqual(aligned, bypass.args);
   assert.equal(prompting.stdin, bypass.stdin);
   assert.equal(prompting.command, bypass.command);
 });
