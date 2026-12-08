@@ -3654,6 +3654,26 @@
     "coordinator": "relay coordinator",
     "scope": "Verify the state relocation between 1a3a01d and this revision.",
     "acceptance": "No way for another account to write or swap the state Stop and Restore trust, no test that can touch a real profile or launch a real recipient, and the helper receiving the exact path from any console.",
+    "state": "accepted",
+    "result": {
+      "revision": "724fc9c739d89493088c481df2d42b28c871d004",
+      "verdict": "The relocation fixes the earlier findings' cause; nothing blocking; two should-fix and three nits.",
+      "evidence": "Read 1a3a01d..724fc9c and private-spool.ps1; ran the guard and runner suites through the runner, 18 tests, 17 passed, 1 skipped, and outside it, all 12 guard tests skipped; 13 Start and Stop round trips with different spellings; one temp file in the real TEMP for rules and redirect behaviour. Should fix: (1) the stdin temp file inherited write rights for four other principals, and a write after the child started was what the child read, so the helper could check a path other than the state file (measured preconditions, consequence read in source); (2) a failed Start left state that Stop kept and Start refused, with no way out but a manual delete (measured). Nits: (3) an 8.3 short name at Stop finds no state, failing closed (measured); (4) the tests did not isolate CODEX_HOME (inferred); (5) a write grant above the state folder would lock Stop out, failing closed (inferred). Also deleted a leftover runner profile of its own and reported another.",
+      "limitations": "No real Claude or Codex; the swap race not run end to end; no Linux; no full npm test."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "Fixed at 23713ba: (1) the handoff file is created in one step owner-only and held open without sharing deletion; the redirect needs writes shared (measured), which its rules allow nobody else; probed in a temp folder where Users had full control: owner-only, protected, delete blocked, none left. (2) a failed Start removes its state, Stop clears state with nothing launched or a Claude start without a session, and keeps it only while a recipient or rule is left; tests for each, four mutations caught after adding a Stop restore-failure test. (4) every call gets a private CODEX_HOME. (3) and (5) accepted as residual, both failing closed, and documented in the help. Also fixed a Codex Stop that failed listing locks when its window never launched. The reported leftover profile was the coordinator's and was removed after checking it held no links and no process. Full suite 590 tests, 586 passed, 4 skipped; live Claude answered and stopped; live Codex stopped 27 processes, removed its own lock and all 9 grants added.",
+      "next": "relay-test-guard-fix-verification-4"
+    }
+  },
+  {
+    "id": "relay-test-guard-fix-verification-4",
+    "revision": "23713ba87cb8ea372e1f9cfe5f5b854fc030590a",
+    "worker": "independent relay reviewer with a shell",
+    "coordinator": "relay coordinator",
+    "scope": "Verify the fixes for relay-test-guard-fix-verification-3 between 724fc9c and this revision.",
+    "acceptance": "The helper can check only the path the script trusts, no failed Start can lock a WorkDir out, and no new way to remove a rule, process or lock that is not the recipient's.",
     "state": "assigned"
   }
 ]
