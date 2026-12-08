@@ -39,6 +39,11 @@ could write a folder above the state, such as a sandbox's write grant on
 matched as spelled, so an 8.3 short name or a junction to it finds no state.
 If the clock is set back while a Codex recipient runs, Stop may not see a
 recipient process that no window leads to; stop such a run by hand.
+
+If Stop keeps failing on an error that does not clear, finish by hand: close
+the recipient's window and end its processes, check that the report shows the
+rules restored, then delete the state file named in the error or found under
+.cross-agent-relay\disposable-recipients.
 #>
 param(
     [Parameter(Mandatory)][ValidateSet('Start', 'Stop', 'Snapshot', 'Restore')][string]$Action,
@@ -348,35 +353,42 @@ switch ($Action) {
             throw 'No recipient was started in this WorkDir, as spelled; use the spelling Start was given. Nothing was stopped or changed.'
         }
         Assert-PrivateFile $stateFile
-        $record = try { Get-Content -LiteralPath $stateFile -Raw | ConvertFrom-Json } catch { $null }
-        if ($null -eq $record -or $null -eq $record.acl) {
-            # Start writes the whole record before it launches anything, so an
-            # incomplete one means Start was cut off with nothing launched.
+        # Start creates the state empty, then replaces it whole with the record
+        # before it launches anything: only an empty state means Start was cut off.
+        # Any other state that cannot be read is kept and nothing is changed, since
+        # it may hold the only record of the rules to restore.
+        try { $text = [IO.File]::ReadAllText($stateFile) }
+        catch { throw "The state could not be read, so nothing was stopped or changed; run Stop again once nothing else has it open. $($_.Exception.Message)" }
+        if (-not $text.Trim()) {
             Remove-Item -LiteralPath $stateFile, "$stateFile.next" -Force -ErrorAction SilentlyContinue
             [ordered]@{ incomplete = 'Start was cut off before it launched anything; its state was removed.' } | ConvertTo-Json
             exit 1
+        }
+        try { $record = $text | ConvertFrom-Json } catch { $record = $null }
+        if ($null -eq $record -or $null -eq $record.acl -or -not $record.root) {
+            throw "The state at $stateFile is not a record Start wrote, so it was kept and nothing was stopped or changed."
         }
         $result = [ordered]@{ kind = $record.kind; name = $record.name }
         $exit = 0
         # Set when Stop should be run again: a recipient or a rule it could not handle.
         $retry = $false
-        if ($record.kind -eq 'claude') {
-            if ($record.shortId) {
-                $stop = Invoke-Native { claude stop $record.shortId }
-                if ($stop.code -eq 0) {
-                    $result.stopped = $record.shortId
-                    $removed = Invoke-Native { claude rm $record.shortId }
-                    if ($removed.code -ne 0) { $result.removeFailed = $removed.output }
-                } else { $result.stopFailed = $stop.output; $exit = 1; $retry = $true }
+        # Whatever goes wrong while finding and stopping the recipient, the rules
+        # are still restored and the state is kept so Stop can be run again.
+        try {
+            if ($record.kind -eq 'claude') {
+                if ($record.shortId) {
+                    $stop = Invoke-Native { claude stop $record.shortId }
+                    if ($stop.code -eq 0) {
+                        $result.stopped = $record.shortId
+                        $removed = Invoke-Native { claude rm $record.shortId }
+                        if ($removed.code -ne 0) { $result.removeFailed = $removed.output }
+                    } else { $result.stopFailed = $stop.output; $exit = 1; $retry = $true }
+                } else {
+                    $result.notStarted = "Start recorded no session ID; check claude agents for a session named $($record.name)."
+                    $exit = 1
+                }
             } else {
-                $result.notStarted = "Start recorded no session ID; check claude agents for a session named $($record.name)."
-                $exit = 1
-            }
-        } else {
-            $result.stopped = @(); $result.stillRunning = @(); $result.unverified = @(); $result.locksRemoved = @()
-            # Whatever goes wrong while finding and stopping the recipient, the rules
-            # are still restored and the state is kept so Stop can be run again.
-            try {
+                $result.stopped = @(); $result.stillRunning = @(); $result.unverified = @(); $result.locksRemoved = @()
                 $since = [datetime]::Parse($record.started)
                 $sinceUtc = $since.ToUniversalTime()
                 # The recipient's window, found from what only Start makes: cmd.exe
@@ -428,17 +440,25 @@ switch ($Action) {
                         try { Remove-Item -LiteralPath $c.lock.FullName -Force; $result.locksRemoved += $c.lock.Name } catch {}
                     }
                 }
-            } catch {
-                $result.error = "Stopping the recipient failed: $($_.Exception.Message) Rules were still restored; run Stop again."
-                $exit = 1; $retry = $true
             }
+        } catch {
+            $result.error = "Stopping the recipient failed: $($_.Exception.Message) Rules were still restored; run Stop again."
+            $exit = 1; $retry = $true
         }
-        $result.acl = Restore-Snapshot $record.root $record.acl (-not $ReportOnly)
-        if ($result.acl.failed.Count) { $exit = 1; $retry = $true }
+        try {
+            $result.acl = Restore-Snapshot $record.root $record.acl (-not $ReportOnly)
+            if ($result.acl.failed.Count) { $exit = 1; $retry = $true }
+        } catch {
+            $result.aclError = "No rule was restored: $($_.Exception.Message) The state was kept; run Stop again once $($record.root) can be read."
+            $exit = 1; $retry = $true
+        }
         # Kept while a recipient or a rule is left to handle, or after a report-only
         # stop, so Stop can finish later. A recipient that never reported a session
         # cannot be stopped from here; its state goes, and the report says so.
-        if (-not $retry -and -not $ReportOnly) { Remove-Item -LiteralPath $stateFile -Force }
+        if (-not $retry -and -not $ReportOnly) {
+            try { Remove-Item -LiteralPath $stateFile -Force }
+            catch { $result.stateLeft = "Done, but the state could not be removed: $($_.Exception.Message)"; $exit = 1 }
+        }
         $result | ConvertTo-Json -Depth 6
         exit $exit
     }

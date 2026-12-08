@@ -602,3 +602,74 @@ test("a start that fails before launching leaves no state, and cut-off state is 
   assert.equal(fs.existsSync(stateFor(work)), false);
   assert.deepEqual(fs.readdirSync(os.tmpdir()).filter(name => name.startsWith("disposable-recipient-")), [], "no path handoff file is left");
 });
+
+// Only an empty state means Start was cut off. Any other state Stop cannot use
+// may hold the only record of the rules to restore: it is kept.
+test("a state that cannot be read, or that Start did not write, is kept and nothing is changed", { skip }, async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "guard-unread-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const work = path.join(dir, "work"), state = stateFor(work);
+  fs.mkdirSync(work);
+  t.after(() => fs.rmSync(state, { force: true }));
+  privateFile(state);
+  for (const text of ['{"kind":"codex","acl":', '{"kind":"codex"}']) {
+    fs.writeFileSync(state, text);
+    const r = invoke(["-Action", "Stop", "-WorkDir", work]);
+    assert.notEqual(r.status, 0, text);
+    assert.match(r.stderr, /not a record Start wrote/, text);
+    assert.equal(fs.readFileSync(state, "utf8"), text, "kept as it was");
+  }
+  // Held open by another program that lets others delete it but not read it.
+  const holder = spawn(powershell, ["-NoProfile", "-Command",
+    "$f = [IO.File]::Open($env:HELD, 'Open', 'Read', 'Delete'); 'open'; [void][Console]::In.ReadLine(); $f.Close()"],
+    { env: { ...process.env, HELD: state }, stdio: ["pipe", "pipe", "ignore"] });
+  t.after(() => holder.kill());
+  await new Promise(resolve => holder.stdout.once("data", resolve));
+  const r = invoke(["-Action", "Stop", "-WorkDir", work]);
+  holder.stdin.end();
+  await new Promise(resolve => holder.once("exit", resolve));
+  assert.notEqual(r.status, 0);
+  assert.equal(r.stdout.includes("incomplete"), false, r.stdout);
+  assert.equal(fs.existsSync(state), true, "a state that could not be read is kept");
+});
+
+// The backstop covers both kinds: a Claude stop that cannot run claude at all
+// still restores, and keeps the state for another try.
+test("a Claude stop with no claude command still restores the rules and keeps the state", { skip }, t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "guard-noclaude-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const work = path.join(dir, "work"), root = path.join(dir, "root"), entry = path.join(root, "entry"), fake = fakeClaude(dir);
+  fs.mkdirSync(entry, { recursive: true });
+  assert.equal(invoke(["-Action", "Start", "-Kind", "claude", "-WorkDir", work, "-Root", root], fake.env).status, 0);
+  icacls(entry, "/grant", USERS + ":(OI)(CI)R");
+  // No claude anywhere: neither the stand-ins nor a real one can run.
+  const bare = { ...fake.env, PATH: [path.join(process.env.SystemRoot, "System32"), process.env.SystemRoot].join(path.delimiter) };
+  const r = invoke(["-Action", "Stop", "-WorkDir", work], bare);
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  const result = JSON.parse(r.stdout);
+  assert.match(result.error, /Stopping the recipient failed/);
+  assert.deepEqual(result.acl.failed, []);
+  assert.deepEqual(result.acl.removed.map(e => path.basename(e.path)), ["entry"]);
+  assert.equal(fs.existsSync(stateFor(work)), true);
+  assert.equal(fake.calls().length, 1, "only the launch reached claude");
+  assert.equal(invoke(["-Action", "Stop", "-WorkDir", work], fake.env).status, 0);
+  assert.equal(fs.existsSync(stateFor(work)), false);
+});
+
+test("a root missing at the stop is reported and the state is kept", { skip }, t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "guard-noroot-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const work = path.join(dir, "work"), root = path.join(dir, "root"), fake = fakeClaude(dir);
+  fs.mkdirSync(path.join(root, "entry"), { recursive: true });
+  assert.equal(invoke(["-Action", "Start", "-Kind", "claude", "-WorkDir", work, "-Root", root], fake.env).status, 0);
+  fs.renameSync(root, root + "-away");
+  const r = invoke(["-Action", "Stop", "-WorkDir", work], fake.env);
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  const result = JSON.parse(r.stdout);
+  assert.equal(result.stopped, "0123abcd", "the recipient was still stopped");
+  assert.match(result.aclError, /No rule was restored/);
+  assert.equal(fs.existsSync(stateFor(work)), true);
+  fs.renameSync(root + "-away", root);
+  assert.equal(invoke(["-Action", "Stop", "-WorkDir", work], fake.env).status, 0);
+  assert.equal(fs.existsSync(stateFor(work)), false);
+});
