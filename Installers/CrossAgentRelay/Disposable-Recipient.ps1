@@ -254,16 +254,24 @@ function Get-ThreadCreated([string]$Id) {
     [DateTimeOffset]::FromUnixTimeMilliseconds($ms).UtcDateTime
 }
 
-# The folder a thread began in, from its rollout's first line. It is fixed when
-# the thread is created, so a rollout of any age counts: a thread resumed during
-# the run in another folder is not the recipient's.
-function Get-RolloutCwd([string]$Id) {
+# Whose a thread lock that appeared during the run is: own, other, or unknown
+# when its rollout cannot be read. A thread created before this Start is not the
+# recipient's, whatever its lock or rollout shows: a resumed thread gets a new
+# lock, and about half of rollouts are compressed and unreadable here (both
+# measured). A thread with no rollout yet counts as the recipient's. Otherwise
+# the folder in its rollout's first line decides; it is fixed when the thread is
+# created, so a rollout of any age counts. An error is the caller's to handle:
+# it never makes a lock someone else's.
+function Get-LockOwner($Lock, [datetime]$SinceUtc) {
+    $created = Get-ThreadCreated $Lock.BaseName
+    if ($null -ne $created -and $created -lt $SinceUtc.AddSeconds(-5)) { return 'other' }
     $sessions = Join-Path (Get-CodexHome) 'sessions'
-    if (-not (Test-Path -LiteralPath $sessions)) { return $null }
-    $file = Get-ChildItem -LiteralPath $sessions -Recurse -File -Filter "rollout-*$Id.jsonl" | Select-Object -First 1
-    if (-not $file) { return $null }
-    try { $meta = (Get-Content -LiteralPath $file.FullName -TotalCount 1) | ConvertFrom-Json } catch { return '' }
-    if ($meta.type -eq 'session_meta') { [string]$meta.payload.cwd } else { '' }
+    if (-not (Test-Path -LiteralPath $sessions)) { return 'own' }
+    $file = Get-ChildItem -LiteralPath $sessions -Recurse -File -Filter "rollout-*$($Lock.BaseName).jsonl" -ErrorAction Stop | Select-Object -First 1
+    if (-not $file) { return 'own' }
+    $meta = (Get-Content -LiteralPath $file.FullName -TotalCount 1 -ErrorAction Stop) | ConvertFrom-Json -ErrorAction Stop
+    if ($meta.type -ne 'session_meta' -or -not $meta.payload.cwd) { return 'unknown' }
+    if ([string]::Equals([string]$meta.payload.cwd, $WorkDir, [StringComparison]::OrdinalIgnoreCase)) { 'own' } else { 'other' }
 }
 
 switch ($Action) {
@@ -366,57 +374,63 @@ switch ($Action) {
             }
         } else {
             $result.stopped = @(); $result.stillRunning = @(); $result.unverified = @(); $result.locksRemoved = @()
-            $since = [datetime]::Parse($record.started)
-            $sinceUtc = $since.ToUniversalTime()
-            # The recipient's window, found from what only Start makes: cmd.exe
-            # running exactly this WorkDir's launch file, as you, started after Start
-            # began. Nothing written after the launch is needed to find it. Times are
-            # compared in UTC, so a clock change cannot hide a window.
-            $launchLine = '^\s*(?:"[^"]*\\cmd\.exe"|[^"\s]*cmd\.exe)\s+/k\s+"' + [regex]::Escape((Join-Path $WorkDir 'launch.cmd')) + '"\s*$'
-            $me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-            $mine = @(Get-CimInstance Win32_Process -Filter "Name='cmd.exe'" | Where-Object {
-                    $_.CommandLine -match $launchLine -and (Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid).Sid -eq $me })
-            $windows = @($mine | Where-Object { $_.CreationDate.ToUniversalTime() -ge $sinceUtc })
-            if ($mine.Count -gt $windows.Count) {
-                $result.olderWindows = 'A window running this launch file started before this Start; it was not touched. Close it, then run Stop again.'
-                $exit = 1; $retry = $true
-            }
-            # Thread locks that appeared during the run and whose rollout, if any, began
-            # in WorkDir: the recipient's, or a thread with no rollout yet.
-            # A thread created before this Start is not the recipient's, whatever its
-            # lock or rollout shows: a resumed thread gets a new lock, and about half
-            # of rollouts are compressed and unreadable here (both measured).
-            $ownLocks = {
-                Get-ThreadLocks | Where-Object { @($record.locksBefore) -notcontains $_.Name -and $_.CreationTimeUtc -ge $sinceUtc.AddSeconds(-1) } | Where-Object {
-                    $created = Get-ThreadCreated $_.BaseName
-                    if ($null -ne $created -and $created -lt $sinceUtc.AddSeconds(-5)) { return $false }
-                    $cwd = Get-RolloutCwd $_.BaseName
-                    $null -eq $cwd -or [string]::Equals($cwd, $WorkDir, [StringComparison]::OrdinalIgnoreCase) }
-            }
-            foreach ($window in $windows) {
-                foreach ($p in Get-Descendants $window | Sort-Object CreationDate -Descending) {
-                    switch (Stop-Listed $p) {
-                        'stopped' { $result.stopped += $p.Name }
-                        'running' { $result.stillRunning += $p.Name; $exit = 1; $retry = $true }
-                        'unverified' { $result.unverified += $p.Name; $exit = 1; $retry = $true }
+            # Whatever goes wrong while finding and stopping the recipient, the rules
+            # are still restored and the state is kept so Stop can be run again.
+            try {
+                $since = [datetime]::Parse($record.started)
+                $sinceUtc = $since.ToUniversalTime()
+                # The recipient's window, found from what only Start makes: cmd.exe
+                # running exactly this WorkDir's launch file, as you, started after Start
+                # began. Nothing written after the launch is needed to find it. Times are
+                # compared in UTC, so a clock change cannot hide a window.
+                $launchLine = '^\s*(?:"[^"]*\\cmd\.exe"|[^"\s]*cmd\.exe)\s+/k\s+"' + [regex]::Escape((Join-Path $WorkDir 'launch.cmd')) + '"\s*$'
+                $me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+                $mine = @(Get-CimInstance Win32_Process -Filter "Name='cmd.exe'" | Where-Object {
+                        # A window that closes before its owner is read is not counted.
+                        $_.CommandLine -match $launchLine -and (Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid -ErrorAction SilentlyContinue).Sid -eq $me })
+                $windows = @($mine | Where-Object { $_.CreationDate.ToUniversalTime() -ge $sinceUtc })
+                if ($mine.Count -gt $windows.Count) {
+                    $result.olderWindows = 'A window running this launch file started before this Start; it was not touched. Close it, then run Stop again.'
+                    $exit = 1; $retry = $true
+                }
+                foreach ($window in $windows) {
+                    foreach ($p in Get-Descendants $window | Sort-Object CreationDate -Descending) {
+                        switch (Stop-Listed $p) {
+                            'stopped' { $result.stopped += $p.Name }
+                            'running' { $result.stillRunning += $p.Name; $exit = 1; $retry = $true }
+                            'unverified' { $result.unverified += $p.Name; $exit = 1; $retry = $true }
+                        }
                     }
                 }
-            }
-            if (-not $windows.Count) { $result.notFound = 'No recipient window is running; no process was touched.' }
-            # A live Codex holds its thread lock open (measured). A held lock means the
-            # recipient may still run, perhaps as a process whose parent has exited,
-            # which no window leads to: Stop fails and keeps the state. Otherwise the
-            # recipient's locks are removed; never Codex's coordination lock.
-            $result.stillHeld = @(& $ownLocks | Where-Object { Test-Held $_.FullName } | ForEach-Object { $_.Name })
-            if ($result.stillHeld.Count) {
-                $result.stillHeldNote = 'Held by the recipient, or by a Codex thread created during the run in another session that has no readable rollout yet; run Stop again once that session has written one or closed.'
-                $exit = 1; $retry = $true
-            }
-            elseif (-not $retry) {
-                foreach ($lock in & $ownLocks) {
-                    if (Test-Held $lock.FullName) { continue }
-                    try { Remove-Item -LiteralPath $lock.FullName -Force; $result.locksRemoved += $lock.Name } catch {}
+                if (-not $windows.Count) { $result.notFound = 'No recipient window is running; no process was touched.' }
+                # A live Codex holds its thread lock open (measured). A held lock that may
+                # be the recipient's means it may still run, perhaps as a process whose
+                # parent has exited, which no window leads to: Stop fails and keeps the
+                # state. The recipient's unheld locks are removed; one whose owner is
+                # unknown is kept; never Codex's coordination lock.
+                $result.stillHeld = @(); $result.locksUnknown = @(); $result.lockErrors = @()
+                $candidates = @(foreach ($lock in @(Get-ThreadLocks | Where-Object { @($record.locksBefore) -notcontains $_.Name -and $_.CreationTimeUtc -ge $sinceUtc.AddSeconds(-1) })) {
+                    try { $owner = Get-LockOwner $lock $sinceUtc }
+                    catch { $result.lockErrors += "$($lock.Name): $($_.Exception.Message)"; $owner = 'unknown' }
+                    if ($owner -ne 'other') { [pscustomobject]@{ lock = $lock; owner = $owner; held = (Test-Held $lock.FullName) } }
+                })
+                foreach ($c in $candidates) {
+                    if ($c.held) { $result.stillHeld += $c.lock.Name }
+                    elseif ($c.owner -eq 'unknown') { $result.locksUnknown += $c.lock.Name }
                 }
+                if ($result.stillHeld.Count) {
+                    $result.stillHeldNote = 'Held by the recipient, or by a Codex thread created during the run in another session whose rollout is missing or unreadable (see lockErrors); run Stop again once that session has written one or closed.'
+                    $exit = 1; $retry = $true
+                }
+                elseif (-not $retry) {
+                    foreach ($c in @($candidates | Where-Object owner -eq 'own')) {
+                        if (Test-Held $c.lock.FullName) { continue }
+                        try { Remove-Item -LiteralPath $c.lock.FullName -Force; $result.locksRemoved += $c.lock.Name } catch {}
+                    }
+                }
+            } catch {
+                $result.error = "Stopping the recipient failed: $($_.Exception.Message) Rules were still restored; run Stop again."
+                $exit = 1; $retry = $true
             }
         }
         $result.acl = Restore-Snapshot $record.root $record.acl (-not $ReportOnly)

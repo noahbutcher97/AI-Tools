@@ -406,6 +406,65 @@ test("a thread ID with a time past the year 9999 does not stop the restore", { s
   assert.equal(fs.existsSync(stateFor(fx.work)), false);
 });
 
+// A thread created now: its ID time does not rule it out.
+const newThread = tail => { const hex = Date.now().toString(16).padStart(12, "0"); return `${hex.slice(0, 8)}-${hex.slice(8)}-7aaa-8aaa-${tail.repeat(12)}`; };
+
+// An error while reading whose a lock is never makes it someone else's, and
+// never ends Stop before it restores.
+test("a sessions folder that cannot be listed keeps unheld locks, fails on held ones and still restores", { skip }, t => {
+  const fx = codexFixture(t, {});
+  writeState(fx, now());
+  const loose = newThread("1"), kept = newThread("2");
+  for (const id of [loose, kept]) fs.writeFileSync(path.join(fx.locks, `${id}.lock`), "");
+  let held = fs.openSync(path.join(fx.locks, `${kept}.lock`), "r");
+  const me = spawnSync(powershell, ["-NoProfile", "-Command", "[Security.Principal.WindowsIdentity]::GetCurrent().User.Value"], { encoding: "utf8" }).stdout.trim();
+  const closed = path.join(fx.codexHome, "sessions", "2025");
+  fs.mkdirSync(closed);
+  assert.equal(spawnSync("icacls", [closed, "/deny", `*${me}:(RD)`]).status, 0);
+  let r, released;
+  try {
+    r = codexStop(fx);
+    fs.closeSync(held);
+    held = null;
+    released = codexStop(fx);
+  } finally {
+    spawnSync("icacls", [closed, "/remove:d", `*${me}`]);
+    if (held !== null) fs.closeSync(held);
+  }
+  // Once nothing is held, Stop finishes and still removes no lock it cannot place.
+  assert.equal(released.status, 0, released.stdout + released.stderr);
+  assert.deepEqual(JSON.parse(released.stdout).locksRemoved, []);
+  assert.ok(fs.existsSync(path.join(fx.locks, `${kept}.lock`)));
+  assert.equal(fs.existsSync(stateFor(fx.work)), false);
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  const result = JSON.parse(r.stdout);
+  assert.deepEqual(result.stillHeld, [`${kept}.lock`]);
+  // The fixture's locks A to D are unreadable too; none is removed.
+  assert.ok(result.locksUnknown.includes(`${loose}.lock`), r.stdout);
+  assert.equal(result.lockErrors.length, result.stillHeld.length + result.locksUnknown.length, r.stdout);
+  assert.deepEqual(result.locksRemoved, []);
+  assert.deepEqual(result.acl.failed, []);
+  assert.ok(fs.existsSync(path.join(fx.locks, `${loose}.lock`)), "an unheld lock of unknown owner is kept");
+});
+
+// One caught mid-write, one whose first line is not the session's metadata.
+test("a held lock whose rollout cannot be read as the session's counts as the recipient's", { skip }, t => {
+  const fx = codexFixture(t, {});
+  writeState(fx, now());
+  const cut = newThread("3"), other = newThread("4");
+  fs.writeFileSync(path.join(fx.sessions, `rollout-2026-12-08T00-00-00-${cut}.jsonl`), '{"type":"session_me');
+  fs.writeFileSync(path.join(fx.sessions, `rollout-2026-12-08T00-00-00-${other}.jsonl`), '{"type":"event_msg","payload":{}}\n');
+  const held = [cut, other].map(id => { fs.writeFileSync(path.join(fx.locks, `${id}.lock`), ""); return fs.openSync(path.join(fx.locks, `${id}.lock`), "r"); });
+  let open = true;
+  t.after(() => { if (open) held.forEach(fd => fs.closeSync(fd)); });
+  const r = codexStop(fx);
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.deepEqual(JSON.parse(r.stdout).stillHeld.sort(), [`${cut}.lock`, `${other}.lock`].sort());
+  assert.equal(fs.existsSync(stateFor(fx.work)), true);
+  held.forEach(fd => fs.closeSync(fd));
+  open = false;
+});
+
 test("a window running the same launch file from before Start is left alone and fails the stop", { skip }, async t => {
   const fx = codexFixture(t, {});
   const tree = await startTree(fx, t);
