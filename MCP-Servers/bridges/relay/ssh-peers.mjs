@@ -121,6 +121,8 @@ function runSsh(command, args, input, timeoutMs = 25000, onStderr = () => {}) {
 }
 
 // A peer's strings end up in a terminal and in an agent's context.
+// The line a peer's relay prints for a probe's receipt, exactly.
+const receiptLine = line => line.replace(/\r$/, "").match(/^relay receipt (local-proof\.[A-Za-z0-9_-]{1,8192})$/)?.[1];
 const clean = value => typeof value === "string" ? value.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, "").slice(0, 1024) : null;
 
 function row(target) {
@@ -204,18 +206,25 @@ export async function peerEffect(config, action, selector, options = {}, { run =
   const timeoutMs = action === "send" || action === "ping" ? 60000 : undefined;
   // A probe's receipt is shown as soon as the peer prints it, as a local probe's
   // is, so an operator who interrupts the call can still check it. Only a whole
-  // line that is exactly a receipt counts, and only the first one.
-  let partial = "", shown = false;
-  const early = action === "ping" && typeof options.onHandle === "function" ? (text) => {
+  // line that is exactly a receipt counts, and only the first one; the same
+  // receipt is the handle if the outcome is then lost.
+  let partial = "", seen = null;
+  const early = action === "ping" ? (text) => {
     const lines = (partial + text).split("\n");
     partial = lines.pop().slice(-8300);
     for (const line of lines) {
-      const receipt = line.replace(/\r$/, "").match(/^relay receipt (local-proof\.[A-Za-z0-9_-]{1,8192})$/)?.[1];
-      if (receipt && !shown) { shown = true; options.onHandle(`${peer.host}:${receipt}`); }
+      const receipt = receiptLine(line);
+      if (receipt && !seen) {
+        seen = receipt;
+        if (typeof options.onHandle === "function") options.onHandle(`${peer.host}:${receipt}`);
+      }
     }
   } : undefined;
-  const call = () => run(sshCommand(), [...sshArgs(peer, true),
-    bootstrap({ dir: peerDir(peer), version: peer.sync ? bundle.version : null, mode: "run" })], payload, timeoutMs, early);
+  const call = () => {
+    partial = "";
+    return run(sshCommand(), [...sshArgs(peer, true),
+      bootstrap({ dir: peerDir(peer), version: peer.sync ? bundle.version : null, mode: "run" })], payload, timeoutMs, early);
+  };
   let reply = await call();
   if (parse(reply.stdout)?.needsSync) {
     const failure = await install(run, peer, bundle);
@@ -229,7 +238,7 @@ export async function peerEffect(config, action, selector, options = {}, { run =
   if (!result || typeof result !== "object" || reply.timedOut) {
     // The peer prints its transcript receipt before it submits a probe. When
     // the outcome is lost, that receipt still checks it without another wake.
-    const receipt = action === "ping" && String(reply.stderr ?? "").match(/relay receipt (local-proof\.[A-Za-z0-9_-]{1,8192})/)?.[1];
+    const receipt = action === "ping" && (seen ?? String(reply.stderr ?? "").split("\n").map(receiptLine).find(Boolean));
     if (receipt) return { ok: false, state: "unknown", cause: "unknown", target, handle: `${peer.host}:${receipt}`,
       detail: `Outcome unknown on ${peer.host}. Check without another wake: relay ping --status ${peer.host}:${receipt}` };
     const said = clean(String(reply.stderr ?? "").trim().split("\n").at(-1).trim());

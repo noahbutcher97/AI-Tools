@@ -339,3 +339,33 @@ test("a peer probe's receipt is shown as it arrives, once, and only from a whole
     { run: async (c, a, input, ms, onStderr) => { assert.equal(onStderr, undefined); return { code: 0, stdout: "{}" }; } });
   assert.deepEqual(sent, []);
 });
+
+test("a lost peer ping names the same receipt it showed early, even after more output", async () => {
+  const shown = [];
+  const result = await peerEffect(config, "ping", { host: "tower", to: "00000000-0000-4000-8000-000000000001" },
+    { onHandle: handle => shown.push(handle) },
+    { run: async (c, a, input, ms, onStderr) => {
+      onStderr("xrelay receipt local-proof.BAD\nrelay receipt local-proof.GOOD\n" + "noise\n".repeat(1000));
+      return { code: null, timedOut: true, stdout: "", stderr: "noise\n".repeat(700) };
+    } });
+  assert.deepEqual(shown, ["tower:local-proof.GOOD"]);
+  assert.equal(result.handle, "tower:local-proof.GOOD");
+  const prefixed = await peerEffect(config, "ping", { host: "tower", to: "00000000-0000-4000-8000-000000000001" }, {},
+    { run: async () => ({ code: null, timedOut: true, stdout: "", stderr: "xrelay receipt local-proof.BAD\n" }) });
+  assert.equal(prefixed.handle, undefined);
+});
+
+test("a peer ping retried after a sync does not join the earlier call's partial line", async () => {
+  const shown = [];
+  let calls = 0;
+  await peerEffect({ ...config, peers: [{ ...config.peers[0], sync: true }] }, "ping",
+    { host: "tower", to: "00000000-0000-4000-8000-000000000001" }, { onHandle: handle => shown.push(handle) },
+    { bundle: { version: "v1", files: [] }, run: async (c, a, input, ms, onStderr) => {
+      calls += 1;
+      if (calls === 1) { onStderr("relay receipt local-pr"); return { code: 0, stdout: JSON.stringify({ needsSync: true }) }; }
+      if (calls === 2) return { code: 0, stdout: JSON.stringify({ installed: "v1" }) };
+      onStderr("oof.JOINED\n");
+      return { code: 0, stdout: JSON.stringify({ ok: true, state: "delivered" }) };
+    } });
+  assert.deepEqual(shown, []);
+});
