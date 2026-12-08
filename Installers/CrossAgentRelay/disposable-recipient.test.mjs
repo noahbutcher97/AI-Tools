@@ -603,6 +603,32 @@ test("a start that fails before launching leaves no state, and cut-off state is 
   assert.deepEqual(fs.readdirSync(os.tmpdir()).filter(name => name.startsWith("disposable-recipient-")), [], "no path handoff file is left");
 });
 
+// A .next file never outlives its state, so Stop's advice to rename one can
+// only meet a Start cut off inside the swap.
+test("a .next file goes with a failed Start and with a finished Stop", { skip }, t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "guard-next-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const work = path.join(dir, "work"), root = path.join(dir, "root"), fake = fakeClaude(dir), state = stateFor(work);
+  fs.mkdirSync(root);
+  t.after(() => fs.rmSync(state + ".next", { recursive: true, force: true }));
+  // Saving the record fails: its .next path is taken by an empty folder.
+  privateFile(state);
+  fs.rmSync(state);
+  fs.mkdirSync(state + ".next");
+  const failed = invoke(["-Action", "Start", "-Kind", "claude", "-WorkDir", work, "-Root", root], fake.env);
+  assert.notEqual(failed.status, 0, failed.stdout + failed.stderr);
+  assert.equal(fs.existsSync(state), false);
+  assert.equal(fs.existsSync(state + ".next"), false);
+  assert.throws(() => fake.calls(), "nothing was launched");
+  // A stray .next beside a finished recipient's state goes with it.
+  assert.equal(invoke(["-Action", "Start", "-Kind", "claude", "-WorkDir", work, "-Root", root], fake.env).status, 0);
+  fs.writeFileSync(state + ".next", "{}");
+  const r = invoke(["-Action", "Stop", "-WorkDir", work], fake.env);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.equal(fs.existsSync(state), false);
+  assert.equal(fs.existsSync(state + ".next"), false);
+});
+
 // Only an empty state means Start was cut off. Any other state Stop cannot use
 // may hold the only record of the rules to restore: it is kept.
 test("a state that cannot be read, or that Start did not write, is kept and nothing is changed", { skip }, async t => {
@@ -638,7 +664,7 @@ test("a state that cannot be read, or that Start did not write, is kept and noth
   const swapped = invoke(["-Action", "Stop", "-WorkDir", work]);
   assert.notEqual(swapped.status, 0);
   // PowerShell wraps long messages on stderr.
-  assert.match(swapped.stderr.replace(/\r?\n/g, ""), /record is in .*\.next\. Rename it/);
+  assert.match(swapped.stderr.replace(/\r?\n/g, ""), /record should be in .*\.next\. Rename it/);
   assert.equal(fs.existsSync(state + ".next"), true);
 });
 

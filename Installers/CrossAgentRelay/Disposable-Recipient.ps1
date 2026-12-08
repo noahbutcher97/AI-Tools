@@ -27,8 +27,9 @@ state anyone else could have written. Stop stops only that recipient, removes
 added rules and prints a JSON report; it exits 1 if anything could not be
 stopped or restored, and keeps the state so Stop can be run again; on exit 0
 the state is removed and a new Start may use the folder. In the report,
-stopped is the Claude session ID, which claude agents --json then no longer
-lists, or the names of the Codex window's processes that were ended; the acl
+stopped is the short ID Start printed for a Claude session, the first eight
+characters of its sessionId in claude agents --json, which then no longer
+lists it; for Codex it names the window's processes that were ended. The acl
 lists show which rules were removed, and empty lists mean nothing was added.
 Starting twice in one WorkDir is refused until Stop has run. -ReportOnly
 leaves access rules as they are and keeps the state; Stop still stops the
@@ -328,7 +329,11 @@ switch ($Action) {
             $record = [ordered]@{ kind = $Kind; name = $Name; root = $Root; started = (Get-Date).ToString('o'); acl = (Save-Snapshot $Root) }
             if ($Kind -eq 'codex') { $record.locksBefore = @(Get-ThreadLocks | ForEach-Object { $_.Name }) }
             Write-Json $record $stateFile
-        } catch { Remove-Item -LiteralPath $stateFile -Force -ErrorAction SilentlyContinue; throw }
+        } catch {
+            # A .next never outlives its state, so one found later without it can
+            # only be from a Start cut off inside the swap.
+            Remove-Item -LiteralPath $stateFile, "$stateFile.next" -Force -ErrorAction SilentlyContinue; throw
+        }
         $prompt = 'You are a disposable test recipient for relay delivery checks. Reply only: ready.'
         if ($Kind -eq 'claude') {
             # An empty --tools value disables every tool. Windows PowerShell before
@@ -363,7 +368,7 @@ switch ($Action) {
         $stateFile = Get-StateFile $WorkDir
         if (-not (Test-Path -LiteralPath $stateFile -PathType Leaf)) {
             if (Test-Path -LiteralPath "$stateFile.next" -PathType Leaf) {
-                throw "Start was interrupted while saving its state; the record is in $stateFile.next. Rename it to $(Split-Path -Leaf $stateFile), then run Stop again. Nothing was stopped or changed."
+                throw "Start was interrupted while saving its state; the record should be in $stateFile.next. Rename it to $(Split-Path -Leaf $stateFile), then run Stop again; if Stop then refuses it as not a record Start wrote, nothing was launched and both can be deleted. Nothing was stopped or changed."
             }
             throw 'No recipient was started in this WorkDir, as spelled; use the spelling Start was given. Nothing was stopped or changed.'
         }
@@ -376,7 +381,7 @@ switch ($Action) {
         catch { throw "The state could not be read, so nothing was stopped or changed; run Stop again once nothing else has it open. $($_.Exception.Message)" }
         if (-not $text.Trim()) {
             Remove-Item -LiteralPath $stateFile, "$stateFile.next" -Force -ErrorAction SilentlyContinue
-            $gone = -not (Test-Path -LiteralPath $stateFile)
+            $gone = -not (Test-Path -LiteralPath $stateFile) -and -not (Test-Path -LiteralPath "$stateFile.next")
             [ordered]@{ incomplete = 'Start was cut off before it launched anything; ' + $(if ($gone) { 'its state was removed.' } else { 'its state could not be removed; run Stop again.' }) } | ConvertTo-Json
             exit 1
         }
@@ -472,7 +477,10 @@ switch ($Action) {
         # stop, so Stop can finish later. A recipient that never reported a session
         # cannot be stopped from here; its state goes, and the report says so.
         if (-not $retry -and -not $ReportOnly) {
-            try { Remove-Item -LiteralPath $stateFile -Force }
+            try {
+                Remove-Item -LiteralPath $stateFile -Force
+                if (Test-Path -LiteralPath "$stateFile.next") { Remove-Item -LiteralPath "$stateFile.next" -Force }
+            }
             catch { $result.stateLeft = "Done, but the state could not be removed: $($_.Exception.Message)"; $exit = 1 }
         }
         $result | ConvertTo-Json -Depth 6
