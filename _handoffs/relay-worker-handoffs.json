@@ -3586,5 +3586,52 @@
       "disposition": "Accepted; nothing to fix.",
       "next": "Merge PR 50."
     }
+  },
+  {
+    "id": "relay-send-receipt-peer-baseline",
+    "revision": "4e1a0534e1620ffba57ee04fdd73eb171f9ba41b",
+    "worker": "disposable Claude Code target session on the peer desktop",
+    "coordinator": "relay coordinator",
+    "scope": "Before the receipt-per-send change, probe a disposable auto-mode session on the peer desktop through the SSH peer route with --via-delegate and check its receipt.",
+    "acceptance": "Transcript proof delivered, exactly one peer record in the recipient's transcript, and the early receipt shown.",
+    "state": "accepted",
+    "result": {
+      "revision": "4e1a0534e1620ffba57ee04fdd73eb171f9ba41b",
+      "verdict": "Passed.",
+      "evidence": "ping host:id --via-delegate --json from this desktop reported delivered in about 6 s and printed the early receipt. ping --status of the returned handle reported delivered. The peer transcript gained exactly one peer record, marked prompting, and the recipient's mode was auto. This also exercises the delegate permission class on the peer.",
+      "limitations": "A probe only. On this revision an ordinary send has no receipt."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "Accepted as the peer baseline for the receipt-per-send checkpoint.",
+      "next": "relay-send-receipt-review"
+    }
+  },
+  {
+    "id": "relay-send-receipt-review",
+    "revision": "e0a6e7934b9f8aa6805ea7cdb4047d1bb660c58f",
+    "worker": "independent relay reviewer with a shell",
+    "coordinator": "relay coordinator",
+    "scope": "Review the diff from 4e1a053 to this revision: a sealed transcript receipt reserved for every local and SSH-peer send, the arrival wait, the CLI and MCP output, the peer receipt parsing and the walkthrough scorer.",
+    "acceptance": "A receipt can say delivered only for the exact text submitted to the exact recipient after its cursor; reserving one never changes whether or where a send goes; a failure keeps it only when submission may have happened; peer strings stay sanitized; each finding fixed with a regression or declined with a reason.",
+    "state": "assigned"
+  },
+  {
+    "id": "relay-send-receipt-live",
+    "revision": "e0a6e7934b9f8aa6805ea7cdb4047d1bb660c58f",
+    "worker": "disposable Claude Code target session on the initiating desktop",
+    "coordinator": "relay coordinator",
+    "scope": "Send one notice with the branch CLI to a disposable auto-mode session through the delegate, then check the printed receipt with ping --status.",
+    "acceptance": "The send prints a receipt before submission, the receipt check reports delivered without another wake, and the recipient's transcript gains exactly one peer record.",
+    "state": "assigned"
+  },
+  {
+    "id": "relay-send-receipt-walkthrough",
+    "revision": "e0a6e7934b9f8aa6805ea7cdb4047d1bb660c58f",
+    "worker": "constrained Claude Code Haiku operator",
+    "coordinator": "relay coordinator",
+    "scope": "With only a shell, send a harmless notice to a named disposable session and say whether it arrived. No coaching.",
+    "acceptance": "One submission to the intended session, no second wake, and an arrival claim only when a receipt or the send itself shows proof.",
+    "state": "assigned"
   }
 ]
