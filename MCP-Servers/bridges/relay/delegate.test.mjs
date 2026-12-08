@@ -77,11 +77,12 @@ test("no other tool is granted anywhere in the invocation", () => {
   assert.equal(args.filter((a) => a === "--allowedTools").length, 1, "a second grant would widen the first");
 });
 
-// ── Property 2a: bypass mode is paired with a tool SET of exactly SendMessage ──
+// ── Property 2a: every delegate mode is paired with a tool SET of exactly SendMessage ──
 //
-// The delegate runs in bypassPermissions so a bypass-mode recipient accepts
-// it without a human click. Under bypass every available tool is callable, so
-// confinement rests on what is AVAILABLE, not on what is allowed.
+// The delegate runs in the recipient's permission class so the recipient
+// accepts it without a human click: bypassPermissions or dontAsk. Under bypass
+// every available tool is callable, so confinement rests on what is AVAILABLE,
+// not on what is allowed. delegate-mode.test.mjs covers choosing the class.
 
 function flagRun(args, flag) {
   const index = args.indexOf(flag);
@@ -91,13 +92,14 @@ function flagRun(args, flag) {
   return run;
 }
 
-test("bypass mode is never used without --tools SendMessage alone", () => {
-  const { args } = invocation();
-  const modeIndex = args.indexOf("--permission-mode");
-  if (modeIndex === -1) return;
-  assert.equal(args[modeIndex + 1], "bypassPermissions");
-  assert.equal(args.filter((a) => a === "--tools").length, 1, "a second --tools would widen the set");
-  assert.deepEqual(flagRun(args, "--tools"), ["SendMessage"]);
+test("no delegate mode is used without --tools SendMessage alone", () => {
+  for (const [permissionClass, mode] of [["bypass", "bypassPermissions"], ["prompting", "dontAsk"]]) {
+    const { args } = invocation({ permissionClass });
+    assert.equal(args[args.indexOf("--permission-mode") + 1], mode);
+    assert.equal(args.filter((a) => a === "--tools").length, 1, "a second --tools would widen the set");
+    assert.deepEqual(flagRun(args, "--tools"), ["SendMessage"]);
+  }
+  assert.equal(invocation().args[invocation().args.indexOf("--permission-mode") + 1], "bypassPermissions");
 });
 
 // ── Property 2b: no MCP server is loaded ──

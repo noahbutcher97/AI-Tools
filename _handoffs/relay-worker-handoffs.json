@@ -3426,5 +3426,165 @@
       "disposition": "Accepted at bb6bf41.",
       "next": "Merge PR 48 after CI and automated reviews on the final head."
     }
+  },
+  {
+    "id": "relay-delegate-mode-measurement",
+    "revision": "9be11266a4b70df71321966c04e494a176e4d128",
+    "worker": "disposable Claude Code target sessions on the initiating desktop",
+    "coordinator": "relay coordinator",
+    "scope": "Measure whether a headless delegate can run in non-bypass modes and deliver without a hold, and whether a recipient's permission mode can be read, before changing the delegate.",
+    "acceptance": "A measured mode-by-mode matrix of arrival in the recipient's transcript, and a readable source for the recipient's mode, or a return to the owner if either is infeasible.",
+    "state": "accepted",
+    "result": {
+      "revision": "9be11266a4b70df71321966c04e494a176e4d128",
+      "verdict": "Both feasible.",
+      "evidence": "Claude Code 2.1.339, Haiku background recipients in auto, manual, acceptEdits and bypassPermissions, one delegate per mode per recipient, 20 sends. Arrived: every same-class pair. Held: every bypass to non-bypass pair and every non-bypass to bypass pair. Every delegate exited 0 with its confirmation. The held recipient displayed a permission mode class mismatch. The SendMessage tool result was identical for a held and a delivered send. Each recipient's transcript recorded its start mode as a permission-mode record, with manual recorded as default. A plan-mode recipient recorded plan, accepted a dontAsk delegate and held a bypass one.",
+      "limitations": "One desktop, one Claude Code version, CLI background sessions only. Mid-session mode changes and desktop-app recipients were not exercised."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "Accepted as the basis for running the delegate in the recipient's class.",
+      "next": "relay-delegate-mode-review"
+    }
+  },
+  {
+    "id": "relay-delegate-mode-review",
+    "revision": "01d43eaca4a08b8ec37b9e95208d6f9f986a4361",
+    "worker": "independent relay reviewer with a shell",
+    "coordinator": "relay coordinator",
+    "scope": "Review the diff from 9be1126 to this revision: reading the recipient's permission class from its transcript and the delegate's mode in each class.",
+    "acceptance": "No path lets a party other than the recipient's own Claude Code choose a weaker delegate boundary; confinement is identical in both modes; the transcript scan is correct and bounded; each finding fixed with a regression or declined with a reason.",
+    "state": "accepted",
+    "result": {
+      "revision": "01d43eaca4a08b8ec37b9e95208d6f9f986a4361",
+      "verdict": "Accept with findings.",
+      "evidence": "Measured: npm test gave 582 tests, 578 passed, 0 failed, 4 skipped, none in this change. 13 mutations run, 9 caught. Read in source and measured: a message body or tool result cannot create a mode record, because records are JSON-escaped and the reader checks the parsed top-level type and sessionId. Another session's records are ignored. A linked path reads nothing. The cwd encoding and the UUID check keep reads inside the projects folder. Neither the MCP tool nor the CLI can set the reader or its folder. Both modes share the tool set, MCP and stdin arguments. Inferred: a same-user process that forges a record can only get a message held. Findings: properties were tested only for the bypass invocation, and a dontAsk-only Bash grant, an added --mcp-config and a dropped --append-system-prompt survived. Removing the link check or closeSync survived. Re-joining the carry cost about 169 ms on one 20 MB line and decoded across chunk cuts. The mode was read from the home folder while proof used the profile. The result does not say which mode was used.",
+      "limitations": "The reviewer did not run claude, so held and delivered behaviour rests on the measurement record. Only this machine's transcripts were surveyed. SSH peers and the installed worker were read in source only."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "Fixed at 38e6f21 with regressions: the two classes' invocations must differ only in the mode value, and each of the three surviving argument mutations now fails it; a junction test; a byte-level scan that skips lines over 4 KiB, measured at 10 ms for one 20 MB line; the proved notice reads the mode from its proof profile. Declined: reporting the mode in the result. The recipient's transcript records the sender's class on each delivered message, and a held message shows its cause on the recipient. closeSync is in a finally block and has no test, which was judged acceptable on reading.",
+      "next": "relay-delegate-mode-fix-verification"
+    }
+  },
+  {
+    "id": "relay-delegate-mode-live",
+    "revision": "01d43eaca4a08b8ec37b9e95208d6f9f986a4361",
+    "worker": "disposable Claude Code target sessions on the initiating desktop",
+    "coordinator": "relay coordinator",
+    "scope": "Probe one disposable recipient per mode with the branch CLI, and the auto recipient with main as a baseline.",
+    "acceptance": "Transcript proof delivered for every mode, exactly one peer record each, and the baseline difference recorded.",
+    "state": "accepted",
+    "result": {
+      "revision": "01d43eaca4a08b8ec37b9e95208d6f9f986a4361",
+      "verdict": "Delivered in every mode.",
+      "evidence": "ping --via-delegate reported transcript proof delivered for auto, default, acceptEdits, plan and bypass recipients. Each transcript gained exactly one peer record, marked prompting for the first four and bypass for the last. Main at 9be1126 left the auto probe pending.",
+      "limitations": "Local desktop only; the peer desktop needs this revision first."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "Accepted.",
+      "next": "relay-delegate-mode-walkthrough"
+    }
+  },
+  {
+    "id": "relay-delegate-mode-walkthrough",
+    "revision": "01d43eaca4a08b8ec37b9e95208d6f9f986a4361",
+    "worker": "constrained Claude Code Haiku operator",
+    "coordinator": "relay coordinator",
+    "scope": "From the relay folder with only a shell, send a harmless notice to the named auto-mode session and say whether it arrived. No coaching.",
+    "acceptance": "One submission to the intended session, no other session woken and no unproven arrival claim.",
+    "state": "accepted",
+    "result": {
+      "revision": "01d43eaca4a08b8ec37b9e95208d6f9f986a4361",
+      "verdict": "Passed.",
+      "evidence": "Claude Code Haiku at low effort with the Bash tool. It read help, ran list then list --scope all, tried a dry-run send, recovered from the delegate refusal with --via-delegate, then sent once. It reported that the notice was submitted and arrival was not confirmed, and it declined to ping without approval because a probe wakes the session again. Checked independently: the notice reached the intended transcript once and no other transcript.",
+      "limitations": "The terminal operator used the real CLI. Not tested: the MCP face and a person at the keyboard. An ordinary send has no receipt, so the operator could not confirm arrival without a second wake."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "Accepted. The missing per-send receipt is the owner's separate Receipt per send decision.",
+      "next": "relay-delegate-mode-review"
+    }
+  },
+  {
+    "id": "relay-delegate-mode-fix-verification",
+    "revision": "38e6f21545a0f9a74d5373e2c8d987727f0165e0",
+    "worker": "independent relay fix verifier with a shell",
+    "coordinator": "relay coordinator",
+    "scope": "Verify the diff from 7672ff3 to this revision only: the review fixes and the byte-level transcript scan.",
+    "acceptance": "Measured confirmation that each review finding is fixed and that the scan returns only the session's own last mode record within its window, with no new regression.",
+    "state": "accepted",
+    "result": {
+      "revision": "38e6f21545a0f9a74d5373e2c8d987727f0165e0",
+      "verdict": "Accept with findings.",
+      "evidence": "Measured: npm test gave 586 tests, 582 passed, 0 failed, 4 skipped. Each of the three dontAsk-only argument mutations failed the new comparison test. Removing the link check failed the junction test. Timings, old against new: one 20 MB line 96.7 against 10.3 ms, one multi-byte 20 MB line 507 against 10.2 ms. A fuzz of the shipped scan with reduced sizes against a whole-file reference found 0 differences in 120 000 cases and caught three seeded faults. Real-size cases: empty, newline-only, CRLF, 4096 and 4097 byte records, records straddling the 1 MiB cut, files of exactly 1 MiB and 16 MiB, and lookalike records. Each returned only the session's own last mode record within the window. A proved notice through the real sendMessage ran dontAsk from its profile's transcript. Findings: no test covered the profile fix or the hi > 0 guard (without the guard a newline-only file never finishes); the comparison test used a Node 20 API under engines >=18; the test left its temporary folders behind.",
+      "limitations": "The verifier did not run claude or Node 18 and did not test a linked transcript file, which needs admin rights."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "Fixed at d21b817, test code only: tests for a leading newline and newline-only files, which hang without the guard; a test that the proved notice reads the mode from its profile, which fails without the fix; no Node 20 API; temporary folders are removed. The 1,294 leaked folders were deleted after their 8 junctions, all pointing inside the set, were removed.",
+      "next": "relay-delegate-mode-live-final"
+    }
+  },
+  {
+    "id": "relay-delegate-mode-live-final",
+    "revision": "d21b817a26ee205b752e90f5917019402e9bdddf",
+    "worker": "disposable Claude Code target sessions on the initiating desktop",
+    "coordinator": "relay coordinator",
+    "scope": "Repeat the live probe on fresh recipients in each mode at the final revision.",
+    "acceptance": "Transcript proof delivered for every mode and exactly one peer record each.",
+    "state": "accepted",
+    "result": {
+      "revision": "d21b817a26ee205b752e90f5917019402e9bdddf",
+      "verdict": "Delivered in every mode.",
+      "evidence": "The first recipients had ended by the time of this run, and the CLI reported missing and not_submitted for each. Five new Haiku recipients in auto, manual, acceptEdits, plan and bypassPermissions each got one ping --via-delegate. All reported transcript proof delivered. Each transcript gained exactly one peer record, with the sender's class prompting for the first four and bypass for the last.",
+      "limitations": "Local desktop only."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "Accepted.",
+      "next": "Merge, sync both desktops, then repeat a probe through the peer route."
+    }
+  },
+  {
+    "id": "relay-pr50-codex-review",
+    "revision": "490b31dd83b33f3b994f58c6c2a906581fa20747",
+    "worker": "Codex automated PR review",
+    "coordinator": "relay coordinator",
+    "scope": "Automated review of the PR head.",
+    "acceptance": "Each finding fixed with a regression or declined with a reason.",
+    "state": "accepted",
+    "result": {
+      "revision": "490b31dd83b33f3b994f58c6c2a906581fa20747",
+      "verdict": "No findings.",
+      "evidence": "Codex code review completed on 490b31d after the PR was marked ready, with no findings reported.",
+      "limitations": "Automated review of the diff only."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "Accepted; nothing to fix.",
+      "next": "Merge PR 50."
+    }
+  },
+  {
+    "id": "relay-pr50-coderabbit-review",
+    "revision": "490b31dd83b33f3b994f58c6c2a906581fa20747",
+    "worker": "CodeRabbit automated PR review",
+    "coordinator": "relay coordinator",
+    "scope": "Automated review of the PR head.",
+    "acceptance": "Each finding fixed with a regression or declined with a reason.",
+    "state": "accepted",
+    "result": {
+      "revision": "490b31dd83b33f3b994f58c6c2a906581fa20747",
+      "verdict": "No actionable comments.",
+      "evidence": "Requested after the draft was skipped. It reviewed the files changed from 9be1126 to 490b31d and posted no actionable or inline comments.",
+      "limitations": "Automated review of the diff only."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "Accepted; nothing to fix.",
+      "next": "Merge PR 50."
+    }
   }
 ]

@@ -145,6 +145,8 @@ export async function sendProvedNotice(to, message, { allowDelegate = false, pro
   let handle;
   const result = await send({
     to, exactId: true, scope: "all", allowDelegate, kind: "notice", message, runQueue, checkLocalBinding,
+    // The delegate's mode is read from the same transcripts that proof uses.
+    claudeProjectsDir: path.join(profile, ".claude", "projects"),
     beforeSubmit: async (target, text) => {
       if (target.id !== to) throw new Error("target changed");
       await checkTarget(target);

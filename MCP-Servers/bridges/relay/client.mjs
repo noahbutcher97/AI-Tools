@@ -698,7 +698,20 @@ function resolveOrigin(origin, targets) {
   return targets.find((t) => t.id === origin || (t.name && t.name === origin)) || null;
 }
 
-export function buildDelegateInvocation({ targetName, message, origin, originTarget = null, identity = null, reference = null, nonce = randomUUID(), command, kind = "notice", conversation = null, messageId = null, inReplyTo = null, openedNew = false, recipient = null } = {}) {
+// Claude Code holds a message from another session for a human click when
+// the two sessions' permission classes differ. Measured 2026-12-08 on Claude
+// Code 2.1.339, delegate mode by recipient mode, 20 sends: a session either
+// bypasses permission prompts (bypassPermissions) or it does not (default,
+// acceptEdits, auto and dontAsk behaved alike; a plan-mode recipient later
+// accepted a dontAsk delegate and held a bypass one). Every same-class send arrived
+// and every cross-class send was held, while each delegate still reported
+// success. The delegate therefore runs in the recipient's class: bypass for a
+// bypass recipient, dontAsk otherwise, which denies any tool not allowed
+// without asking.
+export const DELEGATE_PERMISSION_MODES = Object.freeze({ bypass: "bypassPermissions", prompting: "dontAsk" });
+
+export function buildDelegateInvocation({ targetName, message, origin, originTarget = null, identity = null, reference = null, nonce = randomUUID(), command, kind = "notice", conversation = null, messageId = null, inReplyTo = null, openedNew = false, recipient = null, permissionClass = "bypass" } = {}) {
+  if (!Object.hasOwn(DELEGATE_PERMISSION_MODES, permissionClass)) throw new Error("unknown delegate permission class");
   // Two nested regions, both keyed to the same per-invocation nonce.
   //
   // The OUTER region tells the delegate what to deliver; nothing outside it
@@ -759,16 +772,17 @@ export function buildDelegateInvocation({ targetName, message, origin, originTar
     // claude ships as a native executable here, so argv passes without a shell
     // and the long system prompt is not exposed to cmd.exe quoting.
     command: command || resolveClaudeCommand() || "claude",
-    // bypassPermissions matches the permission mode class of a bypass-mode
-    // recipient, so Claude Code delivers without holding the message for a
-    // human click (a prompting sender into a bypass session is held). Bypass
-    // makes --allowedTools moot, so the boundary is the tool SET: --tools
-    // leaves SendMessage as the only built-in, and --strict-mcp-config with no
-    // --mcp-config loads no MCP server. Properties 2a and 2b in the tests.
+    // The mode matches the recipient's permission class (see above), so
+    // Claude Code delivers without holding the message for a human click.
+    // Under bypass --allowedTools is moot, so the boundary is the tool SET:
+    // --tools leaves SendMessage as the only built-in, and --strict-mcp-config
+    // with no --mcp-config loads no MCP server. Under dontAsk the same set
+    // applies and --allowedTools is what permits SendMessage. Properties 2a
+    // and 2b in the tests.
     args: [
       "-p",
       "--permission-mode",
-      "bypassPermissions",
+      DELEGATE_PERMISSION_MODES[permissionClass],
       "--tools",
       "SendMessage",
       "--strict-mcp-config",
@@ -959,10 +973,10 @@ async function threadIsInStore(codexHome, id, openDb) {
 // Relay to a Claude session through the confined delegate. Success is reported
 // only against the confirmation token, never against exit status: the path
 // contains a model call and could in principle do something other than relay.
-async function relayViaDelegate({ target, message, origin, originTarget, identity, reference, runDelegate, fail, dryRun, kind, conversation, messageId, inReplyTo, openedNew, beforeSubmit, checkLocalBinding, checkRecipient }) {
+async function relayViaDelegate({ target, message, origin, originTarget, identity, reference, runDelegate, fail, dryRun, kind, conversation, messageId, inReplyTo, openedNew, beforeSubmit, checkLocalBinding, checkRecipient, permissionClass }) {
   let invocation;
   try {
-    invocation = buildDelegateInvocation({ targetName: target.name, message, origin, originTarget, identity, reference, kind, conversation, messageId, inReplyTo, openedNew, recipient: target.id });
+    invocation = buildDelegateInvocation({ targetName: target.name, message, origin, originTarget, identity, reference, kind, conversation, messageId, inReplyTo, openedNew, recipient: target.id, permissionClass });
   } catch {
     return fail(SEND_CAUSES.DELEGATE_FAILED, "The delegate could not prepare the message.", target.kind);
   }
@@ -1216,7 +1230,14 @@ export async function sendMessage(options = {}, { binding, buildEnvelope = build
       }
       return null;
     }
-    return relayViaDelegate({ target, message, origin, originTarget, identity, reference, runDelegate, fail, dryRun, kind, conversation, messageId, inReplyTo, openedNew, beforeSubmit: options.beforeSubmit, checkLocalBinding, checkRecipient });
+    // An unreadable or unfamiliar mode keeps the bypass delegate this relay
+    // has always used. A wrong class only gets the message held for a click,
+    // never delivered to a session that would otherwise have held it.
+    let permissionClass = null;
+    try {
+      permissionClass = await (options.readPermissionClass ?? readClaudePermissionClass)(target, { claudeProjectsDir: options.claudeProjectsDir });
+    } catch { /* unknown */ }
+    return relayViaDelegate({ target, message, origin, originTarget, identity, reference, runDelegate, fail, dryRun, kind, conversation, messageId, inReplyTo, openedNew, beforeSubmit: options.beforeSubmit, checkLocalBinding, checkRecipient, permissionClass: Object.hasOwn(DELEGATE_PERMISSION_MODES, permissionClass ?? "") ? permissionClass : "bypass" });
   }
 
   if (target.kind !== "codex") {
@@ -1348,6 +1369,65 @@ function defaultClaudeProjectsDir() {
 // letter or digit becomes a dash.
 export function encodeProjectDir(cwd) {
   return String(cwd || "").replace(/[^A-Za-z0-9]/g, "-");
+}
+
+// A Claude Code transcript records {"type":"permission-mode"} with the
+// session's mode when it starts and at each turn (measured on 2.1.339; a
+// session started with --permission-mode manual records "default"). The last
+// such record names the class. Measured on this desktop's largest transcripts:
+// up to 12.4 MB between records, and some older transcripts have none.
+const PROMPTING_MODES = new Set(["default", "acceptEdits", "auto", "dontAsk", "plan"]);
+const MODE_SCAN_CHUNK = 1 << 20;
+const MODE_SCAN_LIMIT = 16 << 20;
+const MODE_MARK = Buffer.from('"type":"permission-mode"');
+// Real records are under 200 bytes. A longer line is skipped unread, so one
+// huge line costs a single pass rather than a re-join per chunk.
+const MODE_RECORD_MAX = 4096;
+
+export function permissionClassOf(mode) {
+  if (mode === "bypassPermissions") return "bypass";
+  return PROMPTING_MODES.has(mode) ? "prompting" : null;
+}
+
+export function readClaudePermissionClass(target, { claudeProjectsDir } = {}) {
+  if (!isThreadId(target?.id) || !target.cwd) return null;
+  const folder = encodeProjectDir(target.cwd);
+  if (!folder) return null;
+  const file = path.join(claudeProjectsDir ?? defaultClaudeProjectsDir(), folder, target.id + ".jsonl");
+  if (path.relative(file, fs.realpathSync.native(file)) !== "") return null;
+  const fd = fs.openSync(file, "r");
+  try {
+    const size = fs.fstatSync(fd).size;
+    // Scan backwards a chunk at a time, splitting on newline bytes so no
+    // character is decoded across a cut. The line cut at a chunk's start is
+    // carried into the next, earlier chunk; carry is null while that line is
+    // already too long to be a record. A partly written last line fails to
+    // parse and is skipped.
+    let end = size, carry = Buffer.alloc(0);
+    while (end > 0 && size - end < MODE_SCAN_LIMIT) {
+      const start = Math.max(0, end - MODE_SCAN_CHUNK);
+      const chunk = Buffer.alloc(end - start);
+      if (fs.readSync(fd, chunk, 0, chunk.length, start) !== chunk.length) return null;
+      const buf = carry ? Buffer.concat([chunk, carry]) : chunk;
+      let hi = buf.length, overlong = carry === null;
+      for (;;) {
+        const newline = hi > 0 ? buf.lastIndexOf(10, hi - 1) : -1;
+        if (newline === -1 && start > 0) break;
+        const lo = newline + 1;
+        if (!overlong && hi - lo <= MODE_RECORD_MAX && buf.subarray(lo, hi).includes(MODE_MARK)) {
+          let record;
+          try { record = JSON.parse(buf.toString("utf8", lo, hi)); } catch { record = null; }
+          if (record?.type === "permission-mode" && record.sessionId === target.id) return permissionClassOf(record.permissionMode);
+        }
+        overlong = false;
+        if (newline === -1) break;
+        hi = newline;
+      }
+      carry = overlong || hi > MODE_RECORD_MAX ? null : Buffer.from(buf.subarray(0, hi));
+      end = start;
+    }
+    return null;
+  } finally { fs.closeSync(fd); }
 }
 
 async function resolveClaudeReference(target, options, re, limit) {
