@@ -3794,6 +3794,26 @@
     "coordinator": "relay coordinator",
     "scope": "Verify the fixes for relay-test-guard-fix-verification-9 between 73f8603 and this revision.",
     "acceptance": "No failure while finding or stopping the recipient keeps Stop from restoring, and a lock whose owner cannot be read is never removed or ignored while held.",
+    "state": "accepted",
+    "result": {
+      "revision": "e893915991da5a31cc95e8c55aa4c58efde7cbe3",
+      "verdict": "The backstop and the lock placement hold and partial stops retry correctly; two should-fixes outside the Codex path.",
+      "evidence": "Read the whitespace-free diff 73f8603..e893915 and the Stop preamble, Get-Entries, Restore-Snapshot, Invoke-Native, Get-Descendants and Stop-Listed; ran the guard and runner suites, 28 tests, 27 passed, 1 skipped, and outside the runner all guard tests skipped; probes in runner profiles with a grant added during each run: a control restored; a state held open by another program without read sharing gave incomplete and, when the holder allowed delete, the state was deleted and the grant left; a missing root ended Stop with no report and the state kept; a copy of Invoke-Native threw on a missing command. Should fix: (1) a state that cannot be read is deleted as a cut-off Start, losing the only snapshot (measured); (2) a missing claude command ends a Claude Stop before the restore (measured on a copy). Nits: (3) a missing root throws before any restore (measured); (5) a persistent error loops with no documented way out (inferred). No issue: (4) partial effects retry correctly; (6) the pre-try Codex code, the per-lock catch and the owner lookup are safe (read in source).",
+      "limitations": "The coordinator's mutations and injected throw not re-run; no junction loop under sessions; the full Claude Stop without claude not run; the final state deletion unhandled; stand-ins only; no Linux."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "All fixed at 38d9564: (1) only an empty state counts as cut off, and any state that cannot be read or is not a record Start wrote is kept with nothing changed; (2) one backstop now covers both kinds; (3) a restore that throws is reported under aclError and keeps the state; (5) the help says how to finish by hand; the final state deletion is reported if it fails. The previous script fails all three new tests; three mutations caught, a fourth was written so it changed nothing. Guard and runner suites 30 tests, 29 passed, 1 skipped; full suite 590 tests, 586 passed, 4 skipped; live Claude answered and stopped; live Codex stopped 25 processes, removed only its own lock and all 10 grants added.",
+      "next": "relay-test-guard-fix-verification-11"
+    }
+  },
+  {
+    "id": "relay-test-guard-fix-verification-11",
+    "revision": "38d95642f7b3a8573ab4afc78fc63c8360150b4f",
+    "worker": "independent relay reviewer with a shell",
+    "coordinator": "relay coordinator",
+    "scope": "Verify the fixes for relay-test-guard-fix-verification-10 between e893915 and this revision.",
+    "acceptance": "Stop never deletes a state it could not use, and no failure of either kind keeps Stop from restoring or from reporting.",
     "state": "assigned"
   }
 ]
