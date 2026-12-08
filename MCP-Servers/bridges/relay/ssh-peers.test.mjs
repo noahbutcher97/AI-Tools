@@ -296,6 +296,7 @@ test("every peer result names the peer in its receipt, keeps ok strict and clean
 test("the peer's early receipt reaches this side while its relay is still running", async (t) => {
   // Capture the command peerEffect would run over SSH, then run that generated
   // code locally against a relay that prints its receipt and keeps working.
+  // The stall is short because on POSIX killing the bootstrap leaves the relay.
   let command;
   await peerEffect(config, "ping", { host: "tower", to: "00000000-0000-4000-8000-000000000001" }, {},
     { run: async (c, args) => { command = args.at(-1); return { code: 0, stdout: "{}" }; } });
@@ -303,7 +304,7 @@ test("the peer's early receipt reaches this side while its relay is still runnin
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "relay-bootstrap-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   fs.writeFileSync(path.join(dir, "cli.mjs"),
-    'process.stderr.write("relay receipt local-proof.early\\n"); setTimeout(() => {}, 20000);\n');
+    'process.stderr.write("relay receipt local-proof.early\\n"); setTimeout(() => {}, 4000);\n');
   const local = code.replace(/^const A=.*?;\n/, `const A=${JSON.stringify({ dir, version: null, mode: "run" })};\n`);
   assert.notEqual(local, code);
   const { spawn } = await import("node:child_process");
@@ -312,7 +313,7 @@ test("the peer's early receipt reaches this side while its relay is still runnin
   child.stdin.end(JSON.stringify({ argv: ["ping", "x", "--json"] }));
   const seen = await new Promise((resolve) => {
     let stderr = "";
-    const timer = setTimeout(() => resolve(stderr), 8000);
+    const timer = setTimeout(() => resolve(stderr), 3000);
     child.stderr.on("data", (chunk) => {
       stderr += chunk;
       if (stderr.includes("local-proof.early")) { clearTimeout(timer); resolve(stderr); }

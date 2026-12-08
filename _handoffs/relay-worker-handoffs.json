@@ -3354,6 +3354,17 @@
     "coordinator": "relay coordinator",
     "scope": "Verify the diff from 19a47cd to afe8cbc only.",
     "acceptance": "Measured confirmation that an early receipt survives a cut-off call and that stdout, sync, failure and input handling are unchanged.",
-    "state": "assigned"
+    "state": "accepted",
+    "result": {
+      "revision": "afe8cbc0921366e65bd88955a20f607e369aba61",
+      "verdict": "Accept.",
+      "evidence": "Measured by running the generated bootstrap against fake relays: before the fix a call cut off at 2 s saw no stderr, after it the receipt arrived at about 80 ms and peerEffect returned the host-qualified receipt. Arguments, input, stdout JSON on a failed exit, the cleaned last stderr line and needsSync were unchanged; with a 5 MB stderr flood the old bootstrap lost stdout and the new one keeps it. Read in source: SSH stderr reaches this terminal only as the extracted receipt or a cleaned last line. The new test passed 31 of 31, then 20 runs in sequence and 12 at once.",
+      "limitations": "No real SSH or Windows OpenSSH server; the test was not run on Linux or macOS locally. On POSIX the test's cleanup kills only the bootstrap, which could leave its fake relay running for the stall."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "Accepted. The test's stall was shortened from 20 s to 4 s so a leftover fake relay cannot hold the Linux CI run; it still fails without the fix.",
+      "next": "Merge PR 48 after the automated reviews on the final head."
+    }
   }
 ]
