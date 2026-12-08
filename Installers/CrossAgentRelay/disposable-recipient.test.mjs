@@ -9,8 +9,23 @@ import { fileURLToPath } from "node:url";
 const script = fileURLToPath(new URL("./Disposable-Recipient.ps1", import.meta.url));
 const windows = process.platform === "win32";
 const powershell = windows ? path.join(process.env.SystemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe") : null;
-const invoke = (args, env = process.env) => spawnSync(powershell, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script, ...args],
-  { encoding: "utf8", timeout: 60000, windowsHide: true, env });
+// Every call runs with stand-in claude and codex first on PATH, so a Start that
+// should have been refused can never launch a real recipient. Measured on
+// 2026-12-08: a mutated refusal check opened a real Codex window from a test.
+const standIns = windows ? fs.mkdtempSync(path.join(os.tmpdir(), "guard-stand-ins-")) : null;
+if (windows) for (const tool of ["claude", "codex"]) fs.writeFileSync(path.join(standIns, tool + ".cmd"), "@exit /b 0\r\n");
+process.on("exit", () => { if (standIns) fs.rmSync(standIns, { recursive: true, force: true }); });
+// Under any test-specific fake, which goes first on PATH.
+if (windows) process.env.PATH = standIns + path.delimiter + process.env.PATH;
+const invoke = (args, env = process.env, cwd = undefined) => spawnSync(powershell, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script, ...args],
+  { encoding: "utf8", timeout: 60000, windowsHide: true, env, cwd });
+// A Start that must be refused; if it was not, whatever it launched is stopped.
+const refusedStart = (work, args, env = process.env, cwd = undefined) => {
+  const r = invoke(["-Action", "Start", "-WorkDir", work, ...args], env, cwd);
+  const state = path.join(path.resolve(cwd ?? ".", work), ".disposable-recipient.json");
+  if (fs.existsSync(state)) invoke(["-Action", "Stop", "-WorkDir", path.dirname(state)], env);
+  return r.status;
+};
 const guard = (...args) => {
   const r = invoke(args);
   assert.equal(r.status, 0, r.stdout + r.stderr);
@@ -117,11 +132,16 @@ test("start refuses an unsafe name, an unsafe folder or a folder that already ho
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "guard-work-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   fs.writeFileSync(path.join(dir, "existing"), "x");
-  assert.notEqual(invoke(["-Action", "Start", "-Kind", "claude", "-WorkDir", dir]).status, 0);
-  assert.notEqual(invoke(["-Action", "Start", "-Kind", "claude", "-WorkDir", path.join(dir, "new"), "-Name", "bad name; rm"]).status, 0);
-  assert.notEqual(invoke(["-Action", "Start", "-Kind", "codex", "-WorkDir", path.join(dir, "50%done")]).status, 0);
+  assert.notEqual(refusedStart(dir, ["-Kind", "claude"]), 0);
+  assert.notEqual(refusedStart(path.join(dir, "new"), ["-Kind", "claude", "-Name", "bad name; rm"]), 0);
+  assert.notEqual(refusedStart(path.join(dir, "50%done"), ["-Kind", "codex"]), 0);
   assert.equal(fs.existsSync(path.join(dir, "new")), false);
   assert.equal(fs.existsSync(path.join(dir, "50%done")), false);
+  // A relative folder is checked as the full path it resolves to.
+  const odd = path.join(dir, "50%x");
+  fs.mkdirSync(odd);
+  assert.notEqual(refusedStart("rel", ["-Kind", "codex"], process.env, odd), 0);
+  assert.equal(fs.existsSync(path.join(odd, "rel")), false);
 });
 
 function fakeClaude(dir) {
@@ -130,7 +150,7 @@ function fakeClaude(dir) {
   // Writes a warning on stderr when starting, as a real tool may, and fails a
   // stop when asked to.
   fs.writeFileSync(path.join(bin, "argv.cjs"), `require("node:fs").appendFileSync(${JSON.stringify(log)}, JSON.stringify(process.argv.slice(2)) + "\\n");
-    if (process.argv[2] === "--bg") { console.error("warning: example"); console.log("Started. Stop it with: claude stop 0123abcd"); }
+    if (process.argv[2] === "--bg" && !process.env.FAKE_NO_SESSION) { console.error("warning: example"); console.log("Started. Stop it with: claude stop 0123abcd"); }
     if (process.argv[2] === "stop" && process.env.FAKE_STOP_FAILS) process.exitCode = 1;`);
   fs.writeFileSync(path.join(bin, "claude.cmd"), `@"${process.execPath}" "%~dp0argv.cjs" %*\r\n`);
   const calls = () => fs.readFileSync(log, "utf8").trim().split("\n").map(line => JSON.parse(line));
@@ -216,6 +236,11 @@ function writeState(fx, windowId) {
   fs.writeFileSync(path.join(fx.work, ".disposable-recipient.json"), JSON.stringify({ kind: "codex", name: "guard-test", root: fx.root,
     started, acl: JSON.parse(fs.readFileSync(snapshot, "utf8")), windowId, windowStarted: started || new Date().toISOString(),
     locksBefore: [`${UUID_E}.lock`] }));
+  // Private, as Start creates it: protected rules for the user, SYSTEM and Administrators only.
+  const sid = spawnSync(powershell, ["-NoProfile", "-NonInteractive", "-Command", "[Security.Principal.WindowsIdentity]::GetCurrent().User.Value"],
+    { encoding: "utf8" }).stdout.trim();
+  assert.match(sid, /^S-1-5-/);
+  icacls(path.join(fx.work, ".disposable-recipient.json"), "/inheritance:r", "/grant:r", `*${sid}:(F)`, "*S-1-5-18:(F)", "*S-1-5-32-544:(F)");
   const rollout = (id, cwd) => fs.writeFileSync(path.join(fx.sessions, `rollout-2026-12-08T00-00-00-${id}.jsonl`),
     JSON.stringify({ type: "session_meta", payload: { id, cwd } }) + "\n");
   rollout(UUID_A, fx.work);
@@ -256,4 +281,35 @@ test("a Codex stop whose window is gone touches no process or lock", { skip: !wi
   assert.deepEqual(result.stopped, []);
   assert.equal(typeof result.notFound, "string");
   assert.equal(fs.readdirSync(fx.locks).length, 6);
+});
+
+test("a state file someone else can write is refused before anything is stopped or changed", { skip: !windows }, t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "guard-state-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const work = path.join(dir, "work"), root = path.join(dir, "root");
+  fs.mkdirSync(root);
+  const fake = fakeClaude(dir);
+  assert.equal(invoke(["-Action", "Start", "-Kind", "claude", "-WorkDir", work, "-Root", root], fake.env).status, 0);
+  const stateFile = path.join(work, ".disposable-recipient.json");
+  assert.doesNotMatch(spawnSync("icacls", [stateFile], { encoding: "utf8" }).stdout, /\(I\)|BUILTIN\\Users/);
+  icacls(root, "/grant", USERS + ":(OI)(CI)R");
+  icacls(stateFile, "/grant", USERS + ":(M)");
+  const r = invoke(["-Action", "Stop", "-WorkDir", work], fake.env);
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /Someone else could have written the state file/);
+  assert.deepEqual(fake.calls().slice(1), [], "no stop was sent");
+  assert.match(spawnSync("icacls", [root], { encoding: "utf8" }).stdout, /BUILTIN\\Users/, "no rule was removed");
+});
+
+test("a Claude stop after a start that recorded no session says so and fails", { skip: !windows }, t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "guard-nosession-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const work = path.join(dir, "work"), root = path.join(dir, "root");
+  fs.mkdirSync(root);
+  const fake = fakeClaude(dir);
+  const env = { ...fake.env, FAKE_NO_SESSION: "1" };
+  assert.notEqual(invoke(["-Action", "Start", "-Kind", "claude", "-WorkDir", work, "-Root", root], env).status, 0);
+  const r = invoke(["-Action", "Stop", "-WorkDir", work], env);
+  assert.equal(r.status, 1, r.stderr);
+  assert.match(JSON.parse(r.stdout).notStarted, /no session ID/);
 });
