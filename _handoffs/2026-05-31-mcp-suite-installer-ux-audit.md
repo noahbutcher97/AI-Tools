@@ -1,5 +1,7 @@
 # Handoff: MCP Suite installer UX audit
 
+> Identifiers in this record (projects, sites, servers, users, clients, issue keys and paths) were replaced with synthetic values on 2026-12-07 for the public repository. They do not name the observed locations.
+
 **Date**: 2026-05-31
 **Scope**: `Installers/MCP-Suite/`, installer prompt helpers, bridge manifests, installer docs, and local `D:/DevTools/UEMCP` setup scripts
 **Status**: Audit complete, implementation plan proposed

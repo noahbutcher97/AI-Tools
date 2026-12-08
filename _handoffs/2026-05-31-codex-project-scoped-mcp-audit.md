@@ -1,5 +1,7 @@
 # Handoff: Codex project-scoped MCP support audit and implementation plan
 
+> Identifiers in this record (projects, sites, servers, users, clients, issue keys and paths) were replaced with synthetic values on 2026-12-07 for the public repository. They do not name the observed locations.
+
 **Date**: 2026-05-31
 **Bridge/Scope**: Cross-bridge audit for `MCP-Servers/`, installer config writers, and support claims
 **Status**: Audit complete, implementation plan proposed

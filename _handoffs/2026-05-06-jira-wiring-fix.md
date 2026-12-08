@@ -1,5 +1,7 @@
 # Handoff: jira_search 410 -- wire searchIssues() as POST
 
+> Identifiers in this record (projects, sites, servers, users, clients, issue keys and paths) were replaced with synthetic values on 2026-12-07 for the public repository. They do not name the observed locations.
+
 > ## CLOSED 2026-08-17 -- NOT REPRODUCIBLE. Do not apply the fix below.
 >
 > `jira_search` works. It was exercised against the live bridge in three shapes,
@@ -7,9 +9,9 @@
 >
 > | Query | Result |
 > |---|---|
-> | `project = OA ORDER BY created DESC`, `maxResults=2` | 200, issues returned, `isLast: false` |
+> | `project = SG ORDER BY created DESC`, `maxResults=2` | 200, issues returned, `isLast: false` |
 > | 20-key `key in (...)`, `maxResults=100` | 200, **20 of 20 keys returned**, `isLast: true` |
-> | `key in (OA-829,OA-808)` | 200, `OA-808` returned |
+> | `key in (SG-829,SG-808)` | 200, `SG-808` returned |
 >
 > The current code calls `/rest/api/3/search/jql` with the default **GET**, and GET
 > on that path succeeds. The root cause below -- "the endpoint is POST-only; GET

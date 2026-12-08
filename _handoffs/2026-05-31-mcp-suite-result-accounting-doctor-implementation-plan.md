@@ -1,5 +1,7 @@
 # MCP Suite Result Accounting And Doctor Implementation Plan
 
+> Identifiers in this record (projects, sites, servers, users, clients, issue keys and paths) were replaced with synthetic values on 2026-12-07 for the public repository. They do not name the observed locations.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Status:** Implemented in commit `1965686` (`installer: add result accounting doctor`). This file is retained as the implementation plan and acceptance reference; unchecked task boxes below are historical plan text, not current open work.

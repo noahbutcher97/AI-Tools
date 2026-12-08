@@ -1,8 +1,10 @@
 # Handoff: bridge changes downstream consumers should know about
 
+> Identifiers in this record (projects, sites, servers, users, clients, issue keys and paths) were replaced with synthetic values on 2026-12-07 for the public repository. They do not name the observed locations.
+
 **Date**: 2026-08-17 (revised same day — now covers all three passes, not just the first)
 **Audience**: agents and humans working in `D:/UnrealProjects/5.6/SampleGame` and
-`D:/UnrealProjects/5.6/SampleProject` (and `BreakOut2025` once it is wired).
+`D:/UnrealProjects/5.6/SampleProject` (and `SampleArcade` once it is wired).
 **Upstream plan**: `docs/superpowers/plans/2026-08-17-mcp-bridge-audit-remediation.md`
 
 These workspaces load the bridges **by path**, with no version pin, so changes take effect on the
@@ -17,14 +19,14 @@ reports no error and does not say which inputs it dropped, so comparing counts a
 missing ones were deleted" is unsafe. It is wrong for three separate reasons, all verified live:
 
 - The API returns the **same 404** for an issue that does not exist and one you may not read.
-- An issue can be **missing from the search index** while fetching perfectly well by key. `OA-829` is
+- An issue can be **missing from the search index** while fetching perfectly well by key. `SG-829` is
   in exactly this state: a live, Highest-priority ticket, invisible to a key query, an id query and
-  text search. Sampling `OA-820`..`OA-845` found 20 searchable, 5 genuinely deleted, and 1
+  text search. Sampling `SG-820`..`SG-845` found 20 searchable, 5 genuinely deleted, and 1
   alive-but-unindexed — roughly **1 in 21 live issues**.
 - A rate-limited or failed request leaves a key's status **unknown**, which is not "absent".
 
 ```
-jira_validate_keys(keys: ["OA-794", "OA-829", ...])
+jira_validate_keys(keys: ["SG-794", "SG-829", ...])
 ```
 
 Returns exactly one verdict per input key, so omission is impossible. Verdicts: `exists`, `moved`,
@@ -46,13 +48,13 @@ Returns each issue's links with type, direction and target, plus `targetExists` 
 `danglingCount`. Replaces reconstructing the graph from per-issue changelogs.
 
 Sources are resolved per key rather than by a bulk query, for the reason in §1 — verified live, where
-`OA-829` returned its link correctly and a bulk query would have dropped it.
+`SG-829` returned its link correctly and a bulk query would have dropped it.
 
 **Scope limit, read this before using it for integrity checks:** it covers Jira **issue links**. Jira
 removes those when an issue is deleted, so dangling link objects are rare — a 30-issue sweep found 88
 links and **zero** dangling. A hyperlink to a dead issue **inside a description or comment** is plain
 text, not a link object, and is **not detected here**. That was the audit's actual finding
-(`OA-928`, `OA-937` — both still 404). To catch that class, extract keys from body text yourself and
+(`SG-928`, `SG-937` — both still 404). To catch that class, extract keys from body text yourself and
 pass them to `jira_validate_keys`.
 
 ## 3. The `jira_search` 410 was never real. Ignore any note that says otherwise.
@@ -162,6 +164,6 @@ conversion now handles inside the connector endpoint resolution.
 
 ## Not a bridge matter, but worth someone's attention
 
-`OA-829` is a live, Highest-priority ticket that is **invisible to every JQL query** on the instance.
+`SG-829` is a live, Highest-priority ticket that is **invisible to every JQL query** on the instance.
 No bridge change fixes that, and until it is repaired every search-driven tool under-reports. Worth
 raising with a Jira admin — a project reindex is the usual remedy.

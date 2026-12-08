@@ -1,5 +1,7 @@
 # Cross-Agent Relay — State Snapshot
 
+> Identifiers in this record (projects, sites, servers, users, clients, issue keys and paths) were replaced with synthetic values on 2026-12-07 for the public repository. They do not name the observed locations.
+
 Date: 2026-08-26
 Purpose: durable handoff for whoever continues this, including a later session
 of the same agent. Written because the machine configuration changed and several

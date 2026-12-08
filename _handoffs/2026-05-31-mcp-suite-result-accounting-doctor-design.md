@@ -1,5 +1,7 @@
 # Handoff: MCP Suite result accounting and doctor design
 
+> Identifiers in this record (projects, sites, servers, users, clients, issue keys and paths) were replaced with synthetic values on 2026-12-07 for the public repository. They do not name the observed locations.
+
 **Date**: 2026-05-31
 **Scope**: targeted design for the next runtime installer slice after first-contact docs
 **Status**: Implemented in commit `1965686` (`installer: add result accounting doctor`)

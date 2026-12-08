@@ -1,5 +1,7 @@
 # Handoff: MCP Suite setup and onboarding friction audit
 
+> Identifiers in this record (projects, sites, servers, users, clients, issue keys and paths) were replaced with synthetic values on 2026-12-07 for the public repository. They do not name the observed locations.
+
 **Date**: 2026-05-31
 **Scope**: first-time setup journey for `AI-Tools` MCP Suite, installer entrypoints, setup docs, bridge prerequisites, current SampleGame wiring, and local `D:/DevTools/UEMCP`
 **Status**: Audit complete, implementation plan proposed

@@ -259,7 +259,7 @@ server.tool("jira_validate_keys",
   + "JQL query for reference-integrity checks: that query silently omits keys it cannot resolve, "
   + "and omission does NOT imply deletion.",
   {
-    keys: z.array(z.string()).describe("Issue keys to check, e.g. ['OA-794','OA-829']"),
+    keys: z.array(z.string()).describe("Issue keys to check, e.g. ['SG-794','SG-829']"),
     checkSearchable: z.boolean().optional().default(true)
       .describe("Also flag keys that exist but are invisible to JQL search. Costs one extra "
         + "query per 50 keys. On by default because that case is the one that silently "

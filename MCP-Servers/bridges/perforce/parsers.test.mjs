@@ -1063,9 +1063,9 @@ describe("buildChangesArgs", () => {
 // ─────────────────────────────────────────────────────────────────────────
 
 const SHELVED_FIXTURE = [
-  "Change 3564 by jshaun@OA_Hook_DT on 2026/08/12 14:08:38 *pending*",
+  "Change 3564 by teammate@teammate_ws on 2026/08/12 14:08:38 *pending*",
   "",
-  "\tOA-909 safety shelf: full reconnect chain working state. Not for submit.",
+  "\tSG-909 safety shelf: full reconnect chain working state. Not for submit.",
   "",
   "Shelved files ...",
   "",
@@ -1100,14 +1100,14 @@ describe("parseDescribeShelved", () => {
   it("extracts changelist metadata from the header line", () => {
     const r = parseDescribeShelved(SHELVED_FIXTURE);
     assert.equal(r.changelist, "3564");
-    assert.equal(r.user, "jshaun");
-    assert.equal(r.client, "OA_Hook_DT");
+    assert.equal(r.user, "teammate");
+    assert.equal(r.client, "teammate_ws");
     assert.equal(r.status, "pending");
   });
 
   it("extracts the description without its leading tab", () => {
     const r = parseDescribeShelved(SHELVED_FIXTURE);
-    assert.equal(r.description, "OA-909 safety shelf: full reconnect chain working state. Not for submit.");
+    assert.equal(r.description, "SG-909 safety shelf: full reconnect chain working state. Not for submit.");
   });
 
   it("extracts every shelved file with path, revision and action", () => {
@@ -1129,7 +1129,7 @@ describe("parseDescribeShelved", () => {
   });
 
   it("returns an empty file list for a changelist with nothing shelved", () => {
-    const noShelf = ["Change 3553 by noah@ws on 2026/08/09 10:00:00 *pending*", "", "\tno shelf here", ""].join("\r\n");
+    const noShelf = ["Change 3553 by dev@ws on 2026/08/09 10:00:00 *pending*", "", "\tno shelf here", ""].join("\r\n");
     const r = parseDescribeShelved(noShelf);
     assert.deepEqual(r.files, []);
     assert.equal(r.changelist, "3553");

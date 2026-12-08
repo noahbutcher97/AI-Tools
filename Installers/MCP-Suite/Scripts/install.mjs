@@ -160,7 +160,7 @@ Options:
   --help                   Show this help
 
 Examples:
-  Wire atlassian + perforce into SampleGame without prompts:
+  Wire atlassian + perforce into a workspace without prompts (replace every value with your own):
     node install.mjs --workspace=D:/UnrealProjects/5.6/SampleGame \\
       --bridges=atlassian,perforce --non-interactive \\
       --field=P4DEPOT=Project1/Sample-Game \\
@@ -670,8 +670,8 @@ async function gatherCredentials(bridgeManifest, autoDetected, existingPublic, e
         entered = value; // keep existing
       }
     } else {
-      const fallback = value !== undefined && value !== "" ? value : (field.examplePlaceholder || "");
-      entered = await ask(`  ${field.label}`, fallback);
+      const { label, fallback } = fieldPrompt(field, value);
+      entered = await ask(`  ${label}`, fallback);
     }
 
     // Validate non-empty for required fields
@@ -751,6 +751,13 @@ async function validateHttp(v, allValues) {
 
   const hint = v.errorHints?.[String(resp.status)] || "Validation failed.";
   return { ok: false, status: resp.status, error: `HTTP ${resp.status}: ${hint}` };
+}
+
+// A saved value is offered as the Enter default. A manifest's example is only
+// a hint: accepting it would configure someone else's site or server.
+export function fieldPrompt(field, value) {
+  if (value !== undefined && value !== "") return { label: field.label, fallback: value };
+  return { label: field.examplePlaceholder ? `${field.label} (e.g. ${field.examplePlaceholder})` : field.label, fallback: "" };
 }
 
 export function buildValidationHeaders(auth, allValues) {

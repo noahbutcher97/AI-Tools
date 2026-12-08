@@ -29,7 +29,7 @@ test("request attaches the HTTP status to the thrown error", async () => {
   });
 
   await assert.rejects(
-    () => client.request("/rest/api/3/issue/OA-761"),
+    () => client.request("/rest/api/3/issue/SG-761"),
     (err) => {
       assert.equal(err.status, 404, "err.status must carry the HTTP status");
       return true;
@@ -43,7 +43,7 @@ test("request distinguishes forbidden from not found by status", async () => {
   });
 
   await assert.rejects(
-    () => client.request("/rest/api/3/issue/OA-1"),
+    () => client.request("/rest/api/3/issue/SG-1"),
     (err) => {
       assert.equal(err.status, 403);
       return true;
@@ -59,7 +59,7 @@ test("request keeps the existing error message text intact", async () => {
   });
 
   await assert.rejects(
-    () => client.request("/rest/api/3/issue/OA-1"),
+    () => client.request("/rest/api/3/issue/SG-1"),
     /^Error: Atlassian API 500: /,
   );
 });
@@ -80,10 +80,10 @@ test("request exposes the response body for diagnostics", async () => {
 
 test("request still returns parsed JSON on success", async () => {
   const client = new AtlassianClient(CREDS, {
-    fetchImpl: async () => response(200, { key: "OA-829" }),
+    fetchImpl: async () => response(200, { key: "SG-829" }),
   });
 
-  assert.deepEqual(await client.request("/rest/api/3/issue/OA-829"), { key: "OA-829" });
+  assert.deepEqual(await client.request("/rest/api/3/issue/SG-829"), { key: "SG-829" });
 });
 
 test("request rejects an absolute URL outside the configured Jira origin", async () => {
@@ -492,7 +492,7 @@ test("projectSummary marks pagination gaps incomplete and uses enumerated rows a
 // not a second fetch per key, so the whole check costs N+1 calls.
 
 function keyResponses(map) {
-  // map: { "OA-1": 200, "OA-2": 404, ... } -> a fetchImpl honoring it
+  // map: { "SG-1": 200, "SG-2": 404, ... } -> a fetchImpl honoring it
   return async (url) => {
     const m = String(url).match(/\/issue\/([A-Z]+-\d+)/);
     if (m) {
@@ -506,59 +506,59 @@ function keyResponses(map) {
 
 test("validateKeys returns one verdict per key and never drops one", async () => {
   const client = new AtlassianClient(CREDS, {
-    fetchImpl: keyResponses({ "OA-1": 200, "OA-2": 404, "OA-3": 403 }),
+    fetchImpl: keyResponses({ "SG-1": 200, "SG-2": 404, "SG-3": 403 }),
   });
 
-  const r = await client.validateKeys(["OA-1", "OA-2", "OA-3"], { checkSearchable: false });
+  const r = await client.validateKeys(["SG-1", "SG-2", "SG-3"], { checkSearchable: false });
 
   assert.equal(r.results.length, 3);
-  assert.deepEqual(r.results.map((x) => x.key), ["OA-1", "OA-2", "OA-3"]);
+  assert.deepEqual(r.results.map((x) => x.key), ["SG-1", "SG-2", "SG-3"]);
   assert.equal(r.total, 3);
 });
 
 test("validateKeys reports 404 as not_found_or_no_permission, never bare not_found", async () => {
   // The API returns the same 404 for a missing issue and one the caller may not
   // read, so a not_found verdict would be a fabrication.
-  const client = new AtlassianClient(CREDS, { fetchImpl: keyResponses({ "OA-2": 404 }) });
-  const r = await client.validateKeys(["OA-2"], { checkSearchable: false });
+  const client = new AtlassianClient(CREDS, { fetchImpl: keyResponses({ "SG-2": 404 }) });
+  const r = await client.validateKeys(["SG-2"], { checkSearchable: false });
   assert.equal(r.results[0].verdict, "not_found_or_no_permission");
 });
 
 test("validateKeys reports an explicit 403 as no_permission", async () => {
-  const client = new AtlassianClient(CREDS, { fetchImpl: keyResponses({ "OA-3": 403 }) });
-  const r = await client.validateKeys(["OA-3"], { checkSearchable: false });
+  const client = new AtlassianClient(CREDS, { fetchImpl: keyResponses({ "SG-3": 403 }) });
+  const r = await client.validateKeys(["SG-3"], { checkSearchable: false });
   assert.equal(r.results[0].verdict, "no_permission");
 });
 
 test("validateKeys flags a live issue that is absent from the search index", async () => {
-  // The OA-829 case: fetches fine, invisible to every JQL query.
+  // The SG-829 case: fetches fine, invisible to every JQL query.
   const client = new AtlassianClient(CREDS, {
     fetchImpl: async (url, opts) => {
       const m = String(url).match(/\/issue\/([A-Z]+-\d+)/);
       if (m) return response(200, { key: m[1] });
-      // Bulk search resolves OA-1 but not OA-829.
-      return response(200, { issues: [{ key: "OA-1" }], isLast: true });
+      // Bulk search resolves SG-1 but not SG-829.
+      return response(200, { issues: [{ key: "SG-1" }], isLast: true });
     },
   });
 
-  const r = await client.validateKeys(["OA-1", "OA-829"], { checkSearchable: true });
+  const r = await client.validateKeys(["SG-1", "SG-829"], { checkSearchable: true });
   const byKey = Object.fromEntries(r.results.map((x) => [x.key, x.verdict]));
-  assert.equal(byKey["OA-1"], "exists");
-  assert.equal(byKey["OA-829"], "exists_not_searchable");
+  assert.equal(byKey["SG-1"], "exists");
+  assert.equal(byKey["SG-829"], "exists_not_searchable");
 });
 
 test("validateKeys keeps a server error distinct from an absent issue", async () => {
-  const client = new AtlassianClient(CREDS, { fetchImpl: keyResponses({ "OA-9": 500 }) });
-  const r = await client.validateKeys(["OA-9"], { checkSearchable: false });
+  const client = new AtlassianClient(CREDS, { fetchImpl: keyResponses({ "SG-9": 500 }) });
+  const r = await client.validateKeys(["SG-9"], { checkSearchable: false });
   assert.equal(r.results[0].verdict, "error");
   assert.equal(r.results[0].status, 500);
 });
 
 test("validateKeys does not abort the batch when one key fails", async () => {
   const client = new AtlassianClient(CREDS, {
-    fetchImpl: keyResponses({ "OA-1": 200, "OA-2": 500, "OA-3": 200 }),
+    fetchImpl: keyResponses({ "SG-1": 200, "SG-2": 500, "SG-3": 200 }),
   });
-  const r = await client.validateKeys(["OA-1", "OA-2", "OA-3"], { checkSearchable: false });
+  const r = await client.validateKeys(["SG-1", "SG-2", "SG-3"], { checkSearchable: false });
   assert.equal(r.results.filter((x) => x.verdict === "exists").length, 2);
   assert.equal(r.summary.error, 1);
 });
@@ -574,7 +574,7 @@ test("validateKeys reports rate limiting as its own verdict, not as absent", asy
     },
   });
 
-  const r = await client.validateKeys(["OA-5"], { checkSearchable: false, maxRetries: 2, retryDelayMs: 0 });
+  const r = await client.validateKeys(["SG-5"], { checkSearchable: false, maxRetries: 2, retryDelayMs: 0 });
   assert.equal(r.results[0].verdict, "rate_limited");
   assert.equal(r.unresolved, 1);
   assert.ok(calls > 1, "should have retried before giving up");
@@ -594,9 +594,9 @@ test("validateKeys counts a moved key by its resolved key", async () => {
 
 test("validateKeys summary totals reconcile with the result list", async () => {
   const client = new AtlassianClient(CREDS, {
-    fetchImpl: keyResponses({ "OA-1": 200, "OA-2": 404, "OA-3": 404 }),
+    fetchImpl: keyResponses({ "SG-1": 200, "SG-2": 404, "SG-3": 404 }),
   });
-  const r = await client.validateKeys(["OA-1", "OA-2", "OA-3"], { checkSearchable: false });
+  const r = await client.validateKeys(["SG-1", "SG-2", "SG-3"], { checkSearchable: false });
   const summed = Object.values(r.summary).reduce((a, b) => a + b, 0);
   assert.equal(summed, r.results.length, "every result must be counted exactly once");
 });
@@ -814,31 +814,31 @@ function linkIssue(key, links) {
 test("getLinks reports each link with its type, direction and target", async () => {
   const c = new AtlassianClient(CREDS, {
     fetchImpl: async (url) => {
-      if (String(url).includes("/issue/OA-986")) {
-        return response(200, linkIssue("OA-986", [
-          { type: { name: "Blocks", outward: "blocks" }, outwardIssue: { key: "OA-897" } },
+      if (String(url).includes("/issue/SG-986")) {
+        return response(200, linkIssue("SG-986", [
+          { type: { name: "Blocks", outward: "blocks" }, outwardIssue: { key: "SG-897" } },
         ]));
       }
-      return response(200, { issues: [{ key: "OA-897" }], isLast: true });
+      return response(200, { issues: [{ key: "SG-897" }], isLast: true });
     },
   });
 
-  const r = await c.getLinks(["OA-986"], { checkTargets: false });
+  const r = await c.getLinks(["SG-986"], { checkTargets: false });
   const link = r.results[0].links[0];
   assert.equal(link.type, "Blocks");
   assert.equal(link.direction, "outward");
-  assert.equal(link.targetKey, "OA-897");
+  assert.equal(link.targetKey, "SG-897");
 });
 
 test("getLinks distinguishes inward from outward links", async () => {
   const c = new AtlassianClient(CREDS, {
-    fetchImpl: async () => response(200, linkIssue("OA-1", [
-      { type: { name: "Blocks", inward: "is blocked by" }, inwardIssue: { key: "OA-2" } },
+    fetchImpl: async () => response(200, linkIssue("SG-1", [
+      { type: { name: "Blocks", inward: "is blocked by" }, inwardIssue: { key: "SG-2" } },
     ])),
   });
-  const r = await c.getLinks(["OA-1"], { checkTargets: false });
+  const r = await c.getLinks(["SG-1"], { checkTargets: false });
   assert.equal(r.results[0].links[0].direction, "inward");
-  assert.equal(r.results[0].links[0].targetKey, "OA-2");
+  assert.equal(r.results[0].links[0].targetKey, "SG-2");
 });
 
 test("getLinks flags a link whose target does not resolve", async () => {
@@ -846,17 +846,17 @@ test("getLinks flags a link whose target does not resolve", async () => {
   const c = new AtlassianClient(CREDS, {
     fetchImpl: async (url) => {
       const s = String(url);
-      if (s.includes("/issue/OA-1")) {
-        return response(200, linkIssue("OA-1", [
-          { type: { name: "Blocks", outward: "blocks" }, outwardIssue: { key: "OA-928" } },
+      if (s.includes("/issue/SG-1")) {
+        return response(200, linkIssue("SG-1", [
+          { type: { name: "Blocks", outward: "blocks" }, outwardIssue: { key: "SG-928" } },
         ]));
       }
-      if (s.includes("/issue/OA-928")) return response(404, "gone");
+      if (s.includes("/issue/SG-928")) return response(404, "gone");
       return response(200, { issues: [], isLast: true });
     },
   });
 
-  const r = await c.getLinks(["OA-1"]);
+  const r = await c.getLinks(["SG-1"]);
   assert.equal(r.results[0].links[0].targetExists, false);
   assert.equal(r.danglingCount, 1);
 });
@@ -865,17 +865,17 @@ test("getLinks marks a resolvable target as existing", async () => {
   const c = new AtlassianClient(CREDS, {
     fetchImpl: async (url) => {
       const s = String(url);
-      if (s.includes("/issue/OA-1")) {
-        return response(200, linkIssue("OA-1", [
-          { type: { name: "Relates", outward: "relates to" }, outwardIssue: { key: "OA-2" } },
+      if (s.includes("/issue/SG-1")) {
+        return response(200, linkIssue("SG-1", [
+          { type: { name: "Relates", outward: "relates to" }, outwardIssue: { key: "SG-2" } },
         ]));
       }
-      if (s.includes("/issue/OA-2")) return response(200, { key: "OA-2" });
-      return response(200, { issues: [{ key: "OA-2" }], isLast: true });
+      if (s.includes("/issue/SG-2")) return response(200, { key: "SG-2" });
+      return response(200, { issues: [{ key: "SG-2" }], isLast: true });
     },
   });
 
-  const r = await c.getLinks(["OA-1"]);
+  const r = await c.getLinks(["SG-1"]);
   assert.equal(r.results[0].links[0].targetExists, true);
   assert.equal(r.danglingCount, 0);
 });
@@ -883,9 +883,9 @@ test("getLinks marks a resolvable target as existing", async () => {
 test("getLinks returns an entry for a source key with no links at all", async () => {
   // Absence of links must be visible, not indistinguishable from a dropped key.
   const c = new AtlassianClient(CREDS, {
-    fetchImpl: async () => response(200, linkIssue("OA-808", [])),
+    fetchImpl: async () => response(200, linkIssue("SG-808", [])),
   });
-  const r = await c.getLinks(["OA-808"], { checkTargets: false });
+  const r = await c.getLinks(["SG-808"], { checkTargets: false });
   assert.equal(r.results.length, 1);
   assert.deepEqual(r.results[0].links, []);
 });
@@ -894,7 +894,7 @@ test("getLinks reports a source key it could not resolve rather than omitting it
   const c = new AtlassianClient(CREDS, {
     fetchImpl: async () => response(404, "gone"),
   });
-  const r = await c.getLinks(["OA-761"], { checkTargets: false });
+  const r = await c.getLinks(["SG-761"], { checkTargets: false });
   assert.equal(r.results.length, 1);
   assert.equal(r.results[0].sourceVerdict, "not_found_or_no_permission");
 });
