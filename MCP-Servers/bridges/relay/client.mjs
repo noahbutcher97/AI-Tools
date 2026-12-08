@@ -1379,7 +1379,10 @@ export function encodeProjectDir(cwd) {
 const PROMPTING_MODES = new Set(["default", "acceptEdits", "auto", "dontAsk", "plan"]);
 const MODE_SCAN_CHUNK = 1 << 20;
 const MODE_SCAN_LIMIT = 16 << 20;
-const MODE_MARK = '"type":"permission-mode"';
+const MODE_MARK = Buffer.from('"type":"permission-mode"');
+// Real records are under 200 bytes. A longer line is skipped unread, so one
+// huge line costs a single pass rather than a re-join per chunk.
+const MODE_RECORD_MAX = 4096;
 
 export function permissionClassOf(mode) {
   if (mode === "bypassPermissions") return "bypass";
@@ -1395,23 +1398,32 @@ export function readClaudePermissionClass(target, { claudeProjectsDir } = {}) {
   const fd = fs.openSync(file, "r");
   try {
     const size = fs.fstatSync(fd).size;
-    // Scan backwards a chunk at a time. Lines cut at a chunk's start are
-    // carried into the next, earlier chunk. A partly written last line fails
-    // to parse and is skipped.
+    // Scan backwards a chunk at a time, splitting on newline bytes so no
+    // character is decoded across a cut. The line cut at a chunk's start is
+    // carried into the next, earlier chunk; carry is null while that line is
+    // already too long to be a record. A partly written last line fails to
+    // parse and is skipped.
     let end = size, carry = Buffer.alloc(0);
     while (end > 0 && size - end < MODE_SCAN_LIMIT) {
       const start = Math.max(0, end - MODE_SCAN_CHUNK);
       const chunk = Buffer.alloc(end - start);
       if (fs.readSync(fd, chunk, 0, chunk.length, start) !== chunk.length) return null;
-      const lines = Buffer.concat([chunk, carry]).toString("utf8").split("\n");
-      carry = start > 0 ? Buffer.from(lines.shift(), "utf8") : Buffer.alloc(0);
-      for (let i = lines.length - 1; i >= 0; i -= 1) {
-        if (!lines[i].includes(MODE_MARK)) continue;
-        let record;
-        try { record = JSON.parse(lines[i]); } catch { continue; }
-        if (record?.type !== "permission-mode" || record.sessionId !== target.id) continue;
-        return permissionClassOf(record.permissionMode);
+      const buf = carry ? Buffer.concat([chunk, carry]) : chunk;
+      let hi = buf.length, overlong = carry === null;
+      for (;;) {
+        const newline = hi > 0 ? buf.lastIndexOf(10, hi - 1) : -1;
+        if (newline === -1 && start > 0) break;
+        const lo = newline + 1;
+        if (!overlong && hi - lo <= MODE_RECORD_MAX && buf.subarray(lo, hi).includes(MODE_MARK)) {
+          let record;
+          try { record = JSON.parse(buf.toString("utf8", lo, hi)); } catch { record = null; }
+          if (record?.type === "permission-mode" && record.sessionId === target.id) return permissionClassOf(record.permissionMode);
+        }
+        overlong = false;
+        if (newline === -1) break;
+        hi = newline;
       }
+      carry = overlong || hi > MODE_RECORD_MAX ? null : Buffer.from(buf.subarray(0, hi));
       end = start;
     }
     return null;

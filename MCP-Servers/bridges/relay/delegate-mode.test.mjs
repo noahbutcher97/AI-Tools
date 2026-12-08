@@ -90,6 +90,45 @@ test("a malformed binding reads nothing", () => {
   assert.throws(() => readClaudePermissionClass({ id: OTHER, cwd: CWD }, { claudeProjectsDir: root }));
 });
 
+test("the two classes' invocations differ only in the mode value", () => {
+  const build = (permissionClass) => buildDelegateInvocation({ targetName: "t", message: "m", nonce: "n-0", permissionClass });
+  const bypass = build("bypass"), prompting = build("prompting");
+  const at = bypass.args.indexOf("--permission-mode") + 1;
+  assert.equal(prompting.args.indexOf("--permission-mode") + 1, at);
+  assert.deepEqual(prompting.args.with(at, bypass.args[at]), bypass.args);
+  assert.equal(prompting.stdin, bypass.stdin);
+  assert.equal(prompting.command, bypass.command);
+});
+
+test("a linked transcript or projects folder reads nothing", (t) => {
+  const root = projects([mode("auto")]);
+  const linked = path.join(tmpdir(), "projects-link");
+  try { fs.symlinkSync(root, linked, "junction"); } catch { t.skip("links unavailable"); return; }
+  assert.equal(readClaudePermissionClass(target, { claudeProjectsDir: linked }), null);
+  assert.equal(readClaudePermissionClass(target, { claudeProjectsDir: root }), "prompting");
+});
+
+test("a record beside multi-byte text at a chunk boundary and CRLF lines are read", () => {
+  const record = mode("bypassPermissions");
+  const base = JSON.stringify({ type: "assistant", sessionId: ID, message: { content: "" } });
+  for (const shift of [0, 1, 2, 3]) {
+    // A four-byte character sits across the 1 MiB boundary from the end.
+    const want = (1 << 20) - 2 - shift;
+    const pad = "y".repeat(want - Buffer.byteLength(base) - 4);
+    const after = JSON.stringify({ type: "assistant", sessionId: ID, message: { content: "\u{1F600}" + pad } });
+    assert.equal(read([record, after]), "bypass");
+  }
+  assert.equal(read([mode("auto"), filler(100)].join("\r\n").split("\n")), "prompting");
+});
+
+test("one huge line is skipped without hiding the record before it", () => {
+  const huge = JSON.stringify({ type: "assistant", sessionId: ID, message: { content: "z".repeat(5 << 20) } });
+  assert.equal(read([mode("auto"), huge]), "prompting");
+  assert.equal(read([mode("auto"), JSON.stringify({ type: "permission-mode", permissionMode: "bypassPermissions", sessionId: ID, pad: "p".repeat(5000) })]), "prompting");
+  // Over 4 KiB is skipped even when cut so that the part in view would parse.
+  assert.equal(read([mode("auto"), mode("bypassPermissions") + " ".repeat((1 << 20) + 10)]), "prompting");
+});
+
 test("each class uses its mode with the same single-tool boundary", () => {
   for (const [permissionClass, expected] of Object.entries(DELEGATE_PERMISSION_MODES)) {
     const { args } = buildDelegateInvocation({ targetName: "t", message: "m", nonce: "n-0", permissionClass });
