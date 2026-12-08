@@ -3414,6 +3414,17 @@
     "coordinator": "relay coordinator",
     "scope": "Verify the diff from c8368e5 to b7208da only.",
     "acceptance": "Measured confirmation that the early and lost-outcome receipts agree and that earlier guarantees hold.",
-    "state": "assigned"
+    "state": "accepted",
+    "result": {
+      "revision": "b7208dafd8acd5867195f4e0004a39116686bb4c",
+      "verdict": "Accept with two low findings, then accept after the fallback was removed at bb6bf41.",
+      "evidence": "Measured at b7208da: the early and lost-outcome receipts agreed in the prefixed-line, 5000-byte and 6000-character cases, and a partial line no longer joined across a sync retry. Findings: the stderr-window fallback still accepted a receipt the line rule rejected when the window began inside a prefixed line, and an unterminated last line. Measured at bb6bf41 with the real runSsh over a local child: neither case yields a handle; a normal receipt, a CRLF receipt followed by 5000 bytes, a dropped connection and the --host --id route each kept the receipt shown early; a lost send got none. Read in source: no production caller passes its own runner, so none depended on the fallback.",
+      "limitations": "No real SSH or peer CLI; Windows only; the 60 s timer simulated by killing the child. The cleaned last stderr line is still echoed in an unknown-outcome detail with no handle, as before this checkpoint."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "Accepted at bb6bf41.",
+      "next": "Merge PR 48 after CI and automated reviews on the final head."
+    }
   }
 ]
