@@ -74,8 +74,8 @@ export async function localStatus(handle, { profile = os.homedir(), verify = pro
     decipher.setAuthTag(bytes.subarray(12, 28));
     record = JSON.parse(Buffer.concat([decipher.update(bytes.subarray(28)), decipher.final()]).toString("utf8"));
     if (!matches(/^[0-9a-f]{64}$/, record.expected)) return unavailable();
-    // A send's receipt says so; a probe's, and any sealed before sends had
-    // receipts, carries no kind.
+    // A send's receipt says so. A probe's, a completion notice's and any sealed
+    // before sends had receipts carry no kind, so they never get resend advice.
     const send = record.kind === "send";
     const kind = send ? ["kind"] : [];
     let state;

@@ -306,6 +306,20 @@ test("every peer result names the peer in its receipt, keeps ok strict and clean
   assert.equal(lost.handle, "tower:local-proof.lost");
 });
 
+test("a peer status result is cleaned at every depth and keeps only a send's kind", async () => {
+  const status = reply => peerEffect(config, "status", { host: "tower" }, { handle: "local-proof.x" },
+    { run: async () => ({ code: 0, stdout: JSON.stringify(reply) }) });
+  const odd = await status({ ok: true, state: "delivered", handle: "local-proof.x", kind: "send\u009b31m‮",
+    checkedAt: "\u001b[2J2026", binding: { host: "desk‮b", id: "a\u009bb" }, target: { adapter: "co\u0007dex" } });
+  assert.equal(odd.kind, undefined);
+  assert.equal(odd.checkedAt, "[2J2026");
+  assert.deepEqual(odd.binding, { host: "deskb", id: "ab" });
+  assert.equal(odd.target.adapter, "codex");
+  assert.equal(odd.handle, "tower:local-proof.x");
+  assert.equal((await status({ ok: false, state: "pending", handle: "local-proof.x", kind: "send" })).kind, "send");
+  assert.equal((await status({ ok: false, state: "pending", handle: "local-proof.x", kind: "probe" })).kind, undefined);
+});
+
 test("the peer's early receipt reaches this side while its relay is still running", async (t) => {
   // Capture the command peerEffect would run over SSH, then run that generated
   // code locally against a relay that prints its receipt and keeps working.
@@ -357,7 +371,7 @@ test("a peer probe's receipt is shown as it arrives, once, and only from a whole
   assert.deepEqual(sent, ["tower:local-proof.SEND"]);
   assert.equal(lost.handle, "tower:local-proof.SEND");
   assert.match(lost.detail, /relay ping --status tower:local-proof\.SEND/);
-  assert.match(lost.detail, /may have sent nothing; a queued or held message also stays pending\. Check the recipient for a queued or held message before sending again\.$/);
+  assert.match(lost.detail, /may have sent nothing; a queued or held message also stays pending\. Check the recipient's session for a queued or held message before sending again\.$/);
   // A status check submits nothing, so it shows no receipt.
   await peerEffect(config, "status", { host: "tower" }, { handle: "local-proof.x", onHandle: h => sent.push(h) },
     { run: async (c, a, input, ms, onStderr) => { assert.equal(onStderr, undefined); return { code: 0, stdout: "{}" }; } });

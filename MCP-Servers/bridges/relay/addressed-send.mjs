@@ -96,7 +96,7 @@ const qualify = (host, result) => typeof result?.handle === "string" && result.h
 // and sending again would deliver it twice. A probe's receipt gets no such
 // advice, since probing again is a second wake.
 export const SEND_PENDING = "A queued message, or one held for the recipient's approval, stays pending until the recipient takes it in." +
-  " Only a command cut off before it reported a result may have sent nothing: check the recipient for a queued or held message before sending again.";
+  " Only a command cut off before it reported a result may have sent nothing: check the recipient's session for a queued or held message before sending again.";
 const unsent = result => result?.state === "pending" && result.kind === "send" && typeof result.detail === "string" &&
   !result.detail.includes("may have sent nothing") ? { ...result, detail: result.detail + ". " + SEND_PENDING } : result;
 
