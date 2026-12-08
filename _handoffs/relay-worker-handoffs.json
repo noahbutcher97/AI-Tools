@@ -3734,6 +3734,26 @@
     "coordinator": "relay coordinator",
     "scope": "Verify the fixes for relay-test-guard-fix-verification-6 between 77b47cf and this revision.",
     "acceptance": "A lock of another session does not fail Stop once its rollout exists, a WorkDir PowerShell would read as a wildcard is refused, and failing tests leave nothing behind.",
+    "state": "accepted",
+    "result": {
+      "revision": "9a4783fe2f63dba3631bf98b3feccbd26fdf0965",
+      "verdict": "The age-filter change, the bracket refusal and the fixture cleanup are correct; nothing blocking; one should-fix and one nit.",
+      "evidence": "Read 77b47cf..9a4783f; ran the guard and runner suites, 24 tests, 23 passed, 1 skipped, and outside the runner all guard tests skipped; probes in runner profiles of a held lock with a compressed rollout and with a planted rollout, and of WorkDir names with a backtick or an asterisk; read-only counts from the real Codex home of rollout extensions, thread ID versions and write rules. Should fix: (1) compressed rollouts, 26 of 48 here, are invisible to the lookup, so a resumed older thread with one still failed Stop (measured). Nit: (2) a rollout planted under the recipient's own thread ID with another folder hides its held lock; only something running as the user can write there (measured: no other account has write rules).",
+      "limitations": "No real Codex, so when it compresses or decompresses rollouts was not checked; the owner check not testable without a second account; no Linux; no full npm test."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "(1) Fixed at 64e46b0: a thread whose UUIDv7 ID time is more than 5 seconds before Start is not the recipient's, whatever its rollout shows; two live thread IDs decoded to the times of their runs; a test with a held lock and only a compressed rollout fails when the check is removed. (2) Accepted as a residual: planting it takes a process running as the user, which the guard does not defend against. Guard and runner suites 25 tests, 24 passed, 1 skipped; full suite 590 tests, 586 passed, 4 skipped; live Codex stopped 25 processes, removed only its own lock and all 10 grants added.",
+      "next": "relay-test-guard-fix-verification-8"
+    }
+  },
+  {
+    "id": "relay-test-guard-fix-verification-8",
+    "revision": "64e46b03d58f1e3ea56b7165a2b51feab271a372",
+    "worker": "independent relay reviewer with a shell",
+    "coordinator": "relay coordinator",
+    "scope": "Verify the fix for relay-test-guard-fix-verification-7 between 9a4783f and this revision.",
+    "acceptance": "A held lock of a thread created before Start never fails Stop, and a lock of the recipient's own thread is never skipped by the age check.",
     "state": "assigned"
   }
 ]
