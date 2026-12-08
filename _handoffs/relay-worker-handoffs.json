@@ -3426,5 +3426,74 @@
       "disposition": "Accepted at bb6bf41.",
       "next": "Merge PR 48 after CI and automated reviews on the final head."
     }
+  },
+  {
+    "id": "relay-delegate-mode-measurement",
+    "revision": "9be11266a4b70df71321966c04e494a176e4d128",
+    "worker": "disposable Claude Code target sessions on the initiating desktop",
+    "coordinator": "relay coordinator",
+    "scope": "Measure whether a headless delegate can run in non-bypass modes and deliver without a hold, and whether a recipient's permission mode can be read, before changing the delegate.",
+    "acceptance": "A measured mode-by-mode matrix of arrival in the recipient's transcript, and a readable source for the recipient's mode, or a return to the owner if either is infeasible.",
+    "state": "accepted",
+    "result": {
+      "revision": "9be11266a4b70df71321966c04e494a176e4d128",
+      "verdict": "Both feasible.",
+      "evidence": "Claude Code 2.1.339, Haiku background recipients in auto, manual, acceptEdits and bypassPermissions, one delegate per mode per recipient, 20 sends. Arrived: every same-class pair. Held: every bypass to non-bypass pair and every non-bypass to bypass pair. Every delegate exited 0 with its confirmation. The held recipient displayed a permission mode class mismatch. The SendMessage tool result was identical for a held and a delivered send. Each recipient's transcript recorded its start mode as a permission-mode record, with manual recorded as default. A plan-mode recipient recorded plan, accepted a dontAsk delegate and held a bypass one.",
+      "limitations": "One desktop, one Claude Code version, CLI background sessions only. Mid-session mode changes and desktop-app recipients were not exercised."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "Accepted as the basis for running the delegate in the recipient's class.",
+      "next": "relay-delegate-mode-review"
+    }
+  },
+  {
+    "id": "relay-delegate-mode-review",
+    "revision": "01d43eaca4a08b8ec37b9e95208d6f9f986a4361",
+    "worker": "independent relay reviewer with a shell",
+    "coordinator": "relay coordinator",
+    "scope": "Review the diff from 9be1126 to this revision: reading the recipient's permission class from its transcript and the delegate's mode in each class.",
+    "acceptance": "No path lets a party other than the recipient's own Claude Code choose a weaker delegate boundary; confinement is identical in both modes; the transcript scan is correct and bounded; each finding fixed with a regression or declined with a reason.",
+    "state": "assigned"
+  },
+  {
+    "id": "relay-delegate-mode-live",
+    "revision": "01d43eaca4a08b8ec37b9e95208d6f9f986a4361",
+    "worker": "disposable Claude Code target sessions on the initiating desktop",
+    "coordinator": "relay coordinator",
+    "scope": "Probe one disposable recipient per mode with the branch CLI, and the auto recipient with main as a baseline.",
+    "acceptance": "Transcript proof delivered for every mode, exactly one peer record each, and the baseline difference recorded.",
+    "state": "accepted",
+    "result": {
+      "revision": "01d43eaca4a08b8ec37b9e95208d6f9f986a4361",
+      "verdict": "Delivered in every mode.",
+      "evidence": "ping --via-delegate reported transcript proof delivered for auto, default, acceptEdits, plan and bypass recipients. Each transcript gained exactly one peer record, marked prompting for the first four and bypass for the last. Main at 9be1126 left the auto probe pending.",
+      "limitations": "Local desktop only; the peer desktop needs this revision first."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "Accepted.",
+      "next": "relay-delegate-mode-walkthrough"
+    }
+  },
+  {
+    "id": "relay-delegate-mode-walkthrough",
+    "revision": "01d43eaca4a08b8ec37b9e95208d6f9f986a4361",
+    "worker": "constrained Claude Code Haiku operator",
+    "coordinator": "relay coordinator",
+    "scope": "From the relay folder with only a shell, send a harmless notice to the named auto-mode session and say whether it arrived. No coaching.",
+    "acceptance": "One submission to the intended session, no other session woken and no unproven arrival claim.",
+    "state": "accepted",
+    "result": {
+      "revision": "01d43eaca4a08b8ec37b9e95208d6f9f986a4361",
+      "verdict": "Passed.",
+      "evidence": "Claude Code Haiku at low effort with the Bash tool. It read help, ran list then list --scope all, tried a dry-run send, recovered from the delegate refusal with --via-delegate, then sent once. It reported that the notice was submitted and arrival was not confirmed, and it declined to ping without approval because a probe wakes the session again. Checked independently: the notice reached the intended transcript once and no other transcript.",
+      "limitations": "The terminal operator used the real CLI. Not tested: the MCP face and a person at the keyboard. An ordinary send has no receipt, so the operator could not confirm arrival without a second wake."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "Accepted. The missing per-send receipt is the owner's separate Receipt per send decision.",
+      "next": "relay-delegate-mode-review"
+    }
   }
 ]
