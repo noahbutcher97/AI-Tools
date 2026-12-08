@@ -33,7 +33,10 @@ its parent is not detected, and an entry replaced during the run is compared
 with the old one. Writing an entry's rules makes Windows recompute inherited
 rules below it, which is how an inheritable grant is undone; a failure partway
 is reported under failed. Entries whose rules could not be read at Start are
-reported under unknown and never changed.
+reported under unknown and never changed. Stop also refuses when anyone else
+could write a folder above the state, such as a sandbox's write grant on
+.cross-agent-relay; remove that grant by hand, then run Stop again. WorkDir is
+matched as spelled, so an 8.3 short name or a junction to it finds no state.
 #>
 param(
     [Parameter(Mandatory)][ValidateSet('Start', 'Stop', 'Snapshot', 'Restore')][string]$Action,
@@ -164,14 +167,27 @@ function Get-StateFile([string]$Dir) {
 function Assert-PrivateFile([string]$Path) {
     # The helper reads the path from stdin as UTF-8, with no mark or line ending.
     # A redirected stdin writer adds a byte-order mark on a UTF-8 console
-    # (measured), so stdin is a file holding exactly those bytes.
-    $pathFile = [IO.Path]::GetTempFileName()
+    # (measured), so stdin is a file holding exactly those bytes. Others may
+    # write in the temp folder, so the file is created in one step with rules
+    # for you alone, and held open without sharing deletion until the helper is
+    # done: nobody else may write it, and nobody can replace or delete it. The
+    # redirect opens it only if writes are shared too (measured).
+    $pathFile = Join-Path ([IO.Path]::GetTempPath()) ('disposable-recipient-' + [guid]::NewGuid().ToString('n'))
+    $owner = [Security.Principal.WindowsIdentity]::GetCurrent().User
+    $acl = [Security.AccessControl.FileSecurity]::new()
+    $acl.SetOwner($owner)
+    $acl.SetAccessRuleProtection($true, $false)
+    $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($owner, 'FullControl', 'Allow'))
+    $bytes = [Text.UTF8Encoding]::new($false).GetBytes($Path)
+    $code = $null
+    $writer = [IO.FileStream]::new($pathFile, 'CreateNew', [Security.AccessControl.FileSystemRights]::Write, 'ReadWrite', 4096, 'None', $acl)
     try {
-        [IO.File]::WriteAllBytes($pathFile, [Text.UTF8Encoding]::new($false).GetBytes($Path))
+        $writer.Write($bytes, 0, $bytes.Length)
+        $writer.Flush($true)
         $helper = Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$Spool`"" `
             -RedirectStandardInput $pathFile -NoNewWindow -Wait -PassThru
         $code = $helper.ExitCode
-    } finally { Remove-Item -LiteralPath $pathFile -Force -ErrorAction SilentlyContinue }
+    } finally { $writer.Dispose(); Remove-Item -LiteralPath $pathFile -Force -ErrorAction SilentlyContinue }
     if ($code -ne 0) { throw 'Someone else could have written the state file; nothing was stopped or changed.' }
 }
 
@@ -266,8 +282,11 @@ switch ($Action) {
         # Created before the snapshot, so a state folder new to the profile is in it,
         # and written before launch, so Stop can restore even if the launch half fails.
         Assert-PrivateFile $stateFile
-        $record = [ordered]@{ kind = $Kind; name = $Name; root = $Root; started = (Get-Date).ToString('o'); acl = (Save-Snapshot $Root) }
-        Write-Json $record $stateFile
+        # Nothing has been launched yet, so a failure here takes the state with it.
+        try {
+            $record = [ordered]@{ kind = $Kind; name = $Name; root = $Root; started = (Get-Date).ToString('o'); acl = (Save-Snapshot $Root) }
+            Write-Json $record $stateFile
+        } catch { Remove-Item -LiteralPath $stateFile -Force -ErrorAction SilentlyContinue; throw }
         $prompt = 'You are a disposable test recipient for relay delivery checks. Reply only: ready.'
         if ($Kind -eq 'claude') {
             # An empty --tools value disables every tool. Windows PowerShell before
@@ -301,11 +320,22 @@ switch ($Action) {
         if (-not $WorkDir) { throw 'Stop needs -WorkDir.' }
         $WorkDir = Get-FullDir $WorkDir
         $stateFile = Get-StateFile $WorkDir
-        if (-not (Test-Path -LiteralPath $stateFile -PathType Leaf)) { throw 'No recipient was started in this WorkDir; nothing was stopped or changed.' }
+        if (-not (Test-Path -LiteralPath $stateFile -PathType Leaf)) {
+            throw 'No recipient was started in this WorkDir, as spelled; use the spelling Start was given. Nothing was stopped or changed.'
+        }
         Assert-PrivateFile $stateFile
-        $record = Get-Content -LiteralPath $stateFile -Raw | ConvertFrom-Json
+        $record = try { Get-Content -LiteralPath $stateFile -Raw | ConvertFrom-Json } catch { $null }
+        if ($null -eq $record -or $null -eq $record.acl) {
+            # Start writes the whole record before it launches anything, so an
+            # incomplete one means Start was cut off with nothing launched.
+            Remove-Item -LiteralPath $stateFile -Force
+            [ordered]@{ incomplete = 'Start was cut off before it launched anything; its state was removed.' } | ConvertTo-Json
+            exit 1
+        }
         $result = [ordered]@{ kind = $record.kind; name = $record.name }
         $exit = 0
+        # Set when Stop should be run again: a recipient or a rule it could not handle.
+        $retry = $false
         if ($record.kind -eq 'claude') {
             if ($record.shortId) {
                 $stop = Invoke-Native { claude stop $record.shortId }
@@ -313,7 +343,7 @@ switch ($Action) {
                     $result.stopped = $record.shortId
                     $removed = Invoke-Native { claude rm $record.shortId }
                     if ($removed.code -ne 0) { $result.removeFailed = $removed.output }
-                } else { $result.stopFailed = $stop.output; $exit = 1 }
+                } else { $result.stopFailed = $stop.output; $exit = 1; $retry = $true }
             } else {
                 $result.notStarted = "Start recorded no session ID; check claude agents for a session named $($record.name)."
                 $exit = 1
@@ -329,8 +359,8 @@ switch ($Action) {
                 foreach ($p in Get-Descendants $window | Sort-Object CreationDate -Descending) {
                     switch (Stop-Listed $p) {
                         'stopped' { $result.stopped += $p.Name }
-                        'running' { $result.stillRunning += $p.Name; $exit = 1 }
-                        'unverified' { $result.unverified += $p.Name; $exit = 1 }
+                        'running' { $result.stillRunning += $p.Name; $exit = 1; $retry = $true }
+                        'unverified' { $result.unverified += $p.Name; $exit = 1; $retry = $true }
                     }
                 }
                 # The recipient's own writer locks: thread locks that appeared during the
@@ -348,14 +378,18 @@ switch ($Action) {
             } else {
                 $result.notFound = 'The recipient window is not running; no process or lock was touched.'
                 # Locks it may have left, which the relay would still list as live.
-                $result.locksLeft = @(Get-ThreadLocks | Where-Object { @($record.locksBefore) -notcontains $_.Name -and $_.CreationTime -ge $since.AddSeconds(-1) } |
-                    ForEach-Object { $_.Name })
+                if ($record.windowId) {
+                    $result.locksLeft = @(Get-ThreadLocks | Where-Object { @($record.locksBefore) -notcontains $_.Name -and $_.CreationTime -ge $since.AddSeconds(-1) } |
+                        ForEach-Object { $_.Name })
+                }
             }
         }
         $result.acl = Restore-Snapshot $record.root $record.acl (-not $ReportOnly)
-        if ($result.acl.failed.Count) { $exit = 1 }
-        # Kept after a failure or a report-only stop, so Stop can finish the job later.
-        if ($exit -eq 0 -and -not $ReportOnly) { Remove-Item -LiteralPath $stateFile -Force }
+        if ($result.acl.failed.Count) { $exit = 1; $retry = $true }
+        # Kept while a recipient or a rule is left to handle, or after a report-only
+        # stop, so Stop can finish later. A recipient that never reported a session
+        # cannot be stopped from here; its state goes, and the report says so.
+        if (-not $retry -and -not $ReportOnly) { Remove-Item -LiteralPath $stateFile -Force }
         $result | ConvertTo-Json -Depth 6
         exit $exit
     }

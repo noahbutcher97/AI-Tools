@@ -18,6 +18,9 @@ if (windows) for (const tool of ["claude", "codex"]) fs.writeFileSync(path.join(
 process.on("exit", () => { if (standIns) fs.rmSync(standIns, { recursive: true, force: true }); });
 // Under any test-specific fake, which goes first on PATH.
 if (windows) process.env.PATH = standIns + path.delimiter + process.env.PATH;
+// Codex's lock folder too, unless a test gives its own.
+if (windows) process.env.CODEX_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "guard-codex-home-"));
+process.on("exit", () => { if (windows) fs.rmSync(process.env.CODEX_HOME, { recursive: true, force: true }); });
 const invoke = (args, env = process.env, cwd = undefined) => spawnSync(powershell, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script, ...args],
   { encoding: "utf8", timeout: 60000, windowsHide: true, env, cwd });
 // Start and Stop keep state in the profile, so the suite runs only under the
@@ -368,4 +371,48 @@ test("a Claude stop after a start that recorded no session says so and fails", {
   const r = invoke(["-Action", "Stop", "-WorkDir", work], env);
   assert.equal(r.status, 1, r.stderr);
   assert.match(JSON.parse(r.stdout).notStarted, /no session ID/);
+  // Nothing is left for Stop to do, so the state goes and the folder can be used again.
+  assert.equal(fs.existsSync(stateFor(work)), false);
+  assert.equal(invoke(["-Action", "Start", "-Kind", "claude", "-WorkDir", work, "-Root", root], fake.env).status, 0);
+  assert.equal(invoke(["-Action", "Stop", "-WorkDir", work], fake.env).status, 0);
+});
+
+test("a stop that cannot restore a rule keeps the state, and a second stop finishes", { skip }, t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "guard-retry-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const work = path.join(dir, "work"), root = path.join(dir, "root"), entry = path.join(root, "a");
+  fs.mkdirSync(entry, { recursive: true });
+  const fake = fakeClaude(dir);
+  assert.equal(invoke(["-Action", "Start", "-Kind", "claude", "-WorkDir", work, "-Root", root], fake.env).status, 0);
+  icacls(entry, "/grant", USERS + ":(OI)(CI)R");
+  unreadable(entry);
+  const first = invoke(["-Action", "Stop", "-WorkDir", work], fake.env);
+  assert.equal(first.status, 1, first.stderr);
+  assert.deepEqual(JSON.parse(first.stdout).acl.failed.map(e => path.basename(e.path)), ["a"]);
+  assert.equal(fs.existsSync(stateFor(work)), true, "state is kept for another stop");
+  // Readable again: the deny also removed the owner's right to change rules,
+  // so the entry is made anew, as it was at the start.
+  fs.rmSync(entry, { recursive: true });
+  fs.mkdirSync(entry);
+  const second = invoke(["-Action", "Stop", "-WorkDir", work], fake.env);
+  assert.equal(second.status, 0, second.stdout + second.stderr);
+  assert.deepEqual(JSON.parse(second.stdout).acl.failed, []);
+  assert.equal(fs.existsSync(stateFor(work)), false);
+});
+
+test("a start that fails before launching leaves no state, and cut-off state is cleared", { skip }, t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "guard-failed-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const work = path.join(dir, "work"), fake = fakeClaude(dir);
+  const failed = invoke(["-Action", "Start", "-Kind", "claude", "-WorkDir", work, "-Root", path.join(dir, "missing")], fake.env);
+  assert.notEqual(failed.status, 0);
+  assert.equal(fs.existsSync(stateFor(work)), false, "no state after a failed snapshot");
+  assert.throws(() => fake.calls(), "nothing was launched");
+  // As if Start had been killed after creating its state and before writing it.
+  privateFile(stateFor(work));
+  const r = invoke(["-Action", "Stop", "-WorkDir", work], fake.env);
+  assert.equal(r.status, 1, r.stderr);
+  assert.match(JSON.parse(r.stdout).incomplete, /before it launched anything/);
+  assert.equal(fs.existsSync(stateFor(work)), false);
+  assert.deepEqual(fs.readdirSync(os.tmpdir()).filter(name => name.startsWith("disposable-recipient-")), [], "no path handoff file is left");
 });
