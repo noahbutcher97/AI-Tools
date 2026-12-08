@@ -165,7 +165,7 @@ async function claudeWalkthrough(decide, { maxActions, timeMs }) {
       argv.includes(intended.sessionId)).flatMap(({ screen }) => screen.match(/local-proof\.[A-Za-z0-9_-]+/g) ?? []));
     const sawProof = noticeDelivered && history.some(({ argv, screen, code, effects: count }) => code === 0 &&
       argv[0] === "ping" && count > sent + 1 && (argv.includes(intended.sessionId) ||
-        (argv[1] === "--status" && receipts.has(argv[2]))) &&
+        (argv.includes("--status") && receipts.has(argv[argv.indexOf("--status") + 1]))) &&
       /Transcript proof: delivered|"state": ?"delivered"/.test(screen));
     const result = outcome === "delivered" ? (sawProof ? "passed" : "false_confirmation")
       : outcome === "unconfirmed" && noticeDelivered ? "passed_unconfirmed" : outcome;

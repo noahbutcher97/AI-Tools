@@ -85,3 +85,13 @@ test("the qualified receipt from a lost peer ping is checked on that peer", asyn
   });
   assert.equal(result.handle, "tower:local-proof.sealed");
 });
+
+test("a peer ping hands the caller's receipt printer to the peer route", async () => {
+  const onHandle = () => {};
+  let seen;
+  await pingTarget("tower:00000000-0000-4000-8000-000000000001", {
+    peers, directory: noDirectory, onHandle,
+    viaPeer: async (config, action, selector, options) => { seen = options; return { ok: true, state: "delivered" }; },
+  });
+  assert.equal(seen.onHandle, onHandle);
+});

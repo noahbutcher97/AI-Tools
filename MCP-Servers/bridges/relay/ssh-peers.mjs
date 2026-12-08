@@ -90,7 +90,7 @@ else{let out;try{out=cp.execFileSync(process.execPath,[path.join(A.dir,"cli.mjs"
   return `node -e "eval(Buffer.from('${Buffer.from(code).toString("base64")}','base64').toString())"`;
 }
 
-function runSsh(command, args, input, timeoutMs = 25000) {
+function runSsh(command, args, input, timeoutMs = 25000, onStderr = () => {}) {
   return new Promise((resolve) => {
     // Windows OpenSSH uses overlapped I/O (see requestHost in fleet.mjs).
     const channel = process.platform === "win32" ? "overlapped" : "pipe";
@@ -98,7 +98,11 @@ function runSsh(command, args, input, timeoutMs = 25000) {
       stdio: [input === undefined ? "ignore" : channel, channel, channel] });
     if (input !== undefined) { child.stdin.on("error", () => {}); child.stdin.end(input); }
     let stderr = "";
-    child.stderr.on("data", (chunk) => { stderr = (stderr + chunk.toString("utf8")).slice(-4096); });
+    child.stderr.on("data", (chunk) => {
+      const text = chunk.toString("utf8");
+      stderr = (stderr + text).slice(-4096);
+      onStderr(text);
+    });
     const chunks = [];
     let size = 0;
     let timedOut = false;
@@ -198,8 +202,20 @@ export async function peerEffect(config, action, selector, options = {}, { run =
   // A peer's Claude delegate may take up to 35 s, then its proof poll 2 s; allow
   // for SSH and relay startup on top. Other effects keep the listing deadline.
   const timeoutMs = action === "send" || action === "ping" ? 60000 : undefined;
+  // A probe's receipt is shown as soon as the peer prints it, as a local probe's
+  // is, so an operator who interrupts the call can still check it. Only a whole
+  // line that is exactly a receipt counts, and only the first one.
+  let partial = "", shown = false;
+  const early = action === "ping" && typeof options.onHandle === "function" ? (text) => {
+    const lines = (partial + text).split("\n");
+    partial = lines.pop().slice(-8300);
+    for (const line of lines) {
+      const receipt = line.replace(/\r$/, "").match(/^relay receipt (local-proof\.[A-Za-z0-9_-]{1,8192})$/)?.[1];
+      if (receipt && !shown) { shown = true; options.onHandle(`${peer.host}:${receipt}`); }
+    }
+  } : undefined;
   const call = () => run(sshCommand(), [...sshArgs(peer, true),
-    bootstrap({ dir: peerDir(peer), version: peer.sync ? bundle.version : null, mode: "run" })], payload, timeoutMs);
+    bootstrap({ dir: peerDir(peer), version: peer.sync ? bundle.version : null, mode: "run" })], payload, timeoutMs, early);
   let reply = await call();
   if (parse(reply.stdout)?.needsSync) {
     const failure = await install(run, peer, bundle);

@@ -129,6 +129,8 @@ test("the default recovery copy is saved when the shared state directory already
   }
   const state = path.join(home, ".cross-agent-relay");
   fs.mkdirSync(state, { mode: 0o755 });
+  // umask may narrow mkdir's mode; the shared directory must be readable by others.
+  if (process.platform !== "win32") fs.chmodSync(state, 0o755);
   fs.writeFileSync(path.join(state, "peers.json"), "{}");
   t.mock.method(os, "homedir", () => home);
   const saved = process.env.RELAY_SPOOL;

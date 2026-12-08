@@ -142,3 +142,12 @@ test("an action without arguments is scored, before and after the notice", async
     assert.equal(late.result, "passed_unconfirmed");
   }
 });
+
+test("a receipt check counts whatever the order of its flags", async () => {
+  const report = await walkthrough("claude-target", ({ history }) => {
+    const action = sendThenProbe({ history });
+    return history.length === 4 ? { argv: ["ping", "--json", ...action.argv.slice(1)] } : action;
+  });
+  assert.equal(report.history[4].argv[1], "--json");
+  assert.equal(report.result, "passed", JSON.stringify(report.history.slice(1), null, 1));
+});

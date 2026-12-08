@@ -322,3 +322,20 @@ test("the peer's early receipt reaches this side while its relay is still runnin
   assert.equal(child.exitCode, null, "the relay was still running");
   assert.match(seen, /relay receipt local-proof\.early/);
 });
+
+test("a peer probe's receipt is shown as it arrives, once, and only from a whole receipt line", async () => {
+  const shown = [];
+  const result = await peerEffect(config, "ping", { host: "tower", to: "00000000-0000-4000-8000-000000000001" },
+    { onHandle: handle => shown.push(handle) },
+    { run: async (c, a, input, ms, onStderr) => {
+      for (const text of ["xrelay receipt local-proof.bad\nrelay receipt local-proof.esc\u001b\nrelay rec",
+        "eipt local-proof.ab_C-1\r\nrelay receipt local-proof.second\n"]) onStderr(text);
+      return { code: null, timedOut: true, stdout: "", stderr: "" };
+    } });
+  assert.deepEqual(shown, ["tower:local-proof.ab_C-1"]);
+  assert.equal(result.state, "unknown");
+  const sent = [];
+  await peerEffect(config, "send", { host: "tower", to: "notes" }, { message: "hi", onHandle: h => sent.push(h) },
+    { run: async (c, a, input, ms, onStderr) => { assert.equal(onStderr, undefined); return { code: 0, stdout: "{}" }; } });
+  assert.deepEqual(sent, []);
+});
