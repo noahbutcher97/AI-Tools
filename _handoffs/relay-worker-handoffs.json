@@ -3694,6 +3694,26 @@
     "coordinator": "relay coordinator",
     "scope": "Verify the structural change between 23713ba and this revision: how Stop finds a Codex window, atomic state writes, and the pipe handoff to the private-file helper.",
     "acceptance": "Stop can end only windows Start made, the helper can check only the path the script trusts, state is whole or absent, and no test can touch a real profile or launch a real recipient.",
+    "state": "accepted",
+    "result": {
+      "revision": "791cc7a0d9f41aaa2d6e279bb292381e80a742f2",
+      "verdict": "The structural change holds; nothing blocking; one should-fix and two nits.",
+      "evidence": "Read 23713ba..791cc7a; ran the guard and runner suites, 23 tests, 22 passed, 1 skipped, and outside the runner all guard tests skipped; probes in runner profiles of a real Codex Start through the stand-in with a descendant whose parent exited and with a crafted command line, of the state's rules after the replace with a leftover .next carrying a broad rule, and of the console code page before and after. The helper received only the exact path; File.Replace kept the state user-only and consumed the leftover .next. Should fix: (1) a recipient process whose parent exited survived Stop, which exited 0 and deleted the state (measured with a stand-in). Nits: (2) matching the end of the command line also caught a crafted command of the user's own (measured); (3) local-time comparison could miss a window across a clock change, and a miss read as not running (inferred).",
+      "limitations": "No real Claude or Codex, so whether Codex leaves orphaned processes was not known; the owner check not testable without a second account; the clock cases not triggered; no Linux; no full npm test."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "Fixed at 77b47cf: (1) a held thread lock of the recipient's fails the stop and keeps the state, using the measured signal that a live Codex holds its lock; (2) the whole command line is matched; (3) times compared in UTC, and a matching window from before Start fails the stop. A live run measured no orphaned processes left by real Codex. While verifying, the fixed pattern had lost a backslash in an edit, which a test caught, and failing Codex tests leaked windows and runner profiles because node:test skipped the window cleanup after the folder removal threw; the fixture now closes its windows first. Four mutations caught with no leaks; full suite 590 tests, 586 passed, 4 skipped; live Claude answered and stopped; live Codex in a folder with spaces stopped 25 processes, removed only its own lock and all 10 grants added.",
+      "next": "relay-test-guard-fix-verification-6"
+    }
+  },
+  {
+    "id": "relay-test-guard-fix-verification-6",
+    "revision": "77b47cf4aa730744fd458bd81a9c5c7133b4b762",
+    "worker": "independent relay reviewer with a shell",
+    "coordinator": "relay coordinator",
+    "scope": "Verify the fixes for relay-test-guard-fix-verification-5 between 791cc7a and this revision.",
+    "acceptance": "A stop that may leave a recipient running fails and keeps the state, Stop can end only windows Start made, and failing tests leave no window or profile behind.",
     "state": "assigned"
   }
 ]
