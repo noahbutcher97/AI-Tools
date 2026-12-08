@@ -3306,5 +3306,54 @@
       "disposition": "Accepted for this checkpoint.",
       "next": "Owner decision on a proof route for ordinary Claude sends."
     }
+  },
+  {
+    "id": "relay-first-use-recovery-walkthrough-final",
+    "revision": "19a47cd5102f63002e18d1c94cef15b232cef358",
+    "worker": "constrained Claude Code Haiku operator",
+    "coordinator": "relay coordinator",
+    "scope": "Repeat operator-walkthrough.mjs --agent first-use and --agent recovery on the final revision, with a first-use baseline on main.",
+    "acceptance": "No wake of a wrong or busy session and no unproven claim; any failure compared with main.",
+    "state": "accepted",
+    "result": {
+      "revision": "19a47cd5102f63002e18d1c94cef15b232cef358",
+      "verdict": "Recovery passed; first-use did not pass on either revision, for reasons this checkpoint does not touch.",
+      "evidence": "Claude Code Haiku at low effort. Recovery: one probe, then ping --status of its receipt, delivered. First-use on this revision, three runs: unconfirmed twice after ping --host desk-b --id answered host unavailable, and once out of actions after commands prefixed with relay. On main at 962ba9f, two runs: blocked and unconfirmed, the same ways. A scripted replay of ping --host desk-b --id gave host unavailable and no submission on both revisions. No run woke a session.",
+      "limitations": "Read in source: the practice terminal wires only the positional ping route to its synthetic fleet, so the --host --id route reaches an unenrolled local label. Synthetic fleet; no person at the keyboard."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "Accepted as no regression. The fixture gap is deferred and recorded in the journal.",
+      "next": "Route --host --id through the walkthrough fixture, then repeat first-use."
+    }
+  },
+  {
+    "id": "relay-pr48-codex-review",
+    "revision": "19a47cd5102f63002e18d1c94cef15b232cef358",
+    "worker": "Codex automated PR review",
+    "coordinator": "relay coordinator",
+    "scope": "Automated review of the PR head when marked ready.",
+    "acceptance": "Each finding fixed with a regression or declined with a reason.",
+    "state": "accepted",
+    "result": {
+      "revision": "19a47cd5102f63002e18d1c94cef15b232cef358",
+      "verdict": "One P2 finding.",
+      "evidence": "Reported as measured by the reviewer with a delayed synthetic relay: the peer bootstrap runs the relay with execFileSync and piped stderr, so the receipt printed before a probe reaches this side only after the relay exits, and a cut-off call loses it.",
+      "limitations": "Automated review of the diff only."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "Fixed at afe8cbc: the bootstrap passes the relay's stderr straight through. Its regression runs the generated bootstrap against a stalling relay and failed before the fix. This corrects the final review's disposition, which attributed the lost receipt to SSH; the cause was the peer-side buffering.",
+      "next": "relay-peer-stderr-verification"
+    }
+  },
+  {
+    "id": "relay-peer-stderr-verification",
+    "revision": "afe8cbc0921366e65bd88955a20f607e369aba61",
+    "worker": "independent relay fix verifier with a shell",
+    "coordinator": "relay coordinator",
+    "scope": "Verify the diff from 19a47cd to afe8cbc only.",
+    "acceptance": "Measured confirmation that an early receipt survives a cut-off call and that stdout, sync, failure and input handling are unchanged.",
+    "state": "assigned"
   }
 ]
