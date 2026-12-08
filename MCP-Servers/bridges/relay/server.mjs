@@ -130,7 +130,7 @@ server.registerTool("relay_resolve", {
 });
 
 server.registerTool("relay_send", {
-  description: "Send a message using either to or an exact id. Use host and adapter to bind a remote notice to one reader and session. Use dry_run to check eligibility. A queue acknowledgment confirms submission.",
+  description: "Send a message using either to or an exact id. Use host and adapter to bind a remote notice to one reader and session. Use dry_run to check eligibility. A queue acknowledgment confirms submission. A local or SSH-peer send returns arrival and a handle: when arrival is pending, check the handle later with relay_ping status instead of sending again.",
   inputSchema: z.object({
     ...selectorFields,
     id: selectorFields.id.optional(),

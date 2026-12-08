@@ -40,16 +40,16 @@ export async function sendAddressed(options, { directory = loadDirectory, query 
     try { config = peers(); } catch {}
     const host = options.to.slice(0, split);
     const to = options.to.slice(split + 1);
-    if (config && host === config.local) return local({ ...options, to });
-    if (config?.peers.some(peer => peer.host === host)) return viaPeer(config, "send", { host, to }, options);
+    if (config && host === config.local) return local({ ...options, to, onHandle });
+    if (config?.peers.some(peer => peer.host === host)) return viaPeer(config, "send", { host, to }, { ...options, onHandle });
   }
   let address;
   try { address = parseAddress(options.to); } catch { return failed("invalid_address"); }
-  if (!address.host) return options.requestId ? failed("request_id_requires_remote_host") : local(options);
+  if (!address.host) return options.requestId ? failed("request_id_requires_remote_host") : local({ ...options, onHandle });
   let fleet;
   try { fleet = directory(); } catch { return failed("directory_unavailable"); }
   if (address.host === fleet.local) return options.requestId ? failed("request_id_requires_remote_host") :
-    local({ ...options, to: address.id, exactId: true }, address.host);
+    local({ ...options, to: address.id, exactId: true, onHandle }, address.host);
   const entry = fleet.hosts.find(row => row.host === address.host);
   if (!entry) return failed("unknown_host");
   const requestId = options.requestId ?? newRequestId();

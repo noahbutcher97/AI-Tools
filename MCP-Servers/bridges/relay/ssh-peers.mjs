@@ -204,12 +204,12 @@ export async function peerEffect(config, action, selector, options = {}, { run =
   // A peer's Claude delegate may take up to 35 s, then its proof poll 2 s; allow
   // for SSH and relay startup on top. Other effects keep the listing deadline.
   const timeoutMs = action === "send" || action === "ping" ? 60000 : undefined;
-  // A probe's receipt is shown as soon as the peer prints it, as a local probe's
-  // is, so an operator who interrupts the call can still check it. Only a whole
-  // line that is exactly a receipt counts, and only the first one; the same
-  // receipt, and no other, is the handle if the outcome is then lost.
+  // A probe's or send's receipt is shown as soon as the peer prints it, as a
+  // local one is, so an operator who interrupts the call can still check it.
+  // Only a whole line that is exactly a receipt counts, and only the first one;
+  // the same receipt, and no other, is the handle if the outcome is then lost.
   let partial = "", seen = null;
-  const early = action === "ping" ? (text) => {
+  const early = action === "ping" || action === "send" ? (text) => {
     const lines = (partial + text).split("\n");
     partial = lines.pop().slice(-8300);
     for (const line of lines) {
@@ -236,9 +236,9 @@ export async function peerEffect(config, action, selector, options = {}, { run =
   }
   const result = parse(reply.stdout);
   if (!result || typeof result !== "object" || reply.timedOut) {
-    // The peer prints its transcript receipt before it submits a probe. When
-    // the outcome is lost, that receipt still checks it without another wake.
-    const receipt = action === "ping" && seen;
+    // The peer prints its transcript receipt before it submits a probe or a
+    // send. When the outcome is lost, that receipt checks it without another wake.
+    const receipt = (action === "ping" || action === "send") && seen;
     if (receipt) return { ok: false, state: "unknown", cause: "unknown", target, handle: `${peer.host}:${receipt}`,
       detail: `Outcome unknown on ${peer.host}. Check without another wake: relay ping --status ${peer.host}:${receipt}` };
     const said = clean(String(reply.stderr ?? "").trim().split("\n").at(-1).trim());
@@ -250,10 +250,11 @@ export async function peerEffect(config, action, selector, options = {}, { run =
   // on every route; any other handle is dropped rather than misdirected.
   const text = Object.fromEntries(["state", "cause", "detail", "to", "spooled", "spoolError"].filter(key => typeof result[key] === "string")
     .map(key => [key, clean(result[key])]));
-  const { handle: peerHandle, ...rest } = result;
+  const { handle: peerHandle, arrival, ...rest } = result;
   const handle = typeof peerHandle === "string" && /^local-proof\.[A-Za-z0-9_-]{1,8192}$/.test(peerHandle)
     ? { handle: `${peer.host}:${peerHandle}` } : {};
-  return { ...rest, ...text, ...handle, ok: result.ok === true,
+  const proved = ["delivered", "pending", "proof_unavailable"].includes(arrival) && handle.handle ? { arrival } : {};
+  return { ...rest, ...text, ...handle, ...proved, ok: result.ok === true,
     target: to !== undefined ? target : { ...target, adapter: result.target?.adapter ?? adapter } };
 }
 

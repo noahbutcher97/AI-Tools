@@ -970,10 +970,19 @@ async function threadIsInStore(codexHome, id, openDb) {
   }
 }
 
+// A send's arrival receipt is reserved after the last recipient check and
+// before submission, so its transcript cursor predates the message. Unlike
+// beforeSubmit, which a probe uses and which aborts its probe, a receipt is a
+// convenience: failing to reserve one never stops the send or its recovery copy.
+async function reserveReceipt(onReceipt, target, text) {
+  if (typeof onReceipt !== "function") return;
+  try { await onReceipt(target, text); } catch { /* sent without a receipt */ }
+}
+
 // Relay to a Claude session through the confined delegate. Success is reported
 // only against the confirmation token, never against exit status: the path
 // contains a model call and could in principle do something other than relay.
-async function relayViaDelegate({ target, message, origin, originTarget, identity, reference, runDelegate, fail, dryRun, kind, conversation, messageId, inReplyTo, openedNew, beforeSubmit, checkLocalBinding, checkRecipient, permissionClass }) {
+async function relayViaDelegate({ target, message, origin, originTarget, identity, reference, runDelegate, fail, dryRun, kind, conversation, messageId, inReplyTo, openedNew, beforeSubmit, onReceipt, checkLocalBinding, checkRecipient, permissionClass }) {
   let invocation;
   try {
     invocation = buildDelegateInvocation({ targetName: target.name, message, origin, originTarget, identity, reference, kind, conversation, messageId, inReplyTo, openedNew, recipient: target.id, permissionClass });
@@ -992,6 +1001,7 @@ async function relayViaDelegate({ target, message, origin, originTarget, identit
     if (beforeSubmit) await beforeSubmit(target, invocation.delivered);
     const refusal = await checkLocalBinding() || checkRecipient();
     if (refusal) return refusal;
+    await reserveReceipt(onReceipt, target, invocation.delivered);
     outcome = await runDelegate(invocation);
   } catch {
     return fail(SEND_CAUSES.DELEGATE_FAILED, "The delegate invocation failed.", target.kind);
@@ -1237,7 +1247,7 @@ export async function sendMessage(options = {}, { binding, buildEnvelope = build
     try {
       permissionClass = await (options.readPermissionClass ?? readClaudePermissionClass)(target, { claudeProjectsDir: options.claudeProjectsDir });
     } catch { /* unknown */ }
-    return relayViaDelegate({ target, message, origin, originTarget, identity, reference, runDelegate, fail, dryRun, kind, conversation, messageId, inReplyTo, openedNew, beforeSubmit: options.beforeSubmit, checkLocalBinding, checkRecipient, permissionClass: Object.hasOwn(DELEGATE_PERMISSION_MODES, permissionClass ?? "") ? permissionClass : "bypass" });
+    return relayViaDelegate({ target, message, origin, originTarget, identity, reference, runDelegate, fail, dryRun, kind, conversation, messageId, inReplyTo, openedNew, beforeSubmit: options.beforeSubmit, onReceipt: options.onReceipt, checkLocalBinding, checkRecipient, permissionClass: Object.hasOwn(DELEGATE_PERMISSION_MODES, permissionClass ?? "") ? permissionClass : "bypass" });
   }
 
   if (target.kind !== "codex") {
@@ -1323,6 +1333,7 @@ export async function sendMessage(options = {}, { binding, buildEnvelope = build
       const refusal = await checkQueueRecipient();
       if (refusal) return refusal;
     }
+    await reserveReceipt(options.onReceipt, target, stamped);
     queueStarted = true;
     outcome = await runQueue(target.id, stamped, { codexHome });
   } catch {

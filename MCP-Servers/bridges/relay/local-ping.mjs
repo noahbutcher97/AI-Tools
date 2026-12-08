@@ -89,6 +89,41 @@ export async function localStatus(handle, { profile = os.homedir(), verify = pro
   } catch { return unavailable(); }
 }
 
+// A receipt for an ordinary send: the same sealed transcript cursor a probe
+// reserves, bound to the exact text the recipient will receive. A bound
+// binding uses its installed proof reader; a legacy target uses the transcript
+// reader for its kind. Any failure leaves the send without a receipt.
+export function receiptReserver({ profile = os.homedir(), proofAdapters, checkProofBinding, capture = captureCursor,
+  onHandle = () => {} } = {}) {
+  let handle = null;
+  return {
+    get handle() { return handle; },
+    async reserve(target, text) {
+      if (handle || typeof text !== "string") return;
+      let reserved;
+      if (target && Object.hasOwn(target, "adapter")) {
+        const binding = { host: target.host, adapter: target.adapter, id: target.id };
+        const reader = await proofReader(binding, proofAdapters, checkProofBinding);
+        if (typeof reader.capture !== "function") return;
+        const cursor = JSON.parse(JSON.stringify(await reader.capture(binding, { profile })));
+        if (!matchesCursor(binding, cursor)) return;
+        reserved = seal({ v: 2, binding, cursor, expected: digest(text) }, profile);
+      } else {
+        reserved = seal({ cursor: await capture(target, { profile }), expected: digest(text) }, profile);
+      }
+      if (reserved.length > MAX_HANDLE) return;
+      handle = reserved;
+      try { await onHandle(reserved); } catch { /* the result still carries it */ }
+    },
+  };
+}
+
+// How long a send waits for its own arrival before reporting it pending,
+// as a probe does.
+export function waitForReceipt(handle, options, waitMs = 2000) {
+  return pollStatus(handle, options, waitMs);
+}
+
 function probeMessage() { return "Delivery probe " + randomUUID() + ". No reply is needed."; }
 
 export function localPing(to, options) {
