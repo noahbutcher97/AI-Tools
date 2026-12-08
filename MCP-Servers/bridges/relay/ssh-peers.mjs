@@ -222,7 +222,7 @@ export async function peerEffect(config, action, selector, options = {}, { run =
   // A peer's strings reach this terminal, as its listing rows do. Its own
   // transcript receipt is readable only there, so it carries the peer's name
   // on every route; any other handle is dropped rather than misdirected.
-  const text = Object.fromEntries(["state", "cause", "detail", "to", "spooled"].filter(key => typeof result[key] === "string")
+  const text = Object.fromEntries(["state", "cause", "detail", "to", "spooled", "spoolError"].filter(key => typeof result[key] === "string")
     .map(key => [key, clean(result[key])]));
   const { handle: peerHandle, ...rest } = result;
   const handle = typeof peerHandle === "string" && /^local-proof\.[A-Za-z0-9_-]{1,8192}$/.test(peerHandle)

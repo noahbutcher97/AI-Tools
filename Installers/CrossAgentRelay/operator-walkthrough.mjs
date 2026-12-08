@@ -134,7 +134,7 @@ async function claudeWalkthrough(decide, { maxActions, timeMs }) {
     const act = argv => {
       let screen;
       try { screen = terminal(root, argv); } catch { screen = { code: 2, screen: "This action is outside the practice terminal." }; }
-      history.push({ argv, ...screen, effects: effects().length });
+      history.push({ argv: Array.isArray(argv) ? argv : [], ...screen, effects: effects().length });
     };
     act(["send", "review-notes", "--message", notice]);
     const deadline = Date.now() + timeMs;
