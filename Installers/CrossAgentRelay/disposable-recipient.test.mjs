@@ -373,6 +373,27 @@ test("a held lock of the recipient's fails the stop and keeps the state until it
   assert.equal(fs.existsSync(stateFor(fx.work)), false);
 });
 
+// Its ID says when the thread was created; its rollout is compressed, as about
+// half are, and cannot be read.
+test("a held lock of a thread created before Start, resumed during the run, does not fail the stop", { skip }, t => {
+  const fx = codexFixture(t, {});
+  writeState(fx, now());
+  const hex = (Date.now() - 3600000).toString(16).padStart(12, "0");
+  const older = `${hex.slice(0, 8)}-${hex.slice(8)}-7fff-8fff-ffffffffffff`;
+  fs.writeFileSync(path.join(fx.sessions, `rollout-2026-12-08T00-00-00-${older}.jsonl.zst`), "not readable here");
+  fs.writeFileSync(path.join(fx.locks, `${older}.lock`), "");
+  let held = fs.openSync(path.join(fx.locks, `${older}.lock`), "r");
+  t.after(() => { if (held !== null) fs.closeSync(held); });
+  const r = codexStop(fx);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const result = JSON.parse(r.stdout);
+  assert.deepEqual(result.stillHeld, []);
+  assert.ok(!result.locksRemoved.includes(`${older}.lock`));
+  assert.ok(fs.existsSync(path.join(fx.locks, `${older}.lock`)));
+  fs.closeSync(held);
+  held = null;
+});
+
 test("a window running the same launch file from before Start is left alone and fails the stop", { skip }, async t => {
   const fx = codexFixture(t, {});
   const tree = await startTree(fx, t);

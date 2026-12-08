@@ -241,6 +241,14 @@ function Test-Held([string]$Path) {
 }
 
 # The cwd a thread's rollout began in, or null when it has no rollout yet.
+# When a thread was created, in UTC, from its ID: Codex thread IDs are UUIDv7,
+# whose first 48 bits are milliseconds since 1970 (measured against live runs).
+# Null for any other kind of ID.
+function Get-ThreadCreated([string]$Id) {
+    if ($Id -notmatch '^([0-9a-f]{8})-([0-9a-f]{4})-7[0-9a-f]{3}-') { return $null }
+    [DateTimeOffset]::FromUnixTimeMilliseconds([Convert]::ToInt64($Matches[1] + $Matches[2], 16)).UtcDateTime
+}
+
 # The folder a thread began in, from its rollout's first line. It is fixed when
 # the thread is created, so a rollout of any age counts: a thread resumed during
 # the run in another folder is not the recipient's.
@@ -370,8 +378,13 @@ switch ($Action) {
             }
             # Thread locks that appeared during the run and whose rollout, if any, began
             # in WorkDir: the recipient's, or a thread with no rollout yet.
+            # A thread created before this Start is not the recipient's, whatever its
+            # lock or rollout shows: a resumed thread gets a new lock, and about half
+            # of rollouts are compressed and unreadable here (both measured).
             $ownLocks = {
                 Get-ThreadLocks | Where-Object { @($record.locksBefore) -notcontains $_.Name -and $_.CreationTimeUtc -ge $sinceUtc.AddSeconds(-1) } | Where-Object {
+                    $created = Get-ThreadCreated $_.BaseName
+                    if ($null -ne $created -and $created -lt $sinceUtc.AddSeconds(-5)) { return $false }
                     $cwd = Get-RolloutCwd $_.BaseName
                     $null -eq $cwd -or [string]::Equals($cwd, $WorkDir, [StringComparison]::OrdinalIgnoreCase) }
             }
@@ -391,7 +404,7 @@ switch ($Action) {
             # recipient's locks are removed; never Codex's coordination lock.
             $result.stillHeld = @(& $ownLocks | Where-Object { Test-Held $_.FullName } | ForEach-Object { $_.Name })
             if ($result.stillHeld.Count) {
-                $result.stillHeldNote = 'Held by the recipient, or by another Codex session started during the run that has no rollout yet; run Stop again once it has.'
+                $result.stillHeldNote = 'Held by the recipient, or by a Codex thread created during the run in another session that has no readable rollout yet; run Stop again once that session has written one or closed.'
                 $exit = 1; $retry = $true
             }
             elseif (-not $retry) {
