@@ -248,3 +248,141 @@ test("permission to use the Claude delegate is passed on to the peer, and only w
   await peerEffect(config, "send", { host: "tower", to: "here" }, { message: "hi" }, { run });
   assert.deepEqual(seen, [["send", "here", "--json", "--via-delegate"], ["ping", "--id=b", "--json", "--via-delegate"], ["send", "here", "--json"]]);
 });
+
+test("a receipt check runs the peer's own status command and sends no message", async () => {
+  let payload;
+  const result = await peerEffect(config, "status", { host: "tower" }, { handle: "local-proof.sealed" },
+    { run: async (c, a, input) => { payload = JSON.parse(input); return { code: 0, stdout: JSON.stringify({ ok: true, state: "delivered" }) }; } });
+  assert.deepEqual(payload, { argv: ["ping", "--status", "local-proof.sealed", "--json"], input: "" });
+  assert.equal(result.state, "delivered");
+  for (const handle of ["", "-x", "a b", "local-proof.\n"]) {
+    const refused = await peerEffect(config, "status", { host: "tower" }, { handle }, { run: async () => assert.fail() });
+    assert.equal(refused.cause, "invalid_handle");
+  }
+});
+
+test("a peer ping whose outcome is lost still returns the peer's receipt", async () => {
+  let timeout;
+  const result = await peerEffect(config, "ping", { host: "tower", to: "00000000-0000-4000-8000-000000000001" }, { allowDelegate: true },
+    { run: async (c, a, input, ms, onStderr) => {
+      timeout = ms;
+      onStderr("relay receipt local-proof.abc_DEF-1\n");
+      return { code: null, timedOut: true, stdout: "", stderr: "relay receipt local-proof.abc_DEF-1\n" };
+    } });
+  assert.ok(timeout >= 45000);
+  assert.equal(result.state, "unknown");
+  assert.equal(result.handle, "tower:local-proof.abc_DEF-1");
+  assert.match(result.detail, /relay ping --status tower:local-proof\.abc_DEF-1/);
+});
+
+test("text a peer returns is stripped of terminal control characters", async () => {
+  const result = await peerEffect(config, "ping", { host: "tower", to: "00000000-0000-4000-8000-000000000001" }, {},
+    { run: async () => ({ code: 0, stdout: JSON.stringify({ ok: true, state: "delivered", detail: "proof\u001b]0;title\u0007 \u202edone" }) }) });
+  assert.equal(result.detail, "proof]0;title done");
+  assert.equal(result.state, "delivered");
+});
+
+test("every peer result names the peer in its receipt, keeps ok strict and cleans printed text", async () => {
+  const reply = { ok: "no", state: "pending", handle: "local-proof.sealed", spooled: "copy\u001b[2J here" };
+  const result = await peerEffect(config, "ping", { host: "tower", id: "00000000-0000-4000-8000-000000000001" }, {},
+    { run: async () => ({ code: 0, stdout: JSON.stringify(reply) }) });
+  assert.equal(result.handle, "tower:local-proof.sealed");
+  assert.equal(result.ok, false);
+  assert.equal(result.spooled, "copy[2J here");
+  const odd = await peerEffect(config, "ping", { host: "tower", id: "00000000-0000-4000-8000-000000000001" }, {},
+    { run: async () => ({ code: 0, stdout: JSON.stringify({ ok: true, handle: "local-proof.x\u001b]0;t\u0007" }) }) });
+  assert.equal(odd.handle, undefined);
+  const lost = await peerEffect(config, "ping", { host: "tower", id: "00000000-0000-4000-8000-000000000001" }, {},
+    { run: async (c, a, input, ms, onStderr) => {
+      onStderr("relay receipt local-proof.lost\n");
+      return { code: null, timedOut: true, stdout: "", stderr: "relay receipt local-proof.lost\n" };
+    } });
+  assert.equal(lost.handle, "tower:local-proof.lost");
+});
+
+test("the peer's early receipt reaches this side while its relay is still running", async (t) => {
+  // Capture the command peerEffect would run over SSH, then run that generated
+  // code locally against a relay that prints its receipt and keeps working.
+  // The stall is short because on POSIX killing the bootstrap leaves the relay.
+  let command;
+  await peerEffect(config, "ping", { host: "tower", to: "00000000-0000-4000-8000-000000000001" }, {},
+    { run: async (c, args) => { command = args.at(-1); return { code: 0, stdout: "{}" }; } });
+  const code = Buffer.from(command.match(/Buffer\.from\('([A-Za-z0-9+/=]+)','base64'\)/)[1], "base64").toString("utf8");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "relay-bootstrap-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(dir, "cli.mjs"),
+    'process.stderr.write("relay receipt local-proof.early\\n"); setTimeout(() => {}, 4000);\n');
+  const local = code.replace(/^const A=.*?;\n/, `const A=${JSON.stringify({ dir, version: null, mode: "run" })};\n`);
+  assert.notEqual(local, code);
+  const { spawn } = await import("node:child_process");
+  const child = spawn(process.execPath, ["-e", local], { stdio: ["pipe", "pipe", "pipe"] });
+  t.after(() => child.kill());
+  child.stdin.end(JSON.stringify({ argv: ["ping", "x", "--json"] }));
+  const seen = await new Promise((resolve) => {
+    let stderr = "";
+    const timer = setTimeout(() => resolve(stderr), 3000);
+    child.stderr.on("data", (chunk) => {
+      stderr += chunk;
+      if (stderr.includes("local-proof.early")) { clearTimeout(timer); resolve(stderr); }
+    });
+  });
+  assert.equal(child.exitCode, null, "the relay was still running");
+  assert.match(seen, /relay receipt local-proof\.early/);
+});
+
+test("a peer probe's receipt is shown as it arrives, once, and only from a whole receipt line", async () => {
+  const shown = [];
+  const result = await peerEffect(config, "ping", { host: "tower", to: "00000000-0000-4000-8000-000000000001" },
+    { onHandle: handle => shown.push(handle) },
+    { run: async (c, a, input, ms, onStderr) => {
+      for (const text of ["xrelay receipt local-proof.bad\nrelay receipt local-proof.esc\u001b\nrelay rec",
+        "eipt local-proof.ab_C-1\r\nrelay receipt local-proof.second\n"]) onStderr(text);
+      return { code: null, timedOut: true, stdout: "", stderr: "" };
+    } });
+  assert.deepEqual(shown, ["tower:local-proof.ab_C-1"]);
+  assert.equal(result.state, "unknown");
+  const sent = [];
+  await peerEffect(config, "send", { host: "tower", to: "notes" }, { message: "hi", onHandle: h => sent.push(h) },
+    { run: async (c, a, input, ms, onStderr) => { assert.equal(onStderr, undefined); return { code: 0, stdout: "{}" }; } });
+  assert.deepEqual(sent, []);
+});
+
+test("a lost peer ping names the same receipt it showed early, even after more output", async () => {
+  const shown = [];
+  const result = await peerEffect(config, "ping", { host: "tower", to: "00000000-0000-4000-8000-000000000001" },
+    { onHandle: handle => shown.push(handle) },
+    { run: async (c, a, input, ms, onStderr) => {
+      onStderr("xrelay receipt local-proof.BAD\nrelay receipt local-proof.GOOD\n" + "noise\n".repeat(1000));
+      return { code: null, timedOut: true, stdout: "", stderr: "noise\n".repeat(700) };
+    } });
+  assert.deepEqual(shown, ["tower:local-proof.GOOD"]);
+  assert.equal(result.handle, "tower:local-proof.GOOD");
+  const prefixed = await peerEffect(config, "ping", { host: "tower", to: "00000000-0000-4000-8000-000000000001" }, {},
+    { run: async (c, a, input, ms, onStderr) => {
+      onStderr("xrelay receipt local-proof.BAD\n");
+      return { code: null, timedOut: true, stdout: "", stderr: "xrelay receipt local-proof.BAD\n" };
+    } });
+  assert.equal(prefixed.handle, undefined);
+  // Only the receipt the line rule saw counts, never text left in the window.
+  const windowOnly = await peerEffect(config, "ping", { host: "tower", to: "00000000-0000-4000-8000-000000000001" }, {},
+    { run: async (c, a, input, ms, onStderr) => {
+      onStderr("xxxxrelay receipt local-proof.CUT\nrelay receipt local-proof.TRAIL");
+      return { code: null, timedOut: true, stdout: "", stderr: "relay receipt local-proof.CUT\nrelay receipt local-proof.TRAIL" };
+    } });
+  assert.equal(windowOnly.handle, undefined);
+});
+
+test("a peer ping retried after a sync does not join the earlier call's partial line", async () => {
+  const shown = [];
+  let calls = 0;
+  await peerEffect({ ...config, peers: [{ ...config.peers[0], sync: true }] }, "ping",
+    { host: "tower", to: "00000000-0000-4000-8000-000000000001" }, { onHandle: handle => shown.push(handle) },
+    { bundle: { version: "v1", files: [] }, run: async (c, a, input, ms, onStderr) => {
+      calls += 1;
+      if (calls === 1) { onStderr("relay receipt local-pr"); return { code: 0, stdout: JSON.stringify({ needsSync: true }) }; }
+      if (calls === 2) return { code: 0, stdout: JSON.stringify({ installed: "v1" }) };
+      onStderr("oof.JOINED\n");
+      return { code: 0, stdout: JSON.stringify({ ok: true, state: "delivered" }) };
+    } });
+  assert.deepEqual(shown, []);
+});

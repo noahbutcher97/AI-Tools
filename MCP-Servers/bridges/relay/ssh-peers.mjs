@@ -70,7 +70,8 @@ export function relayBundle(dir = path.dirname(fileURLToPath(import.meta.url))) 
 }
 
 // Runs on the peer under its own node. Shipped as base64 so no shell between
-// here and there can reinterpret it.
+// here and there can reinterpret it. The relay's stderr passes straight through,
+// so a receipt it prints early still arrives if the call is cut short.
 function bootstrap(args) {
   const code = `const A=${JSON.stringify(args)};
 const fs=require("fs"),path=require("path"),cp=require("child_process");
@@ -78,7 +79,7 @@ const vf=path.join(A.dir,"relay-version.txt");
 if(A.mode==="run"){if(A.version&&(()=>{try{return fs.readFileSync(vf,"utf8").trim()}catch{return ""}})()!==A.version){process.stdout.write(JSON.stringify({needsSync:true}));process.exit(0);}
 let s="";process.stdin.setEncoding("utf8");process.stdin.on("data",d=>s+=d);
 process.stdin.on("end",()=>{const p=JSON.parse(s);if(!Array.isArray(p.argv)||!p.argv.every(a=>typeof a==="string"))throw new Error("bad argv");
-let out;try{out=cp.execFileSync(process.execPath,[path.join(A.dir,"cli.mjs"),...p.argv],{input:p.input,encoding:"utf8",maxBuffer:4194304});}catch(e){out=e.stdout||"";}process.stdout.write(out);});}
+let out;try{out=cp.execFileSync(process.execPath,[path.join(A.dir,"cli.mjs"),...p.argv],{input:p.input,encoding:"utf8",maxBuffer:4194304,stdio:["pipe","pipe","inherit"]});}catch(e){out=e.stdout||"";}process.stdout.write(out);});}
 else if(A.mode==="install"){let s="";process.stdin.setEncoding("utf8");process.stdin.on("data",d=>s+=d);
 process.stdin.on("end",()=>{const p=JSON.parse(s);fs.mkdirSync(A.dir,{recursive:true});
 for(const[n,b]of Object.entries(p.files)){if(!/^[A-Za-z0-9._-]+$/.test(n))throw new Error("bad name");fs.writeFileSync(path.join(A.dir,n),Buffer.from(b,"base64"));}
@@ -89,7 +90,7 @@ else{let out;try{out=cp.execFileSync(process.execPath,[path.join(A.dir,"cli.mjs"
   return `node -e "eval(Buffer.from('${Buffer.from(code).toString("base64")}','base64').toString())"`;
 }
 
-function runSsh(command, args, input, timeoutMs = 25000) {
+function runSsh(command, args, input, timeoutMs = 25000, onStderr = () => {}) {
   return new Promise((resolve) => {
     // Windows OpenSSH uses overlapped I/O (see requestHost in fleet.mjs).
     const channel = process.platform === "win32" ? "overlapped" : "pipe";
@@ -97,7 +98,11 @@ function runSsh(command, args, input, timeoutMs = 25000) {
       stdio: [input === undefined ? "ignore" : channel, channel, channel] });
     if (input !== undefined) { child.stdin.on("error", () => {}); child.stdin.end(input); }
     let stderr = "";
-    child.stderr.on("data", (chunk) => { stderr = (stderr + chunk.toString("utf8")).slice(-4096); });
+    child.stderr.on("data", (chunk) => {
+      const text = chunk.toString("utf8");
+      stderr = (stderr + text).slice(-4096);
+      onStderr(text);
+    });
     const chunks = [];
     let size = 0;
     let timedOut = false;
@@ -116,6 +121,8 @@ function runSsh(command, args, input, timeoutMs = 25000) {
 }
 
 // A peer's strings end up in a terminal and in an agent's context.
+// The line a peer's relay prints for a probe's receipt, exactly.
+const receiptLine = line => line.replace(/\r$/, "").match(/^relay receipt (local-proof\.[A-Za-z0-9_-]{1,8192})$/)?.[1];
 const clean = value => typeof value === "string" ? value.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, "").slice(0, 1024) : null;
 
 function row(target) {
@@ -163,16 +170,26 @@ export async function peerEffect(config, action, selector, options = {}, { run =
   const peer = config.peers.find(item => item.host === selector.host);
   if (!peer) return null;
   if (peer.sync) bundle ??= relayBundle();
+  // A transcript receipt from the peer's own ping is readable only there.
+  // Checking it runs the peer's status command, which never wakes anyone.
+  if (action === "status") {
+    const handle = options.handle;
+    if (typeof handle !== "string" || !/^local-proof\.[A-Za-z0-9_-]{1,8192}$/.test(handle)) {
+      return { ok: false, cause: "invalid_handle", target: { host: peer.host }, detail: "Not a receipt from that machine." };
+    }
+    selector = { host: peer.host };
+  }
   const { id, adapter, to } = selector;
   if (to !== undefined && (typeof to !== "string" || !to || to.startsWith("-") || to.includes("/") || clean(to) !== to)) {
     return { ok: false, cause: "invalid_address", dispatch: "not_submitted", target: { host: peer.host, to },
       detail: "Use the session's name or ID as relay list shows it." };
   }
-  const argv = to !== undefined ? [action, to, "--json"]
+  const argv = action === "status" ? ["ping", "--status", options.handle, "--json"]
+    : to !== undefined ? [action, to, "--json"]
     : [action, `--id=${id}`, ...(adapter === undefined ? [] : [`--adapter=${adapter}`]), "--json"];
   // Claude sessions take relay messages only through a short-lived Claude
   // delegate on their own machine; pass on the caller's permission to start it.
-  if (options.allowDelegate) argv.push("--via-delegate");
+  if (options.allowDelegate && action !== "status") argv.push("--via-delegate");
   if (action === "send") {
     if (options.dryRun) argv.push("--dry-run");
     if (options.kind && options.kind !== "notice") argv.push("--kind", options.kind);
@@ -184,8 +201,30 @@ export async function peerEffect(config, action, selector, options = {}, { run =
   }
   const payload = JSON.stringify({ argv, input: action === "send" ? options.message : "" });
   const target = to !== undefined ? { host: peer.host, to } : { host: peer.host, adapter, id };
-  const call = () => run(sshCommand(), [...sshArgs(peer, true),
-    bootstrap({ dir: peerDir(peer), version: peer.sync ? bundle.version : null, mode: "run" })], payload);
+  // A peer's Claude delegate may take up to 35 s, then its proof poll 2 s; allow
+  // for SSH and relay startup on top. Other effects keep the listing deadline.
+  const timeoutMs = action === "send" || action === "ping" ? 60000 : undefined;
+  // A probe's receipt is shown as soon as the peer prints it, as a local probe's
+  // is, so an operator who interrupts the call can still check it. Only a whole
+  // line that is exactly a receipt counts, and only the first one; the same
+  // receipt, and no other, is the handle if the outcome is then lost.
+  let partial = "", seen = null;
+  const early = action === "ping" ? (text) => {
+    const lines = (partial + text).split("\n");
+    partial = lines.pop().slice(-8300);
+    for (const line of lines) {
+      const receipt = receiptLine(line);
+      if (receipt && !seen) {
+        seen = receipt;
+        if (typeof options.onHandle === "function") options.onHandle(`${peer.host}:${receipt}`);
+      }
+    }
+  } : undefined;
+  const call = () => {
+    partial = "";
+    return run(sshCommand(), [...sshArgs(peer, true),
+      bootstrap({ dir: peerDir(peer), version: peer.sync ? bundle.version : null, mode: "run" })], payload, timeoutMs, early);
+  };
   let reply = await call();
   if (parse(reply.stdout)?.needsSync) {
     const failure = await install(run, peer, bundle);
@@ -197,11 +236,25 @@ export async function peerEffect(config, action, selector, options = {}, { run =
   }
   const result = parse(reply.stdout);
   if (!result || typeof result !== "object" || reply.timedOut) {
+    // The peer prints its transcript receipt before it submits a probe. When
+    // the outcome is lost, that receipt still checks it without another wake.
+    const receipt = action === "ping" && seen;
+    if (receipt) return { ok: false, state: "unknown", cause: "unknown", target, handle: `${peer.host}:${receipt}`,
+      detail: `Outcome unknown on ${peer.host}. Check without another wake: relay ping --status ${peer.host}:${receipt}` };
     const said = clean(String(reply.stderr ?? "").trim().split("\n").at(-1).trim());
     return { ok: false, state: "unknown", cause: "unknown", target,
       detail: `Outcome unknown on ${peer.host}${said ? ` (${said})` : ""}. Check with relay list --all-hosts before sending again.` };
   }
-  return { ...result, target: to !== undefined ? target : { ...target, adapter: result.target?.adapter ?? adapter } };
+  // A peer's strings reach this terminal, as its listing rows do. Its own
+  // transcript receipt is readable only there, so it carries the peer's name
+  // on every route; any other handle is dropped rather than misdirected.
+  const text = Object.fromEntries(["state", "cause", "detail", "to", "spooled", "spoolError"].filter(key => typeof result[key] === "string")
+    .map(key => [key, clean(result[key])]));
+  const { handle: peerHandle, ...rest } = result;
+  const handle = typeof peerHandle === "string" && /^local-proof\.[A-Za-z0-9_-]{1,8192}$/.test(peerHandle)
+    ? { handle: `${peer.host}:${peerHandle}` } : {};
+  return { ...rest, ...text, ...handle, ok: result.ok === true,
+    target: to !== undefined ? target : { ...target, adapter: result.target?.adapter ?? adapter } };
 }
 
 export async function listPeers(config, { localList, run = runSsh, bundle } = {}) {

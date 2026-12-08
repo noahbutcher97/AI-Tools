@@ -93,6 +93,19 @@ test("Claude proof requires accepted peer metadata, original session and rendere
   assert.equal(await prove(cursor, digest(text), { profile }), "proof_unavailable");
 });
 
+// Claude Code names a transcript folder by replacing every character other than
+// a letter or digit with "-" (measured: "." and "_" both become "-"). A session
+// working in such a folder must still be found for proof.
+test("Claude proof finds the transcript of a session whose folder has dots and underscores", async t => {
+  const profile = profileDir(t);
+  const cwd = path.join(profile, ".work_trees", "build.v2");
+  const folder = cwd.replace(/[^A-Za-z0-9]/g, "-");
+  fs.mkdirSync(path.join(profile, ".claude", "projects", folder), { recursive: true });
+  fs.writeFileSync(path.join(profile, ".claude", "projects", folder, id + ".jsonl"), "{}\n");
+  const cursor = await captureCursor({ kind: "claude", id, cwd }, { profile });
+  assert.equal(cursor.folder, folder);
+});
+
 test("local status authenticates its cursor and never calls a provider or accepts an edited token", async t => {
   const profile = profileDir(t);
   let calls = 0, verifies = 0;

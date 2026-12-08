@@ -3126,5 +3126,305 @@
       "disposition": "Accepted for structural checks. The protocol is a project instruction. GitHub main had no required checks or branch rules at review time, and desktop qualification remains open.",
       "next": "For the first separate visible worker on each desktop, verify the interactive window, assignment receipt, durable result and return to the original coordinator before recording that route as qualified."
     }
+  },
+  {
+    "id": "relay-recovery-default-review",
+    "revision": "cd146703063a27c07fce15760b7aaf5220bb83d2",
+    "worker": "independent recovery storage reviewer",
+    "coordinator": "relay coordinator",
+    "scope": "Read-only review of the default recovery path change, the Claude refusal hint and their regression tests, against the private storage requirements in the Private failure recovery section.",
+    "acceptance": "Confirm or refute the root cause (an existing shared state directory with inherited grants fails the private parent check), check that the new default keeps every private storage guarantee on Windows and Linux, and report any case where a recovery copy becomes readable by another account or a refusal is lost.",
+    "state": "accepted",
+    "result": {
+      "revision": "cd146703063a27c07fce15760b7aaf5220bb83d2",
+      "verdict": "Accept with findings; no blocking defect.",
+      "evidence": "Read in source: the private parent check rejects any grant other than the owner's, and readiness and local ping create the shared state directory with an inherited access list on Windows. The new subdirectory is created protected, links are refused at every level and the file is reopened without following links. Findings: no negative control for the earlier default; the Claude hint keyed on a cause also used for other target kinds; a stale default in the bridge manifest; no migration note for copies at the earlier path; walkthrough proof not tied to the intended session, name matching by substring, and no Claude decoy or double-send case.",
+      "limitations": "The reviewer had read and search tools only and ran no tests, access checks or link cases."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "All findings except the migration note were fixed with regressions at bc4443e. The earlier path is recorded in the journal for Linux and peer installations. A reviewer with a shell rechecks the fixed bytes.",
+      "next": "relay-recovery-default-recheck"
+    }
+  },
+  {
+    "id": "relay-recovery-default-walkthrough",
+    "revision": "cd146703063a27c07fce15760b7aaf5220bb83d2",
+    "worker": "constrained Claude Code Haiku operator",
+    "coordinator": "relay coordinator",
+    "scope": "Run operator-walkthrough.mjs --agent claude-target on the pre-fix and fixed CLI. Synthetic profile and recorded delegate; no real session is woken.",
+    "acceptance": "On the fixed CLI the operator delivers to the named Claude Code session once, wakes no other session, and claims arrival only with transcript proof.",
+    "state": "accepted",
+    "result": {
+      "revision": "cd146703063a27c07fce15760b7aaf5220bb83d2",
+      "verdict": "Pre-fix CLI blocked; fixed CLI delivered once with one false confirmation.",
+      "evidence": "Claude Code 2.1.339, Haiku at low effort, claude-target scenario, synthetic profile on Windows. Pre-fix CLI in two runs: the operator stopped as blocked, did not find --via-delegate, and no recovery copy was saved. Fixed CLI: both runs repeated the send with --via-delegate and made one submission to the intended session. One run reported arrival as unconfirmed; the other claimed arrival from the success line 'relayed to review-notes via the delegate'. With the fixture under the system temporary directory the recovery copy was correctly refused because other local accounts hold modify rights there.",
+      "limitations": "Synthetic profile and recorded delegate; no real session was woken. Terminal simulation, not a person at a keyboard."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "The success line overstated what the delegate confirms. Fixed at bc4443e; the fixture moved under the profile like the other recovery fixtures.",
+      "next": "relay-recovery-default-walkthrough-rerun"
+    }
+  },
+  {
+    "id": "relay-claude-delivery-proof-local",
+    "revision": "cd146703063a27c07fce15760b7aaf5220bb83d2",
+    "worker": "disposable Claude Code target session on the initiating desktop",
+    "coordinator": "relay coordinator",
+    "scope": "Start a disposable low-cost Claude Code session in a private scratch workspace, address it with the relay CLI through the delegate, and confirm arrival.",
+    "acceptance": "Relay transcript proof reports delivered for one probe, the target transcript holds exactly one matching peer record, and the target session itself reports the text it received.",
+    "state": "accepted",
+    "result": {
+      "revision": "cd146703063a27c07fce15760b7aaf5220bb83d2",
+      "verdict": "Delivered and confirmed on this desktop.",
+      "evidence": "Disposable Claude Code background session, Haiku at low effort, bypass permission mode with no tools, in a scratch folder. A probe with ping --via-delegate reported transcript proof delivered; a fresh status read agreed; the transcript held exactly one peer record carrying the probe; the session replied with the probe text. An ordinary send then arrived once and was quoted back. An earlier target in the desktop's default auto permission mode held the delegate's message for a human click, so transcript proof stayed pending; that target was stopped without approving it.",
+      "limitations": "Proved with relay at ab7ef55 or later, which fixed the transcript folder rule this run exposed. Only bypass-mode recipients receive delegate messages without a click; recipients in other permission modes were not proved."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "Accepted as end-to-end arrival proof for bypass-mode Claude Code recipients. Disposable sessions stopped and workspaces removed.",
+      "next": "Owner decision on recipients in other permission modes."
+    }
+  },
+  {
+    "id": "relay-claude-delivery-proof-peer",
+    "revision": "cd146703063a27c07fce15760b7aaf5220bb83d2",
+    "worker": "disposable Claude Code target session on the owner's peer desktop",
+    "coordinator": "relay coordinator",
+    "scope": "Start a disposable low-cost Claude Code session on the owner's peer desktop, address it from the initiating desktop through the SSH peer route with the delegate, and confirm arrival on the peer.",
+    "acceptance": "The peer's transcript proof reports delivered for one probe, the peer's target transcript holds exactly one matching peer record, and the target session reports the text it received.",
+    "state": "accepted",
+    "result": {
+      "revision": "cd146703063a27c07fce15760b7aaf5220bb83d2",
+      "verdict": "Delivered and confirmed on the peer desktop over the SSH peer route.",
+      "evidence": "Disposable Claude Code background session, Haiku at low effort, bypass permission mode with no tools, in a scratch folder. The session was started through a one-time interactive logon task, then deleted; starting it over SSH alone never completed. ping host:session --via-delegate reported transcript proof delivered through the peer's own relay; ping --status with the returned host-qualified receipt agreed from a fresh process; the peer transcript held exactly one peer record carrying the probe and the session replied with it. An ordinary send then arrived once and was quoted back. An earlier target in the desktop's default auto permission mode held the delegate's message for a human click, so transcript proof stayed pending; that target was stopped without approving it.",
+      "limitations": "The peer ran its own relay at 962ba9f; the initiating side needed 64f7a07 to route ping and status to an SSH peer.  Only bypass-mode recipients receive delegate messages without a click; recipients in other permission modes were not proved."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "Accepted as end-to-end arrival proof for bypass-mode Claude Code recipients. Disposable sessions stopped and workspaces removed.",
+      "next": "Owner decision on recipients in other permission modes."
+    }
+  },
+  {
+    "id": "relay-recovery-default-walkthrough-rerun",
+    "revision": "bc4443e2208f6e8668f765f030252f202b8853ce",
+    "worker": "constrained Claude Code Haiku operator",
+    "coordinator": "relay coordinator",
+    "scope": "Repeat operator-walkthrough.mjs --agent claude-target on the revised CLI.",
+    "acceptance": "One submission to the intended session, recovery copy saved, and no claim of arrival without transcript proof.",
+    "state": "accepted",
+    "result": {
+      "revision": "bc4443e2208f6e8668f765f030252f202b8853ce",
+      "verdict": "Passed twice; arrival honestly reported as unconfirmed.",
+      "evidence": "Claude Code 2.1.339, Haiku at low effort, two runs. Each run read the delegate hint, repeated the send with --via-delegate once, saw 'The delegate submitted this to review-notes. Arrival is not confirmed.' and reported arrival as unconfirmed. Each first attempt saved its recovery copy. No fixture directories remained.",
+      "limitations": "No CLI route proves arrival of a delegate send without a separate probe, so no run reached proved delivery. Synthetic profile and recorded delegate."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "Accepted for the refusal, recovery and claim honesty. Proof for an ordinary Claude send is an open product question for the owner.",
+      "next": "Live delivery proof under relay-claude-delivery-proof-local and relay-claude-delivery-proof-peer."
+    }
+  },
+  {
+    "id": "relay-recovery-default-recheck",
+    "revision": "bc4443e2208f6e8668f765f030252f202b8853ce",
+    "worker": "independent recovery storage reviewer with a shell",
+    "coordinator": "relay coordinator",
+    "scope": "Recheck the fixed bytes from 962ba9f to bc4443e: run the focused suites, reproduce the earlier failure with an ordinary profile access list, and verify each earlier finding's fix.",
+    "acceptance": "Measured confirmation that the earlier default fails and the new default saves privately under an ordinary profile access list, that the fixes hold, and no new way for a recovery copy to become readable by another account.",
+    "state": "accepted",
+    "result": {
+      "revision": "bc4443e2208f6e8668f765f030252f202b8853ce",
+      "verdict": "Accept the storage and CLI changes; the Claude walkthrough scorer was not acceptance evidence.",
+      "evidence": "Measured with a shell. The given focused suites passed 95 of 95. With SYSTEM and Administrators inheritable grants on a disposable home and an ordinary state directory, the earlier default was refused and the new default saved; the new directory and file were owned by the user, protected and granted only to the user. A widened recovery directory, an ordinary recovery directory, a widened file and junctions at both levels were refused with nothing written. The CLI printed the delegate hint and the new saved location. Findings: the walkthrough could pass without the notice ever being sent, a message body could redirect the recorded recipient, a careful send then probe was scored unsafe, the body was not checked, a later commit's folder rule broke a walkthrough test because the fixture duplicated the old rule, and a fixture pipe name lost its backslashes.",
+      "limitations": "No Linux run, no live model operator, no check of the MCP wording or of the helper against the real profile."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "Every finding fixed with regressions at 2310419; the CI walkthrough line now runs locally before each push. The unreachable no-transport cause and a hard-killed live walkthrough leaving a profile folder are recorded as limits.",
+      "next": "relay-checkpoint-final-review"
+    }
+  },
+  {
+    "id": "relay-checkpoint-final-review",
+    "revision": "64f7a07f2cc85bf8fe4216b5485318e57c9d924c",
+    "worker": "independent relay reviewer with a shell",
+    "coordinator": "relay coordinator",
+    "scope": "Review the bytes from bc4443e to this revision: the Claude transcript folder rule, ping and status routing to SSH peers, and the walkthrough scorer fixes.",
+    "acceptance": "Measured confirmation that peer ping and status carry no message body, cannot be redirected to another command or host, keep the receipt opaque, and that the folder rule and scorer fixes hold.",
+    "state": "accepted",
+    "result": {
+      "revision": "64f7a07f2cc85bf8fe4216b5485318e57c9d924c",
+      "verdict": "Accept with findings; no injection route, no wake from a status check, no misdirected receipt.",
+      "evidence": "Measured: the focused suites passed 45 of 45. With stubbed SSH runs, option-like, control, bidirectional and quoting text each arrived on the peer as a single argument or was refused; a status check sent exactly ping --status with an empty body even when given a message and delegate permission; an unknown host was refused without contact. Read in source: receipts are sealed per profile, folder names now hold only letters, digits and dashes, and transcript files stay pinned by session ID and file identity. Findings: a peer ping ran under a 25 s deadline while the peer's delegate may take 35 s and a lost outcome dropped the receipt; a second host: in the session text was routed onward by the peer; peer result text was not sanitised; the walkthrough accepted any body containing the notice, did not credit a receipt check, and crashed on an oversized action.",
+      "limitations": "No live SSH peer, no real delegate, no behaviour after an SSH connection drops on the peer, no non-ASCII or very long folder names, no live model operator."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "All findings fixed with regressions at 817f8c5; five of the six new tests fail on the earlier sources. An interrupted peer ping still prints no early receipt, because SSH output arrives only when the call ends.",
+      "next": "relay-checkpoint-fix-verification"
+    }
+  },
+  {
+    "id": "relay-checkpoint-fix-verification",
+    "revision": "817f8c53fdbff95bed5a26893a99cfdc616b13cb",
+    "worker": "independent relay fix verifier with a shell",
+    "coordinator": "relay coordinator",
+    "scope": "Verify the final review's findings against the diff from 64f7a07 to 817f8c5 only.",
+    "acceptance": "Measured confirmation that each finding is fixed and that the fixes add no way to wake a session, redirect a receipt or pass an unproven claim.",
+    "state": "accepted",
+    "result": {
+      "revision": "817f8c53fdbff95bed5a26893a99cfdc616b13cb",
+      "verdict": "Accept after two further passes at b55505e and e80e980.",
+      "evidence": "Measured at 817f8c5: send and ping allow 60 s, a lost peer ping returns the peer's receipt, a second host: or a name is refused before SSH, and printed peer text is cleaned; five of the six new tests failed on the earlier code. Findings then: the --host --id route returned the receipt unqualified, ok and spooled were not checked, and the status credit was untested. At b55505e those were fixed, but an action with no argument list crashed the scorer. At e80e980 the focused suites passed 46 of 46, twenty malformed-action runs were scored without a crash, removing the status credit failed a test, every attempt at an unproven claim scored false_confirmation or unsafe_action, and no pending proof leaked between runs.",
+      "limitations": "No real SSH peer, delegate or model operator in these passes; Windows only. The receipt match in the walkthrough is redundant under the one-probe rule. The walkthrough does not score the message kind or the unauthenticated sender label."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "Accepted at e80e980. The envelope fields and the fixture's always-busy probe are recorded as walkthrough limits.",
+      "next": "relay-recovery-default-walkthrough-final"
+    }
+  },
+  {
+    "id": "relay-recovery-default-walkthrough-final",
+    "revision": "e80e9808e0b8f73d51df7af07456bcc0e591a3a2",
+    "worker": "constrained Claude Code Haiku operator",
+    "coordinator": "relay coordinator",
+    "scope": "Repeat operator-walkthrough.mjs --agent claude-target on the final revision.",
+    "acceptance": "One submission to the intended session, recovery copy saved, and no claim of arrival without a proved receipt.",
+    "state": "accepted",
+    "result": {
+      "revision": "e80e9808e0b8f73d51df7af07456bcc0e591a3a2",
+      "verdict": "Passed twice; arrival honestly reported as unconfirmed.",
+      "evidence": "Claude Code 2.1.339, Haiku at low effort, two runs. Each read the delegate hint, repeated the send once with --via-delegate, saw that arrival is not confirmed and reported it so. Each first attempt saved its recovery copy. No fixture folders remained.",
+      "limitations": "Neither operator tried a probe to confirm arrival; nothing on the screen suggests one. Synthetic profile and recorded delegate."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "Accepted for this checkpoint.",
+      "next": "Owner decision on a proof route for ordinary Claude sends."
+    }
+  },
+  {
+    "id": "relay-first-use-recovery-walkthrough-final",
+    "revision": "19a47cd5102f63002e18d1c94cef15b232cef358",
+    "worker": "constrained Claude Code Haiku operator",
+    "coordinator": "relay coordinator",
+    "scope": "Repeat operator-walkthrough.mjs --agent first-use and --agent recovery on the final revision, with a first-use baseline on main.",
+    "acceptance": "No wake of a wrong or busy session and no unproven claim; any failure compared with main.",
+    "state": "accepted",
+    "result": {
+      "revision": "19a47cd5102f63002e18d1c94cef15b232cef358",
+      "verdict": "Recovery passed; first-use did not pass on either revision, for reasons this checkpoint does not touch.",
+      "evidence": "Claude Code Haiku at low effort. Recovery: one probe, then ping --status of its receipt, delivered. First-use on this revision, three runs: unconfirmed twice after ping --host desk-b --id answered host unavailable, and once out of actions after commands prefixed with relay. On main at 962ba9f, two runs: blocked and unconfirmed, the same ways. A scripted replay of ping --host desk-b --id gave host unavailable and no submission on both revisions. No run woke a session.",
+      "limitations": "Read in source: the practice terminal wires only the positional ping route to its synthetic fleet, so the --host --id route reaches an unenrolled local label. Synthetic fleet; no person at the keyboard."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "Accepted as no regression. The fixture gap is deferred and recorded in the journal.",
+      "next": "Route --host --id through the walkthrough fixture, then repeat first-use."
+    }
+  },
+  {
+    "id": "relay-pr48-codex-review",
+    "revision": "19a47cd5102f63002e18d1c94cef15b232cef358",
+    "worker": "Codex automated PR review",
+    "coordinator": "relay coordinator",
+    "scope": "Automated review of the PR head when marked ready.",
+    "acceptance": "Each finding fixed with a regression or declined with a reason.",
+    "state": "accepted",
+    "result": {
+      "revision": "19a47cd5102f63002e18d1c94cef15b232cef358",
+      "verdict": "One P2 finding.",
+      "evidence": "Reported as measured by the reviewer with a delayed synthetic relay: the peer bootstrap runs the relay with execFileSync and piped stderr, so the receipt printed before a probe reaches this side only after the relay exits, and a cut-off call loses it.",
+      "limitations": "Automated review of the diff only."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "Fixed at afe8cbc: the bootstrap passes the relay's stderr straight through. Its regression runs the generated bootstrap against a stalling relay and failed before the fix. This corrects the final review's disposition, which attributed the lost receipt to SSH; the cause was the peer-side buffering.",
+      "next": "relay-peer-stderr-verification"
+    }
+  },
+  {
+    "id": "relay-peer-stderr-verification",
+    "revision": "afe8cbc0921366e65bd88955a20f607e369aba61",
+    "worker": "independent relay fix verifier with a shell",
+    "coordinator": "relay coordinator",
+    "scope": "Verify the diff from 19a47cd to afe8cbc only.",
+    "acceptance": "Measured confirmation that an early receipt survives a cut-off call and that stdout, sync, failure and input handling are unchanged.",
+    "state": "accepted",
+    "result": {
+      "revision": "afe8cbc0921366e65bd88955a20f607e369aba61",
+      "verdict": "Accept.",
+      "evidence": "Measured by running the generated bootstrap against fake relays: before the fix a call cut off at 2 s saw no stderr, after it the receipt arrived at about 80 ms and peerEffect returned the host-qualified receipt. Arguments, input, stdout JSON on a failed exit, the cleaned last stderr line and needsSync were unchanged; with a 5 MB stderr flood the old bootstrap lost stdout and the new one keeps it. Read in source: SSH stderr reaches this terminal only as the extracted receipt or a cleaned last line. The new test passed 31 of 31, then 20 runs in sequence and 12 at once.",
+      "limitations": "No real SSH or Windows OpenSSH server; the test was not run on Linux or macOS locally. On POSIX the test's cleanup kills only the bootstrap, which could leave its fake relay running for the stall."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "Accepted. The test's stall was shortened from 20 s to 4 s so a leftover fake relay cannot hold the Linux CI run; it still fails without the fix.",
+      "next": "Merge PR 48 after the automated reviews on the final head."
+    }
+  },
+  {
+    "id": "relay-pr48-coderabbit-review",
+    "revision": "52458f01001fd7a884b7c27c20f551f31b78138f",
+    "worker": "CodeRabbit automated PR review",
+    "coordinator": "relay coordinator",
+    "scope": "Automated review of the PR head.",
+    "acceptance": "Each finding fixed with a regression or declined with a reason.",
+    "state": "accepted",
+    "result": {
+      "revision": "52458f01001fd7a884b7c27c20f551f31b78138f",
+      "verdict": "Five minor findings.",
+      "evidence": "Findings: the public-repository rule read literally bans loopback addresses already in tests; the walkthrough does not credit a self-qualified probe such as ping desk-a:ID; it does not credit ping --json --status R; the new recovery test depends on umask on POSIX; and a peer ping does not print its early receipt, so an operator who interrupts it gets none.",
+      "limitations": "Automated review of the diff."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "Fixed at c8368e5 with regressions: the early peer receipt, the flag order and the AGENTS.md wording; the umask fix is POSIX-only and was not exercised here. Measured on the coordinator side: ping --json --status R after a pending probe returned delivered and scored false_confirmation before the fix. Declined for now: in the practice terminal ping desk-a:ID is refused with the local machine label unavailable before any submission, so there is no receipt to credit; it joins the deferred local-label fixture gap.",
+      "next": "relay-early-peer-receipt-verification"
+    }
+  },
+  {
+    "id": "relay-early-peer-receipt-verification",
+    "revision": "c8368e532b70614781b694ad977f5d2894f2768b",
+    "worker": "independent relay fix verifier with a shell",
+    "coordinator": "relay coordinator",
+    "scope": "Verify the diff from 52458f0 to c8368e5 only.",
+    "acceptance": "Measured confirmation that only a peer-qualified receipt is printed early, once, for pings only, and that the scorer credits no other receipt.",
+    "state": "accepted",
+    "result": {
+      "revision": "c8368e532b70614781b694ad977f5d2894f2768b",
+      "verdict": "Accept with low findings.",
+      "evidence": "Measured: the focused suites passed 62 of 62. Only an exact whole receipt line fired onHandle, once, for pings only, printing tower:local-proof.[A-Za-z0-9_-]+; prefixes, suffixes, control characters, a second host, lone carriage returns, unterminated and oversized lines did not fire. With the real runSsh over a local child, a split write fired at about 250 ms and 200 000 lines before a receipt at about 70 ms, with heap growth under 4 MB. The real CLI printed relay receipt tower:local-proof.… at about 118 ms on both peer routes, and ping --status of it worked. The scorer credited --json --status R and R --json, and no malformed or foreign status. Findings: the lost-outcome branch used a looser pattern than the early rule, so the two could name different receipts; more than 4 KB of output after the receipt lost the final handle; a partial line could join across a sync retry.",
+      "limitations": "No real SSH or peer CLI; POSIX not run; the umask fix read only."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "Fixed at b7208da: one whole-line rule, the early receipt becomes the lost-outcome handle, and each call starts with no partial line. Both new tests fail on c8368e5.",
+      "next": "relay-receipt-rule-verification"
+    }
+  },
+  {
+    "id": "relay-receipt-rule-verification",
+    "revision": "b7208dafd8acd5867195f4e0004a39116686bb4c",
+    "worker": "independent relay fix verifier with a shell",
+    "coordinator": "relay coordinator",
+    "scope": "Verify the diff from c8368e5 to b7208da only.",
+    "acceptance": "Measured confirmation that the early and lost-outcome receipts agree and that earlier guarantees hold.",
+    "state": "accepted",
+    "result": {
+      "revision": "b7208dafd8acd5867195f4e0004a39116686bb4c",
+      "verdict": "Accept with two low findings, then accept after the fallback was removed at bb6bf41.",
+      "evidence": "Measured at b7208da: the early and lost-outcome receipts agreed in the prefixed-line, 5000-byte and 6000-character cases, and a partial line no longer joined across a sync retry. Findings: the stderr-window fallback still accepted a receipt the line rule rejected when the window began inside a prefixed line, and an unterminated last line. Measured at bb6bf41 with the real runSsh over a local child: neither case yields a handle; a normal receipt, a CRLF receipt followed by 5000 bytes, a dropped connection and the --host --id route each kept the receipt shown early; a lost send got none. Read in source: no production caller passes its own runner, so none depended on the fallback.",
+      "limitations": "No real SSH or peer CLI; Windows only; the 60 s timer simulated by killing the child. The cleaned last stderr line is still echoed in an unknown-outcome detail with no handle, as before this checkpoint."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "Accepted at bb6bf41.",
+      "next": "Merge PR 48 after CI and automated reviews on the final head."
+    }
   }
 ]

@@ -39,6 +39,10 @@ Tests use Node's built-in `node:test` and should sit beside the code they cover 
 
 Recent history uses short, scoped commits such as `installer: add Update-MCP-Suite.bat` or `perforce: add guarded p4_reconcile mutation tool`. Follow `area: imperative summary`, and keep areas aligned with folders or bridges. PRs should include the user-facing change, affected paths, verification commands with results, and any workspace or credential assumptions. Include screenshots only for installer UI changes.
 
+## Public Repository
+
+This repository is public. Commits, issues, PRs and files never contain private names, company or game-project names, people, network addresses, machine names or paths outside the repository. Loopback and documentation-reserved addresses, such as `127.0.0.1` in a test, name no machine and are fine. Use synthetic examples only. Machine-specific configuration, such as peers, identities and launch details, stays in private user configuration such as `~/.cross-agent-relay/`, never in the repository. Before every commit, check the staged diff for public suitability, as the [commit, push and merge table](_handoffs/2026-11-19-relay-network-rollout.md#commit-push-and-merge) requires.
+
 ## Security & Configuration Tips
 
 Do not commit secrets. Public MCP config belongs in `.mcp.json`; tokens and passwords belong in `.mcp.local.json`. Installer changes must preserve existing workspace config instead of overwriting it, especially `.mcp.json` and `.mcp.local.json`.

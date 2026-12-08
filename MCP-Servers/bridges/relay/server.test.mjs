@@ -20,7 +20,7 @@ const bridgeDir = dirname(fileURLToPath(import.meta.url));
 // typo in a tool definition would surface in someone's live session rather than
 // here. Nothing in these tests sends anything.
 // A throwaway spool, so a test run can never append to the operator's real one
-// at ~/.cross-agent-relay/spool.log.
+// at ~/.cross-agent-relay/recovery/spool.log.
 const TEST_SPOOL = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "relay-server-")), "spool.log");
 
 function profileNodeArgs(env) {
@@ -568,4 +568,26 @@ test("identity is not among the parameters an MCP caller can set", async () => {
   assert.equal(names.includes("identity"), false);
   assert.equal(names.includes("verifiedOrigin"), false);
   assert.equal(names.includes("_meta"), false);
+});
+
+test("a CLI send refused for a Claude target names the delivery route and keeps a recovery copy", async t => {
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), "relay-claude-refusal-"));
+  t.after(() => fs.rmSync(profile, { recursive: true, force: true }));
+  const registry = path.join(profile, ".claude", "sessions");
+  fs.mkdirSync(registry, { recursive: true });
+  fs.mkdirSync(path.join(profile, ".codex", "thread-writer-locks"), { recursive: true });
+  fs.writeFileSync(path.join(registry, process.pid + ".json"), JSON.stringify({
+    pid: process.pid, sessionId: "fixture-session", name: "fixture-claude", cwd: profile, status: "idle",
+    statusUpdatedAt: Date.now(), messagingSocketPath: "\\\\.\\pipe\\relay-fixture-absent",
+  }));
+  const spool = path.join(profile, "private", "spool.log");
+  const env = { HOME: profile, USERPROFILE: profile, RELAY_SPOOL: spool };
+  const run = spawnSync(process.execPath, [...profileNodeArgs(env), "cli.mjs", "send", "fixture-claude",
+    "--message", "Synthetic refusal body."], { cwd: bridgeDir, env: { ...process.env, ...env }, encoding: "utf8", timeout: 15000 });
+  assert.equal(run.status, 1, run.error?.message || run.stderr);
+  assert.match(run.stderr, /claude_target_needs_delegate/);
+  assert.match(run.stderr, /repeat this command with --via-delegate/);
+  assert.match(run.stderr, /SendMessage tool/);
+  assert.match(run.stderr, /Message saved for manual recovery/);
+  assert.ok(fs.readFileSync(spool, "utf8").includes("Synthetic refusal body."));
 });

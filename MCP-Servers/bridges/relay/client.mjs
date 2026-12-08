@@ -335,6 +335,7 @@ export const SEND_CAUSES = {
   DISAPPEARED: "target_disappeared",
   NOT_ADDRESSABLE: "target_not_addressable",
   WRONG_KIND: "claude_target_needs_delegate",
+  NO_TRANSPORT: "target_has_no_transport",
   QUEUE_FAILED: "queue_failed",
   DELEGATE_FAILED: "delegate_failed",
   REFERENCE_UNRESOLVED: "reference_unresolved",
@@ -789,8 +790,11 @@ async function defaultRunDelegate({ command, args, stdin }) {
 
 // Outside the repository on purpose: a spool under the bridge directory would
 // appear in git status and eventually in a commit, carrying message bodies.
+// The recovery file's parent must be private to the sender. Other relay state
+// creates ~/.cross-agent-relay first with ordinary inherited access, so the
+// spool gets a subdirectory that only the private storage check creates.
 export function defaultSpoolPath() {
-  return path.join(os.homedir(), ".cross-agent-relay", "spool.log");
+  return path.join(os.homedir(), ".cross-agent-relay", "recovery", "spool.log");
 }
 
 // The confirmation `codex queue` prints on success. Parsed for the message id,
@@ -920,7 +924,7 @@ async function spool(spoolPath, entry) {
   try {
     let location = "the configured spool file";
     if (spoolPath === process.env.RELAY_SPOOL) location = "the file named by RELAY_SPOOL";
-    else if (spoolPath === defaultSpoolPath()) location = "~/.cross-agent-relay/spool.log";
+    else if (spoolPath === defaultSpoolPath()) location = "~/.cross-agent-relay/recovery/spool.log";
     const spoolState = await appendPrivateSpool(spoolPath, block);
     if (spoolState === "uncertain") return { spoolState, spooled: null,
       spoolError: `Relay could not confirm the recovery write. A partial or complete copy may exist in ${location}.` };
@@ -998,7 +1002,7 @@ async function relayViaDelegate({ target, message, origin, originTarget, identit
     queuedId: null,
     conversation,
     messageId,
-    detail: `relayed to ${target.name} via the delegate`,
+    detail: `The delegate submitted this to ${target.name}. Arrival is not confirmed.`,
   };
 }
 
@@ -1216,7 +1220,7 @@ export async function sendMessage(options = {}, { binding, buildEnvelope = build
   }
 
   if (target.kind !== "codex") {
-    return fail(SEND_CAUSES.WRONG_KIND, `no transport for a "${target.kind}" target`, target.kind);
+    return fail(SEND_CAUSES.NO_TRANSPORT, `no transport for a "${target.kind}" target`, target.kind);
   }
 
   if (!target.addressable) {
@@ -1339,9 +1343,11 @@ function defaultClaudeProjectsDir() {
 
 // Measured: D:\DevTools\AI-Tools is filed as D--DevTools-AI-Tools, and
 // D:\DevTools\AI-Tools\MCP-Servers\bridges\relay as the same with each
-// separator replaced. Every character outside [A-Za-z0-9_.-] becomes a dash.
+// separator replaced. A folder named .worktrees and one named relay_probe_dir
+// were filed with "-" in place of "." and "_", so every character other than a
+// letter or digit becomes a dash.
 export function encodeProjectDir(cwd) {
-  return String(cwd || "").replace(/[^A-Za-z0-9_.-]/g, "-");
+  return String(cwd || "").replace(/[^A-Za-z0-9]/g, "-");
 }
 
 async function resolveClaudeReference(target, options, re, limit) {
