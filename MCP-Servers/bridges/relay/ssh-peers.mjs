@@ -213,16 +213,22 @@ export async function peerEffect(config, action, selector, options = {}, { run =
     // The peer prints its transcript receipt before it submits a probe. When
     // the outcome is lost, that receipt still checks it without another wake.
     const receipt = action === "ping" && String(reply.stderr ?? "").match(/relay receipt (local-proof\.[A-Za-z0-9_-]{1,8192})/)?.[1];
-    if (receipt) return { ok: false, state: "unknown", cause: "unknown", target, handle: receipt,
+    if (receipt) return { ok: false, state: "unknown", cause: "unknown", target, handle: `${peer.host}:${receipt}`,
       detail: `Outcome unknown on ${peer.host}. Check without another wake: relay ping --status ${peer.host}:${receipt}` };
     const said = clean(String(reply.stderr ?? "").trim().split("\n").at(-1).trim());
     return { ok: false, state: "unknown", cause: "unknown", target,
       detail: `Outcome unknown on ${peer.host}${said ? ` (${said})` : ""}. Check with relay list --all-hosts before sending again.` };
   }
-  // A peer's strings reach this terminal, as its listing rows do.
-  const text = Object.fromEntries(["state", "cause", "detail", "to"].filter(key => typeof result[key] === "string")
+  // A peer's strings reach this terminal, as its listing rows do. Its own
+  // transcript receipt is readable only there, so it carries the peer's name
+  // on every route; any other handle is dropped rather than misdirected.
+  const text = Object.fromEntries(["state", "cause", "detail", "to", "spooled"].filter(key => typeof result[key] === "string")
     .map(key => [key, clean(result[key])]));
-  return { ...result, ...text, target: to !== undefined ? target : { ...target, adapter: result.target?.adapter ?? adapter } };
+  const { handle: peerHandle, ...rest } = result;
+  const handle = typeof peerHandle === "string" && /^local-proof\.[A-Za-z0-9_-]{1,8192}$/.test(peerHandle)
+    ? { handle: `${peer.host}:${peerHandle}` } : {};
+  return { ...rest, ...text, ...handle, ok: result.ok === true,
+    target: to !== undefined ? target : { ...target, adapter: result.target?.adapter ?? adapter } };
 }
 
 export async function listPeers(config, { localList, run = runSsh, bundle } = {}) {

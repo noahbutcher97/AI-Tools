@@ -267,7 +267,7 @@ test("a peer ping whose outcome is lost still returns the peer's receipt", async
     { run: async (c, a, input, ms) => { timeout = ms; return { code: null, timedOut: true, stdout: "", stderr: "relay receipt local-proof.abc_DEF-1\n" }; } });
   assert.ok(timeout >= 45000);
   assert.equal(result.state, "unknown");
-  assert.equal(result.handle, "local-proof.abc_DEF-1");
+  assert.equal(result.handle, "tower:local-proof.abc_DEF-1");
   assert.match(result.detail, /relay ping --status tower:local-proof\.abc_DEF-1/);
 });
 
@@ -276,4 +276,19 @@ test("text a peer returns is stripped of terminal control characters", async () 
     { run: async () => ({ code: 0, stdout: JSON.stringify({ ok: true, state: "delivered", detail: "proof\u001b]0;title\u0007 \u202edone" }) }) });
   assert.equal(result.detail, "proof]0;title done");
   assert.equal(result.state, "delivered");
+});
+
+test("every peer result names the peer in its receipt, keeps ok strict and cleans printed text", async () => {
+  const reply = { ok: "no", state: "pending", handle: "local-proof.sealed", spooled: "copy\u001b[2J here" };
+  const result = await peerEffect(config, "ping", { host: "tower", id: "00000000-0000-4000-8000-000000000001" }, {},
+    { run: async () => ({ code: 0, stdout: JSON.stringify(reply) }) });
+  assert.equal(result.handle, "tower:local-proof.sealed");
+  assert.equal(result.ok, false);
+  assert.equal(result.spooled, "copy[2J here");
+  const odd = await peerEffect(config, "ping", { host: "tower", id: "00000000-0000-4000-8000-000000000001" }, {},
+    { run: async () => ({ code: 0, stdout: JSON.stringify({ ok: true, handle: "local-proof.x\u001b]0;t\u0007" }) }) });
+  assert.equal(odd.handle, undefined);
+  const lost = await peerEffect(config, "ping", { host: "tower", id: "00000000-0000-4000-8000-000000000001" }, {},
+    { run: async () => ({ code: null, timedOut: true, stdout: "", stderr: "relay receipt local-proof.lost\n" }) });
+  assert.equal(lost.handle, "tower:local-proof.lost");
 });
