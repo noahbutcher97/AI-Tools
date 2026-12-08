@@ -3586,5 +3586,14 @@
       "disposition": "Accepted; nothing to fix.",
       "next": "Merge PR 50."
     }
+  },
+  {
+    "id": "relay-test-guard-review",
+    "revision": "4c1f6fcc64a7f7f33983829ee21c67568a1e521d",
+    "worker": "independent relay reviewer with a shell",
+    "coordinator": "relay coordinator",
+    "scope": "Review the diff from 4e1a053 to this revision: the test-profile runner's private folder moved one level below the profile, and Disposable-Recipient.ps1, which starts and stops a disposable Claude or Codex recipient and undoes access rules added to the profile's top-level entries meanwhile.",
+    "acceptance": "Stop removes only explicit rules added during the run and never a rule for the owner, SYSTEM or Administrators; it never follows a link or touches anything below a top-level entry; it stops only processes the recipient started; the runner still refuses a test root that others can write to; each finding fixed with a regression or declined with a reason.",
+    "state": "assigned"
   }
 ]
