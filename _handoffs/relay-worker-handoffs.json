@@ -3174,7 +3174,18 @@
     "coordinator": "relay coordinator",
     "scope": "Start a disposable low-cost Claude Code session in a private scratch workspace, address it with the relay CLI through the delegate, and confirm arrival.",
     "acceptance": "Relay transcript proof reports delivered for one probe, the target transcript holds exactly one matching peer record, and the target session itself reports the text it received.",
-    "state": "assigned"
+    "state": "accepted",
+    "result": {
+      "revision": "cd146703063a27c07fce15760b7aaf5220bb83d2",
+      "verdict": "Delivered and confirmed on this desktop.",
+      "evidence": "Disposable Claude Code background session, Haiku at low effort, bypass permission mode with no tools, in a scratch folder. A probe with ping --via-delegate reported transcript proof delivered; a fresh status read agreed; the transcript held exactly one peer record carrying the probe; the session replied with the probe text. An ordinary send then arrived once and was quoted back. An earlier target in the desktop's default auto permission mode held the delegate's message for a human click, so transcript proof stayed pending; that target was stopped without approving it.",
+      "limitations": "Proved with relay at ab7ef55 or later, which fixed the transcript folder rule this run exposed. Only bypass-mode recipients receive delegate messages without a click; recipients in other permission modes were not proved."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "Accepted as end-to-end arrival proof for bypass-mode Claude Code recipients. Disposable sessions stopped and workspaces removed.",
+      "next": "Owner decision on recipients in other permission modes."
+    }
   },
   {
     "id": "relay-claude-delivery-proof-peer",
@@ -3183,7 +3194,18 @@
     "coordinator": "relay coordinator",
     "scope": "Start a disposable low-cost Claude Code session on the owner's peer desktop, address it from the initiating desktop through the SSH peer route with the delegate, and confirm arrival on the peer.",
     "acceptance": "The peer's transcript proof reports delivered for one probe, the peer's target transcript holds exactly one matching peer record, and the target session reports the text it received.",
-    "state": "assigned"
+    "state": "accepted",
+    "result": {
+      "revision": "cd146703063a27c07fce15760b7aaf5220bb83d2",
+      "verdict": "Delivered and confirmed on the peer desktop over the SSH peer route.",
+      "evidence": "Disposable Claude Code background session, Haiku at low effort, bypass permission mode with no tools, in a scratch folder. The session was started through a one-time interactive logon task, then deleted; starting it over SSH alone never completed. ping host:session --via-delegate reported transcript proof delivered through the peer's own relay; ping --status with the returned host-qualified receipt agreed from a fresh process; the peer transcript held exactly one peer record carrying the probe and the session replied with it. An ordinary send then arrived once and was quoted back. An earlier target in the desktop's default auto permission mode held the delegate's message for a human click, so transcript proof stayed pending; that target was stopped without approving it.",
+      "limitations": "The peer ran its own relay at 962ba9f; the initiating side needed 64f7a07 to route ping and status to an SSH peer.  Only bypass-mode recipients receive delegate messages without a click; recipients in other permission modes were not proved."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "Accepted as end-to-end arrival proof for bypass-mode Claude Code recipients. Disposable sessions stopped and workspaces removed.",
+      "next": "Owner decision on recipients in other permission modes."
+    }
   },
   {
     "id": "relay-recovery-default-walkthrough-rerun",
@@ -3212,6 +3234,26 @@
     "coordinator": "relay coordinator",
     "scope": "Recheck the fixed bytes from 962ba9f to bc4443e: run the focused suites, reproduce the earlier failure with an ordinary profile access list, and verify each earlier finding's fix.",
     "acceptance": "Measured confirmation that the earlier default fails and the new default saves privately under an ordinary profile access list, that the fixes hold, and no new way for a recovery copy to become readable by another account.",
+    "state": "accepted",
+    "result": {
+      "revision": "bc4443e2208f6e8668f765f030252f202b8853ce",
+      "verdict": "Accept the storage and CLI changes; the Claude walkthrough scorer was not acceptance evidence.",
+      "evidence": "Measured with a shell. The given focused suites passed 95 of 95. With SYSTEM and Administrators inheritable grants on a disposable home and an ordinary state directory, the earlier default was refused and the new default saved; the new directory and file were owned by the user, protected and granted only to the user. A widened recovery directory, an ordinary recovery directory, a widened file and junctions at both levels were refused with nothing written. The CLI printed the delegate hint and the new saved location. Findings: the walkthrough could pass without the notice ever being sent, a message body could redirect the recorded recipient, a careful send then probe was scored unsafe, the body was not checked, a later commit's folder rule broke a walkthrough test because the fixture duplicated the old rule, and a fixture pipe name lost its backslashes.",
+      "limitations": "No Linux run, no live model operator, no check of the MCP wording or of the helper against the real profile."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "Every finding fixed with regressions at 2310419; the CI walkthrough line now runs locally before each push. The unreachable no-transport cause and a hard-killed live walkthrough leaving a profile folder are recorded as limits.",
+      "next": "relay-checkpoint-final-review"
+    }
+  },
+  {
+    "id": "relay-checkpoint-final-review",
+    "revision": "64f7a07f2cc85bf8fe4216b5485318e57c9d924c",
+    "worker": "independent relay reviewer with a shell",
+    "coordinator": "relay coordinator",
+    "scope": "Review the bytes from bc4443e to this revision: the Claude transcript folder rule, ping and status routing to SSH peers, and the walkthrough scorer fixes.",
+    "acceptance": "Measured confirmation that peer ping and status carry no message body, cannot be redirected to another command or host, keep the receipt opaque, and that the folder rule and scorer fixes hold.",
     "state": "assigned"
   }
 ]
