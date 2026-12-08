@@ -5,7 +5,7 @@ import { mock } from "node:test";
 import * as fleet from "../../../MCP-Servers/bridges/relay/fleet.mjs";
 import * as addressed from "../../../MCP-Servers/bridges/relay/addressed-send.mjs";
 import path from "node:path";
-import { sendMessage } from "../../../MCP-Servers/bridges/relay/client.mjs";
+import { encodeProjectDir, sendMessage } from "../../../MCP-Servers/bridges/relay/client.mjs";
 import { createInstalledDelivery } from "../../../MCP-Servers/bridges/relay/installed-delivery.mjs";
 import { localPing } from "../../../MCP-Servers/bridges/relay/local-ping.mjs";
 
@@ -42,12 +42,15 @@ async function query(entry, frame) {
 // and appends the record a Claude Code session writes for a peer message.
 function fixtureDelegate(op) {
   return async invocation => {
+    // The first stdin line is written by the relay and names the recipient.
+    // The sender's text comes later and cannot change it.
+    const named = invocation.stdin.split("\n")[0].match(/^Deliver a message to the Claude Code session named "(.*)" by calling$/)?.[1];
     const recipient = [0, 1].map(n => JSON.parse(fs.readFileSync(path.join(process.env.HOME, ".claude", "sessions", n + ".json"), "utf8")))
-      .find(session => invocation.stdin.includes(`the Claude Code session named "${session.name}"`));
-    state.effects.push({ op, to: recipient?.sessionId ?? "unknown" });
+      .find(session => session.name === named);
+    state.effects.push({ op, to: recipient?.sessionId ?? "unknown", body: invocation.delivered });
     fs.writeFileSync(file, JSON.stringify(state));
     if (!recipient) return { code: 1, stdout: "", stderr: "" };
-    const folder = path.join(process.env.HOME, ".claude", "projects", recipient.cwd.replace(/[^A-Za-z0-9_.-]/g, "-"));
+    const folder = path.join(process.env.HOME, ".claude", "projects", encodeProjectDir(recipient.cwd));
     fs.appendFileSync(path.join(folder, recipient.sessionId + ".jsonl"), JSON.stringify({
       type: "user", isMeta: true, isSidechain: false, sessionId: recipient.sessionId,
       message: { role: "user", content: invocation.delivered },

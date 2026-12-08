@@ -578,7 +578,7 @@ test("a CLI send refused for a Claude target names the delivery route and keeps 
   fs.mkdirSync(path.join(profile, ".codex", "thread-writer-locks"), { recursive: true });
   fs.writeFileSync(path.join(registry, process.pid + ".json"), JSON.stringify({
     pid: process.pid, sessionId: "fixture-session", name: "fixture-claude", cwd: profile, status: "idle",
-    statusUpdatedAt: Date.now(), messagingSocketPath: "\\.\pipe\relay-fixture-absent",
+    statusUpdatedAt: Date.now(), messagingSocketPath: "\\\\.\\pipe\\relay-fixture-absent",
   }));
   const spool = path.join(profile, "private", "spool.log");
   const env = { HOME: profile, USERPROFILE: profile, RELAY_SPOOL: spool };
