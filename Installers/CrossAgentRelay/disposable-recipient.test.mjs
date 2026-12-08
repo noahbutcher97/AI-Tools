@@ -394,6 +394,18 @@ test("a held lock of a thread created before Start, resumed during the run, does
   held = null;
 });
 
+// A time no date can hold is read as no time, not as an error that ends Stop
+// before it restores.
+test("a thread ID with a time past the year 9999 does not stop the restore", { skip }, t => {
+  const fx = codexFixture(t, {});
+  writeState(fx, now());
+  fs.writeFileSync(path.join(fx.locks, "ffffffff-ffff-7abc-8abc-ffffffffffff.lock"), "");
+  const r = codexStop(fx);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.ok(JSON.parse(r.stdout).acl, r.stdout);
+  assert.equal(fs.existsSync(stateFor(fx.work)), false);
+});
+
 test("a window running the same launch file from before Start is left alone and fails the stop", { skip }, async t => {
   const fx = codexFixture(t, {});
   const tree = await startTree(fx, t);

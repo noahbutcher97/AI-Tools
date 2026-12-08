@@ -37,6 +37,8 @@ reported under unknown and never changed. Stop also refuses when anyone else
 could write a folder above the state, such as a sandbox's write grant on
 .cross-agent-relay; remove that grant by hand, then run Stop again. WorkDir is
 matched as spelled, so an 8.3 short name or a junction to it finds no state.
+If the clock is set back while a Codex recipient runs, Stop may not see a
+recipient process that no window leads to; stop such a run by hand.
 #>
 param(
     [Parameter(Mandatory)][ValidateSet('Start', 'Stop', 'Snapshot', 'Restore')][string]$Action,
@@ -246,7 +248,10 @@ function Test-Held([string]$Path) {
 # Null for any other kind of ID.
 function Get-ThreadCreated([string]$Id) {
     if ($Id -notmatch '^([0-9a-f]{8})-([0-9a-f]{4})-7[0-9a-f]{3}-') { return $null }
-    [DateTimeOffset]::FromUnixTimeMilliseconds([Convert]::ToInt64($Matches[1] + $Matches[2], 16)).UtcDateTime
+    $ms = [Convert]::ToInt64($Matches[1] + $Matches[2], 16)
+    # Past the year 9999 the conversion throws, which would end Stop before it restores.
+    if ($ms -gt [DateTimeOffset]::MaxValue.ToUnixTimeMilliseconds()) { return $null }
+    [DateTimeOffset]::FromUnixTimeMilliseconds($ms).UtcDateTime
 }
 
 # The folder a thread began in, from its rollout's first line. It is fixed when
