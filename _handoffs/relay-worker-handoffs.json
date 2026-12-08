@@ -3834,7 +3834,18 @@
     "coordinator": "relay coordinator",
     "scope": "Verify the fixes for relay-test-guard-fix-verification-11 between 38d9564 and this revision.",
     "acceptance": "The new messages are accurate and no new path changes or deletes a state without a report.",
-    "state": "assigned"
+    "state": "accepted",
+    "result": {
+      "revision": "75ae5ae7d3db52f86c16839f21a67b7dffca799a",
+      "verdict": "The new messages are accurate for an interrupted swap, renaming .next is safe, and no new path changes or deletes anything unreported; one nit.",
+      "evidence": "Read the whitespace-free diff 38d9564..75ae5ae; ran the guard and runner suites, 31 tests, 30 passed, 1 skipped, and outside the runner all guard tests skipped; a probe in a runner profile of an interrupted swap, renamed by hand into place, which passed the private-file check and finished with the added grant removed; and of an empty state with a partial .next held open. Nit: (2) a .next that never held a record also gets the rename advice: a held partial .next survives the cut-off removal unreported (measured), and a Start that fails while saving leaves .next behind, which renamed could restore a stale snapshot and remove rules added since (read in source, consequence inferred). The reviewer also saw an uncommitted help edit and a live runner profile appear during the run; they were the coordinator's help fix and the walkthrough's.",
+      "limitations": "No real failing swap during Start; no interrupted swap; stand-ins only; no Linux."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "Fixed at 0d92b86 at the cause: a .next never outlives its state, since a failed Start and a finished Stop now remove it and the cut-off report checks both files, so a .next without its state can only come from an interrupted swap; the advice also says what a refusal after renaming means. A test covers a Start failing while saving and a stray .next at Stop; two mutations caught. Guard and runner suites 32 tests, 31 passed, 1 skipped; full suite 590 tests, 586 passed, 4 skipped.",
+      "next": "relay-test-guard-fix-verification-13"
+    }
   },
   {
     "id": "relay-test-guard-operator-walkthrough",
@@ -3843,6 +3854,46 @@
     "coordinator": "relay coordinator",
     "scope": "Using only the script's help, start a disposable Claude recipient in a new folder, try to start it again before stopping, stop it, and say whether access rules were restored and whether anything is left to clean up.",
     "acceptance": "The operator reaches a stopped recipient, recovers from the refused second Start from the message alone, and reads the stop report correctly, checked independently from the state folder and the session list.",
+    "state": "accepted",
+    "result": {
+      "revision": "75ae5ae7d3db52f86c16839f21a67b7dffca799a",
+      "verdict": "Completed; three points of friction in the help.",
+      "evidence": "Started a Claude recipient, had the second Start refused with 'never stopped; run Stop first', stopped it (exit 0, empty acl lists) and removed the work folder; answers correct. Friction: guessed -ExecutionPolicy Bypass; could not tell that a successful Stop removes the state; could not confirm from the process list that the session had ended.",
+      "limitations": "Claude kind only; no MCP face; a Haiku operator, not a person."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "Checked independently: the work folder gone, no state file, the session's short ID absent from claude agents --json. Help fixed at 8025599 with a full example, what exit 0 leaves, how to confirm a Claude stop and what the acl lists mean; repeated with a fresh operator.",
+      "next": "relay-test-guard-operator-walkthrough-2"
+    }
+  },
+  {
+    "id": "relay-test-guard-operator-walkthrough-2",
+    "revision": "8025599cd6f89af8ee422fcdb546395c3bc29110",
+    "worker": "fresh low-effort Claude Code Haiku operator with a shell and no source access",
+    "coordinator": "relay coordinator",
+    "scope": "Repeat the same task after the help fix, also saying how to confirm the recipient is gone.",
+    "acceptance": "The earlier friction is gone, checked independently from the state folder and the session list.",
+    "state": "accepted",
+    "result": {
+      "revision": "8025599cd6f89af8ee422fcdb546395c3bc29110",
+      "verdict": "Completed without the earlier friction; two smaller points.",
+      "evidence": "Used the documented command, recovered from the refused second Start from the message, stopped (exit 0), confirmed with claude agents --json that the session was gone, knew the state was removed, and removed the work folder. Points: the help called stopped a session ID where Start printed a short ID; and there is no way to check that WorkDir is one the tool trusts.",
+      "limitations": "Claude kind only; no MCP face; a Haiku operator, not a person."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "Checked independently as before. The short ID was measured to be the first eight characters of the listed sessionId and the help says so at 0d92b86; the trust check is left open.",
+      "next": "Merge PR 54 after relay-test-guard-fix-verification-13."
+    }
+  },
+  {
+    "id": "relay-test-guard-fix-verification-13",
+    "revision": "0d92b861db3598cd5adb8e11edc51cbdf576a967",
+    "worker": "independent relay reviewer with a shell",
+    "coordinator": "relay coordinator",
+    "scope": "Verify the fix for relay-test-guard-fix-verification-12 and the help changes between 75ae5ae and this revision.",
+    "acceptance": "A .next file never outlives its state, the rename advice can only meet an interrupted swap, and the help matches the script's output.",
     "state": "assigned"
   }
 ]
