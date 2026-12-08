@@ -292,3 +292,32 @@ test("every peer result names the peer in its receipt, keeps ok strict and clean
     { run: async () => ({ code: null, timedOut: true, stdout: "", stderr: "relay receipt local-proof.lost\n" }) });
   assert.equal(lost.handle, "tower:local-proof.lost");
 });
+
+test("the peer's early receipt reaches this side while its relay is still running", async (t) => {
+  // Capture the command peerEffect would run over SSH, then run that generated
+  // code locally against a relay that prints its receipt and keeps working.
+  let command;
+  await peerEffect(config, "ping", { host: "tower", to: "00000000-0000-4000-8000-000000000001" }, {},
+    { run: async (c, args) => { command = args.at(-1); return { code: 0, stdout: "{}" }; } });
+  const code = Buffer.from(command.match(/Buffer\.from\('([A-Za-z0-9+/=]+)','base64'\)/)[1], "base64").toString("utf8");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "relay-bootstrap-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(dir, "cli.mjs"),
+    'process.stderr.write("relay receipt local-proof.early\\n"); setTimeout(() => {}, 20000);\n');
+  const local = code.replace(/^const A=.*?;\n/, `const A=${JSON.stringify({ dir, version: null, mode: "run" })};\n`);
+  assert.notEqual(local, code);
+  const { spawn } = await import("node:child_process");
+  const child = spawn(process.execPath, ["-e", local], { stdio: ["pipe", "pipe", "pipe"] });
+  t.after(() => child.kill());
+  child.stdin.end(JSON.stringify({ argv: ["ping", "x", "--json"] }));
+  const seen = await new Promise((resolve) => {
+    let stderr = "";
+    const timer = setTimeout(() => resolve(stderr), 8000);
+    child.stderr.on("data", (chunk) => {
+      stderr += chunk;
+      if (stderr.includes("local-proof.early")) { clearTimeout(timer); resolve(stderr); }
+    });
+  });
+  assert.equal(child.exitCode, null, "the relay was still running");
+  assert.match(seen, /relay receipt local-proof\.early/);
+});

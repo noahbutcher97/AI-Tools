@@ -70,7 +70,8 @@ export function relayBundle(dir = path.dirname(fileURLToPath(import.meta.url))) 
 }
 
 // Runs on the peer under its own node. Shipped as base64 so no shell between
-// here and there can reinterpret it.
+// here and there can reinterpret it. The relay's stderr passes straight through,
+// so a receipt it prints early still arrives if the call is cut short.
 function bootstrap(args) {
   const code = `const A=${JSON.stringify(args)};
 const fs=require("fs"),path=require("path"),cp=require("child_process");
@@ -78,7 +79,7 @@ const vf=path.join(A.dir,"relay-version.txt");
 if(A.mode==="run"){if(A.version&&(()=>{try{return fs.readFileSync(vf,"utf8").trim()}catch{return ""}})()!==A.version){process.stdout.write(JSON.stringify({needsSync:true}));process.exit(0);}
 let s="";process.stdin.setEncoding("utf8");process.stdin.on("data",d=>s+=d);
 process.stdin.on("end",()=>{const p=JSON.parse(s);if(!Array.isArray(p.argv)||!p.argv.every(a=>typeof a==="string"))throw new Error("bad argv");
-let out;try{out=cp.execFileSync(process.execPath,[path.join(A.dir,"cli.mjs"),...p.argv],{input:p.input,encoding:"utf8",maxBuffer:4194304});}catch(e){out=e.stdout||"";}process.stdout.write(out);});}
+let out;try{out=cp.execFileSync(process.execPath,[path.join(A.dir,"cli.mjs"),...p.argv],{input:p.input,encoding:"utf8",maxBuffer:4194304,stdio:["pipe","pipe","inherit"]});}catch(e){out=e.stdout||"";}process.stdout.write(out);});}
 else if(A.mode==="install"){let s="";process.stdin.setEncoding("utf8");process.stdin.on("data",d=>s+=d);
 process.stdin.on("end",()=>{const p=JSON.parse(s);fs.mkdirSync(A.dir,{recursive:true});
 for(const[n,b]of Object.entries(p.files)){if(!/^[A-Za-z0-9._-]+$/.test(n))throw new Error("bad name");fs.writeFileSync(path.join(A.dir,n),Buffer.from(b,"base64"));}
