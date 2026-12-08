@@ -3594,6 +3594,26 @@
     "coordinator": "relay coordinator",
     "scope": "Review the diff from 4e1a053 to this revision: the test-profile runner's private folder moved one level below the profile, and Disposable-Recipient.ps1, which starts and stops a disposable Claude or Codex recipient and undoes access rules added to the profile's top-level entries meanwhile.",
     "acceptance": "Stop removes only explicit rules added during the run and never a rule for the owner, SYSTEM or Administrators; it never follows a link or touches anything below a top-level entry; it stops only processes the recipient started; the runner still refuses a test root that others can write to; each finding fixed with a regression or declined with a reason.",
+    "state": "accepted",
+    "result": {
+      "revision": "4c1f6fcc64a7f7f33983829ee21c67568a1e521d",
+      "verdict": "Not ready: two blocking findings, three should-fix and seven nits.",
+      "evidence": "Read the diff, private-spool.ps1 and the Codex lock notes in client.mjs. Ran the guard and runner suites through the scratch-profile runner (9 tests, 8 passed, 1 skipped) and six probe scripts against temporary folders, a stand-in claude on PATH and the scratch profile only. Blocking: (1) an entry unreadable at Start was recorded as null and lost every rule but the trusted accounts' at Stop, measured; (2) Stop deleted every lock created during the run, including .coordination.lock and other sessions' locks, even when no recipient process was found, measured. Should fix: (3) Restore stopped at the first unreadable entry; (4) stderr from claude aborted Start and Stop under the Stop error preference, and a failed claude stop was reported as stopped; (5) a reused parent process ID could pull an unrelated process into the tree. Nits: (6) a recorded rule could be put back after a deliberate removal; (7) -ReportOnly on Stop still stops processes; (8) rewriting a top-level entry recomputes inherited rules below it; (9) concurrent changes by others are removed too; (10) on Linux the runner created runs before checking its parent; (11) cmd and TOML metacharacters in WorkDir, and a state file trusted unverified; (12) test gaps. Criterion 4 measured on Windows: write or modify on the middle folder is refused, read is accepted.",
+      "limitations": "No real Claude or Codex session, no Codex Start path, no real process ID reuse, no symbolic links (only junctions), no Linux."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "All twelve addressed at d41208b with tests. Findings 1 to 6, 10 and 11 fixed: unreadable entries are unknown and untouched; a lock is removed only if thread-shaped, new since Start, unheld after the stop and, if it has a rollout, begun in WorkDir, after measuring that a live Codex holds its lock open; per-entry restore with exit 1 on failure; native calls checked by exit code with the state written before launch; children must start after their parent and are killed only if their start time still matches; merges need equal flags and included rights; metacharacters refused and a state file owned by someone else refused. Findings 7, 8 and 9 are documented in the script's help. Each of the eight guard tests fails against 4c1f6fc, and mutations of the merge flags, rollout cwd, held check and pre-existing lock check each fail a test. Live repeats: a Codex recipient stopped with 26 processes ended, 9 grants removed, only its own lock removed and .coordination.lock kept; a Claude recipient answered and stopped cleanly.",
+      "next": "relay-test-guard-fix-verification"
+    }
+  },
+  {
+    "id": "relay-test-guard-fix-verification",
+    "revision": "d41208b25ecc0b19163939bf4644819e6ce523d2",
+    "worker": "independent relay reviewer with a shell",
+    "coordinator": "relay coordinator",
+    "scope": "Verify the fixes for relay-test-guard-review between 4c1f6fc and this revision.",
+    "acceptance": "Each finding fixed correctly or documented as stated, no new way for Stop to remove a rule, process or lock that is not the recipient's, and the guard and runner suites passing.",
     "state": "assigned"
   }
 ]
