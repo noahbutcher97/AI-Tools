@@ -26,14 +26,14 @@ function tmpdir() {
 }
 
 function invocation(overrides = {}) {
-  return buildDelegateInvocation({ targetName: "operationphoenix-b1", message: MESSAGE, nonce: NONCE, ...overrides });
+  return buildDelegateInvocation({ targetName: "samplegame-b1", message: MESSAGE, nonce: NONCE, ...overrides });
 }
 
 // ── Property 1: the prompt travels on stdin, never in argv ──
 
 test("the prompt is passed on stdin", () => {
   assert.equal(typeof invocation().stdin, "string");
-  assert.match(invocation().stdin, /operationphoenix-b1/);
+  assert.match(invocation().stdin, /samplegame-b1/);
 });
 
 test("the prompt never appears as a command-line argument", () => {
@@ -293,7 +293,7 @@ function claudeRegistry() {
     JSON.stringify({
       pid: 1000,
       sessionId: "sess-1000",
-      name: "operationphoenix-b1",
+      name: "samplegame-b1",
       cwd: "D:\\Work\\Alpha",
       status: "idle",
       statusUpdatedAt: NOW - 1000,
@@ -311,7 +311,7 @@ function emptyCodexHome() {
 
 function sendOptions(overrides = {}) {
   return {
-    to: "operationphoenix-b1",
+    to: "samplegame-b1",
     message: MESSAGE,
     claudeSessionsDir: claudeRegistry(),
     codexHome: emptyCodexHome(),
@@ -341,7 +341,7 @@ test("with the delegate enabled a claude target is relayed through it", async ()
 
   assert.equal(result.ok, true);
   assert.equal(calls.length, 1);
-  assert.match(calls[0].stdin, /operationphoenix-b1/);
+  assert.match(calls[0].stdin, /samplegame-b1/);
 });
 
 test("a delegate that does not confirm is a failure, not a success", async () => {

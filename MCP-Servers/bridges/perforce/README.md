@@ -7,7 +7,7 @@ Local stdio MCP bridge for Perforce workspace operations.
 - `P4PORT`: Perforce server, for example `ssl:perforce.example.com:1666`.
 - `P4USER`: Perforce username.
 - `P4CLIENT`: Perforce client/workspace name.
-- `P4DEPOT`: Depot path without leading slashes, for example `Project1/OnSight`.
+- `P4DEPOT`: Depot path without leading slashes, for example `Project1/SampleProject`.
 - `P4PASSWD`: optional secret. Prefer a cached `p4 login` ticket when possible.
 - `P4_ENABLE_ADMIN`: optional. Set to `true` to allow server-global admin **write** tools (`p4_group_set`) to execute. Defaults to `false` — admin writers stay discoverable but refuse to run.
 
@@ -63,7 +63,7 @@ Check out specific files for edit (direct checkout — file-driven, not state-dr
 
 ```text
 p4_edit({
-  files: ["//Project1/OnSight/Source/Foo.cpp", "//Project1/OnSight/Source/Bar.cpp"],
+  files: ["//Project1/SampleProject/Source/Foo.cpp", "//Project1/SampleProject/Source/Bar.cpp"],
   changelist: "12345"
 })
 ```
@@ -72,7 +72,7 @@ Preview which files `p4 edit` would open (dry run via `-n`):
 
 ```text
 p4_edit({
-  files: ["//Project1/OnSight/Source/Foo/..."],
+  files: ["//Project1/SampleProject/Source/Foo/..."],
   preview: true
 })
 ```
@@ -83,7 +83,7 @@ Open changes detected from workspace state directly into a changelist:
 
 ```text
 p4_reconcile({
-  path: "//Project1/OnSight/Source/...",
+  path: "//Project1/SampleProject/Source/...",
   preview: false,
   changelist: "12345"
 })
@@ -98,7 +98,7 @@ Move opened files into a numbered changelist:
 ```text
 p4_reopen({
   changelist: "12345",
-  files: ["//Project1/OnSight/Source/Foo.cpp"]
+  files: ["//Project1/SampleProject/Source/Foo.cpp"]
 })
 ```
 
@@ -107,7 +107,7 @@ Move opened files back to the default changelist:
 ```text
 p4_reopen({
   changelist: "default",
-  files: ["//Project1/OnSight/Source/Foo.cpp"]
+  files: ["//Project1/SampleProject/Source/Foo.cpp"]
 })
 ```
 
@@ -117,13 +117,13 @@ same call:
 ```text
 p4_reopen({
   filetype: "binary+l",
-  files: ["//Project1/OnSight/Content/Hero.uasset"]
+  files: ["//Project1/SampleProject/Content/Hero.uasset"]
 })
 
 p4_reopen({
   changelist: "12345",
   filetype: "text+w",
-  files: ["//Project1/OnSight/Source/Foo.cpp"]
+  files: ["//Project1/SampleProject/Source/Foo.cpp"]
 })
 ```
 
@@ -131,8 +131,8 @@ Preview a depot file move/rename:
 
 ```text
 p4_move({
-  source: "//Project1/OnSight/Source/OldName.cpp",
-  target: "//Project1/OnSight/Source/NewName.cpp"
+  source: "//Project1/SampleProject/Source/OldName.cpp",
+  target: "//Project1/SampleProject/Source/NewName.cpp"
 })
 ```
 
@@ -140,8 +140,8 @@ Actually open the file move:
 
 ```text
 p4_move({
-  source: "//Project1/OnSight/Source/OldName.cpp",
-  target: "//Project1/OnSight/Source/NewName.cpp",
+  source: "//Project1/SampleProject/Source/OldName.cpp",
+  target: "//Project1/SampleProject/Source/NewName.cpp",
   changelist: "12345",
   preview: false
 })
@@ -322,13 +322,13 @@ p4_copy({
 Print a text file at a specific revision:
 
 ```text
-p4_print({ path: "//Project1/OnSight/Source/Foo.cpp#42", quiet: true })
+p4_print({ path: "//Project1/SampleProject/Source/Foo.cpp#42", quiet: true })
 ```
 
 Print a binary file (returns JSON with base64 bytes — required for `.uasset`, `.umap`, compiled binaries, images):
 
 ```text
-p4_print({ path: "//Project1/OnSight/Content/MyAsset.uasset", binary: true })
+p4_print({ path: "//Project1/SampleProject/Content/MyAsset.uasset", binary: true })
 ```
 
 Binary mode auto-suppresses p4's text header, so the decoded base64 IS the file content. Cap is 50MB per call.
@@ -336,19 +336,19 @@ Binary mode auto-suppresses p4's text header, so the decoded base64 IS the file 
 Line-by-line blame:
 
 ```text
-p4_annotate({ path: "//Project1/OnSight/Source/Foo.cpp", followIntegrations: true })
+p4_annotate({ path: "//Project1/SampleProject/Source/Foo.cpp", followIntegrations: true })
 ```
 
 Translate depot ↔ workspace paths:
 
 ```text
-p4_where({ path: "//Project1/OnSight/Source/Foo.cpp" })
+p4_where({ path: "//Project1/SampleProject/Source/Foo.cpp" })
 ```
 
 What's synced in this workspace:
 
 ```text
-p4_have({ path: "//Project1/OnSight/Source/..." })
+p4_have({ path: "//Project1/SampleProject/Source/..." })
 ```
 
 ## Admin / Identity (read-only)

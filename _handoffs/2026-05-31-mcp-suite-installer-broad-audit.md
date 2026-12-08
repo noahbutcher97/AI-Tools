@@ -1,5 +1,7 @@
 # Handoff: MCP Suite installer broad audit
 
+> Identifiers in this record (projects, sites, servers, users, clients, issue keys and paths) were replaced with synthetic values on 2026-12-07 for the public repository. They do not name the observed locations.
+
 **Date**: 2026-05-31
 **Scope**: `Installers/MCP-Suite/`, `MCP-Servers/`, current workspace configs, and local `D:/DevTools/UEMCP`
 **Status**: Audit complete, implementation plan proposed
@@ -13,7 +15,7 @@ The Phase 1 observability slice from this audit was implemented in commit `19656
 
 The installer is useful and has several solid foundations: workspace-local config, secret split, merge-preserving writes for normal JSON, dependency bootstrapping, bridge validation, and guarded setup/post-setup script execution.
 
-The main problem is that the installer currently proves far less than it claims. The biggest risk is UEMCP: OperationPhoenix is configured to launch an old cached UEMCP server (`1.0.4`) while the deployed plugin and local UEMCP repo are `1.0.13`. Doctor reports only "enabled" and does not flag that mismatch. The central installer also runs UEMCP `sync-plugin.bat`, not the full `setup-uemcp.bat` path, so it does not perform every project setup step that the UEMCP repo's own setup script performs.
+The main problem is that the installer currently proves far less than it claims. The biggest risk is UEMCP: SampleGame is configured to launch an old cached UEMCP server (`1.0.4`) while the deployed plugin and local UEMCP repo are `1.0.13`. Doctor reports only "enabled" and does not flag that mismatch. The central installer also runs UEMCP `sync-plugin.bat`, not the full `setup-uemcp.bat` path, so it does not perform every project setup step that the UEMCP repo's own setup script performs.
 
 Before adding more client support or support claims, fix installer observability and UEMCP parity first. The correct next implementation slice is doctor/source-state hardening, not new features.
 
@@ -39,10 +41,10 @@ Evidence:
 - `Installers/MCP-Suite/Scripts/install.mjs:264-265` fetches latest GitHub release, or falls back to repo `HEAD`.
 - Current GitHub API check on 2026-05-31 returned `404` for `https://api.github.com/repos/noahbutcher97/UEMCP/releases/latest`.
 - Current GitHub default branch HEAD was `f8e33a1897b85c12ae324f74f57041a87c35e510` on `main`.
-- Current cache at `C:/Users/posne/AppData/Local/mcp-bridges/bridges/uemcp/remote/manifest.json` is UEMCP `1.0.4`, last written `2026-05-06`.
+- Current cache at `C:/Users/you/AppData/Local/mcp-bridges/bridges/uemcp/remote/manifest.json` is UEMCP `1.0.4`, last written `2026-05-06`.
 - Local `D:/DevTools/UEMCP/manifest.json` is `1.0.13`.
-- Deployed OperationPhoenix plugin marker is `manifestVersion: "1.0.13"`.
-- `D:/UnrealProjects/5.6/OperationPhoenix/.mcp.json` still launches `C:/Users/posne/AppData/Local/mcp-bridges/bridges/uemcp/remote/server/server.mjs` and records `bridges.uemcp.version = "1.0.4"`.
+- Deployed SampleGame plugin marker is `manifestVersion: "1.0.13"`.
+- `D:/UnrealProjects/5.6/SampleGame/.mcp.json` still launches `C:/Users/you/AppData/Local/mcp-bridges/bridges/uemcp/remote/server/server.mjs` and records `bridges.uemcp.version = "1.0.4"`.
 
 Impact:
 
@@ -68,7 +70,7 @@ Evidence:
 - `Installers/MCP-Suite/Scripts/install.mjs:1247-1257` runs `postSetup` after setting in-memory config.
 - `D:/DevTools/UEMCP/sync-plugin.bat:220-326` copies plugin source and writes a deploy marker.
 - `D:/DevTools/UEMCP/setup-uemcp.bat:407-452` additionally edits the target `.uproject` to add or enable `RemoteControl`, `PythonScriptPlugin`, and `GeometryScripting`, and removes stale `Blutility`.
-- Current `D:/UnrealProjects/5.6/OperationPhoenix/OnSight/OnSight.uproject` does not list `RemoteControl`, `PythonScriptPlugin`, or `GeometryScripting`.
+- Current `D:/UnrealProjects/5.6/SampleGame/SampleProject/SampleProject.uproject` does not list `RemoteControl`, `PythonScriptPlugin`, or `GeometryScripting`.
 
 Impact:
 
@@ -92,7 +94,7 @@ Evidence:
 
 - `Installers/MCP-Suite/Scripts/install.mjs:982-1001` only reports `.mcp.json` presence, layout, and enabled/absent/disabled per bridge.
 - It does not check server path existence, package deps, manifest version, config parse health beyond presence, secret presence, stale cache, remote source identity, Codex config, UEMCP plugin deploy, `.uproject` dependencies, or validation freshness.
-- Live doctor against OperationPhoenix reported UEMCP as `enabled` even though the configured UEMCP server cache is `1.0.4` and the deployed plugin is `1.0.13`.
+- Live doctor against SampleGame reported UEMCP as `enabled` even though the configured UEMCP server cache is `1.0.4` and the deployed plugin is `1.0.13`.
 - Live doctor against AI-Tools itself returned only "No .mcp.json found", with no suggestion of Codex config, global conflicts, or project-scoped state.
 
 Impact:
@@ -326,7 +328,7 @@ Results:
 - Discord tests: pass, 12 tests.
 - Otter tests: pass, 8 tests.
 - UEMCP server rotation: pass, 2201 assertions, 4 env/live-gated skips.
-- UEMCP `verify-deploy` for `.uemcp-targets.txt`: `ALL-SYNC` for the OperationPhoenix OnSight target.
+- UEMCP `verify-deploy` for `.uemcp-targets.txt`: `ALL-SYNC` for the SampleGame SampleProject target.
 
 Important limitation:
 
@@ -340,7 +342,7 @@ Implement an expanded `doctor` before changing install behavior.
 
 Acceptance:
 
-- It flags the current OperationPhoenix UEMCP mismatch: config version/server cache `1.0.4` vs deployed/local UEMCP `1.0.13`.
+- It flags the current SampleGame UEMCP mismatch: config version/server cache `1.0.4` vs deployed/local UEMCP `1.0.13`.
 - It reports whether each configured server path exists.
 - It reports whether Codex project config is present and whether it drifts from `.mcp.json`.
 - It reports UEMCP deploy marker, target `.uproject` dependency state, and server/plugin version alignment.
@@ -403,4 +405,4 @@ Acceptance:
 
 ## Recommended next task
 
-Start with Phase 1. Add doctor tests and implement expanded doctor state reporting. That gives us a safe way to prove every later installer fix, and it immediately catches the real UEMCP drift already present in OperationPhoenix.
+Start with Phase 1. Add doctor tests and implement expanded doctor state reporting. That gives us a safe way to prove every later installer fix, and it immediately catches the real UEMCP drift already present in SampleGame.

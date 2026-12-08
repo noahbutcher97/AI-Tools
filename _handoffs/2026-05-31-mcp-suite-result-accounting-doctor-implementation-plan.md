@@ -1,5 +1,7 @@
 # MCP Suite Result Accounting And Doctor Implementation Plan
 
+> Identifiers in this record (projects, sites, servers, users, clients, issue keys and paths) were replaced with synthetic values on 2026-12-07 for the public repository. They do not name the observed locations.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Status:** Implemented in commit `1965686` (`installer: add result accounting doctor`). This file is retained as the implementation plan and acceptance reference; unchecked task boxes below are historical plan text, not current open work.
@@ -1206,13 +1208,13 @@ cd D:\DevTools\AI-Tools\Installers\MCP-Suite\Scripts
 node --test doctor.test.mjs uemcp-doctor.test.mjs
 
 cd D:\DevTools\AI-Tools
-node Installers\MCP-Suite\Scripts\install.mjs --doctor --workspace=D:\UnrealProjects\5.6\OperationPhoenix
+node Installers\MCP-Suite\Scripts\install.mjs --doctor --workspace=D:\UnrealProjects\5.6\SampleGame
 ```
 
 Expected:
 
 - test files pass
-- OperationPhoenix doctor exits `1`
+- SampleGame doctor exits `1`
 - output includes `uemcp-version-mismatch`
 - output includes `uemcp-timeout-drift`
 - output includes `uemcp-needs-project-deps`
@@ -1468,10 +1470,10 @@ Run:
 
 ```powershell
 $paths = @(
-  'D:\UnrealProjects\5.6\OperationPhoenix\.mcp.json',
-  'D:\UnrealProjects\5.6\OperationPhoenix\.mcp.local.json',
-  'D:\UnrealProjects\5.6\OperationPhoenix\.codex\config.toml',
-  'D:\UnrealProjects\5.6\OperationPhoenix\OnSight\OnSight.uproject'
+  'D:\UnrealProjects\5.6\SampleGame\.mcp.json',
+  'D:\UnrealProjects\5.6\SampleGame\.mcp.local.json',
+  'D:\UnrealProjects\5.6\SampleGame\.codex\config.toml',
+  'D:\UnrealProjects\5.6\SampleGame\SampleProject\SampleProject.uproject'
 )
 $before = @{}
 foreach ($p in $paths) { if (Test-Path $p) { $before[$p] = (Get-Item $p).LastWriteTimeUtc } }
@@ -1485,7 +1487,7 @@ Expected: prints current timestamps.
 Run:
 
 ```powershell
-node Installers\MCP-Suite\Scripts\install.mjs --doctor --workspace=D:\UnrealProjects\5.6\OperationPhoenix
+node Installers\MCP-Suite\Scripts\install.mjs --doctor --workspace=D:\UnrealProjects\5.6\SampleGame
 $LASTEXITCODE
 ```
 
@@ -1595,7 +1597,7 @@ The implementation is complete only when:
 - malformed workspace MCP JSON is distinguishable from missing config
 - install/update selected-bridge failures affect the final exit code
 - non-secret receipts are written for real install/update attempts that reach mutation/result accounting
-- doctor is read-only and flags the live OperationPhoenix UEMCP mismatch
+- doctor is read-only and flags the live SampleGame UEMCP mismatch
 - all new and existing installer tests pass
 - syntax checks pass
 - no secrets are present in new tests, receipts, logs, or diffs

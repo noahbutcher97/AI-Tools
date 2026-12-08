@@ -17,7 +17,7 @@
         "Format: ssl:host:port (e.g., ssl:perforce.example.com:1666)",
         "Or just host:port for non-SSL connections."
       ],
-      "examplePlaceholder": "ssl:209.205.239.138:1666"
+      "examplePlaceholder": "ssl:perforce.example.com:1666"
     },
     {
       "name": "P4USER",
@@ -43,9 +43,9 @@
       "required": true,
       "instructions": [
         "The depot path your workspace lives under, without the leading //.",
-        "Example: 'Project1/OnSight' (which becomes //Project1/OnSight/...)."
+        "Example: 'Project1/SampleProject' (which becomes //Project1/SampleProject/...)."
       ],
-      "examplePlaceholder": "Project1/OnSight"
+      "examplePlaceholder": "Project1/SampleProject"
     },
     {
       "name": "P4PASSWD",

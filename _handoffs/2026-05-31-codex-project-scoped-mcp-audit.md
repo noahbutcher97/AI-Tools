@@ -1,5 +1,7 @@
 # Handoff: Codex project-scoped MCP support audit and implementation plan
 
+> Identifiers in this record (projects, sites, servers, users, clients, issue keys and paths) were replaced with synthetic values on 2026-12-07 for the public repository. They do not name the observed locations.
+
 **Date**: 2026-05-31
 **Bridge/Scope**: Cross-bridge audit for `MCP-Servers/`, installer config writers, and support claims
 **Status**: Audit complete, implementation plan proposed
@@ -51,7 +53,7 @@ Local CLI evidence:
 
 - `codex mcp add --help` has `--env` and `--url`, but no `--scope`.
 - `claude mcp add --help` has `--scope local|user|project`.
-- `C:\Users\posne\.codex\config.toml` currently has a global `[mcp_servers.perforce]`, so a project without `.codex/config.toml` can attach to global Perforce instead of workspace Perforce.
+- `C:\Users\you\.codex\config.toml` currently has a global `[mcp_servers.perforce]`, so a project without `.codex/config.toml` can attach to global Perforce instead of workspace Perforce.
 
 ## Current repo findings
 
@@ -251,11 +253,11 @@ Recommended generated TOML shape for co-located AI-Tools bridges:
 [mcp_servers.perforce]
 command = "node"
 args = ["D:/DevTools/AI-Tools/MCP-Servers/bridges/perforce/server.mjs"]
-cwd = "D:/UnrealProjects/5.6/OperationPhoenix"
+cwd = "D:/UnrealProjects/5.6/SampleGame"
 enabled = true
 
 [mcp_servers.perforce.env]
-PROJECT_ROOT = "D:/UnrealProjects/5.6/OperationPhoenix"
+PROJECT_ROOT = "D:/UnrealProjects/5.6/SampleGame"
 # END AI-Tools MCP Suite managed servers
 ```
 
@@ -265,17 +267,17 @@ Recommended generated TOML shape for UEMCP until it has a shared resolver:
 [mcp_servers.uemcp]
 command = "node"
 args = ["D:/DevTools/UEMCP/server/server.mjs"]
-cwd = "D:/UnrealProjects/5.6/OperationPhoenix"
+cwd = "D:/UnrealProjects/5.6/SampleGame"
 enabled = true
 
 [mcp_servers.uemcp.env]
-UNREAL_PROJECT_ROOT = "D:/UnrealProjects/5.6/OperationPhoenix/OnSight"
-UNREAL_PROJECT_NAME = "OnSight"
+UNREAL_PROJECT_ROOT = "D:/UnrealProjects/5.6/SampleGame/SampleProject"
+UNREAL_PROJECT_NAME = "SampleProject"
 UNREAL_TCP_PORT_CUSTOM = "55558"
 UNREAL_TCP_TIMEOUT_MS = "10000"
 UNREAL_RC_PORT = "30010"
 UNREAL_AUTO_DETECT = "true"
-PROJECT_ROOT = "D:/UnrealProjects/5.6/OperationPhoenix"
+PROJECT_ROOT = "D:/UnrealProjects/5.6/SampleGame"
 ```
 
 Conflict rule:
@@ -467,7 +469,7 @@ git diff --check
 Project smoke from a trusted workspace:
 
 ```powershell
-node D:\DevTools\AI-Tools\Installers\MCP-Suite\Scripts\install.mjs --doctor --workspace=D:/UnrealProjects/5.6/OperationPhoenix
+node D:\DevTools\AI-Tools\Installers\MCP-Suite\Scripts\install.mjs --doctor --workspace=D:/UnrealProjects/5.6/SampleGame
 codex mcp list
 codex mcp get perforce
 ```

@@ -1,10 +1,12 @@
 # Cross-Agent Relay - Design
 
+> Identifiers in this record (projects, sites, servers, users, clients, issue keys and paths) were replaced with synthetic values on 2026-12-07 for the public repository. They do not name the observed locations.
+
 Date: 2026-08-23
 Status: Units 1-5 delivered. Sections 4.4a-4.4c revised 2026-08-26 and not
 yet re-reviewed. Individual sections carry their own correction dates; the
 date above is the document's, not each claim's.
-Authors: Claude (session operationphoenix-b1), with later sections and the
+Authors: Claude (session samplegame-b1), with later sections and the
 2026-08-26 corrections by other sessions. Attribution matters here only
 because a reader should not assume one pair of eyes checked all of it.
 
@@ -14,7 +16,7 @@ Give any agent session on this machine the ability to (a) discover the other
 agent sessions, (b) read what they are doing at a useful altitude, and
 (c) inject a prompt into them, across both Claude Code and Codex.
 
-The tool is machine-global infrastructure, not an OnSight artifact. It works in
+The tool is machine-global infrastructure, not an SampleProject artifact. It works in
 any project. Workspace is a default filter, never an architectural boundary.
 
 ## 2. Non-goals
@@ -90,14 +92,14 @@ auth secret; this design never reads it.
 
 ### 3.2 Native Claude delivery wakes idle sessions
 
-Session `operationphoenix-17` had been idle since 2026-08-22 19:23:45.
+Session `samplegame-17` had been idle since 2026-08-22 19:23:45.
 
 ```
 12:05:35  idle -> busy   (SendMessage arrives)
 12:05:48  busy -> idle   (processed, 13s)
 ```
 
-Confirmed again against `operationphoenix-ea` (idle ~20h) via the delegate
+Confirmed again against `samplegame-ea` (idle ~20h) via the delegate
 path in 3.4. Delivery wakes a fully idle session with no human input.
 
 ### 3.3 Codex thread storage
@@ -397,7 +399,7 @@ live before treating any result as evidence**, because on Windows the usual
 "change the config and restart" loop is not actually available, and a test run
 after an edit is very likely testing the old value.
 
-**To resume this test** (deferred 2026-08-24 until the busy OperationPhoenix
+**To resume this test** (deferred 2026-08-24 until the busy SampleGame
 session reaches a pause):
 
 1. `codex app-server daemon restart` — Unix only; see above
@@ -604,7 +606,7 @@ Measured 2026-08-23 while building Unit 1, from cwd `D:\DevTools\AI-Tools`.
 
 An earlier claim that `ListAgents` is workspace-scoped was **investigated and
 retracted**. It is not: a call from `D:\DevTools\AI-Tools` returned three peers
-all sitting in `D:\UnrealProjects\5.6\OperationPhoenix`, which was every other
+all sitting in `D:\UnrealProjects\5.6\SampleGame`, which was every other
 entry in the registry at that moment. The original observation was a single
 negative taken seconds before the absent session had registered.
 
@@ -1137,7 +1139,7 @@ The change a Codex sender's envelope shows, which is the point of the work:
 
 ```
 before:  From: not stated by the sender. No reply address is available.
-after:   From: 01a03ec6-... (codex, D:\UnrealProjects\5.6\OperationPhoenix)
+after:   From: 01a03ec6-... (codex, D:\UnrealProjects\5.6\SampleGame)
          — VERIFIED. Relay read this from metadata the host attached to
          this call, not from anything the sender supplied...
          To reply: relay_send to "01a03ec6-...".

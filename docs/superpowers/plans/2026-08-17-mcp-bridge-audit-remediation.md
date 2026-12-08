@@ -1,8 +1,10 @@
 # MCP Bridge Audit Remediation — Implementation Plan
 
+> Identifiers in this record (projects, sites, servers, users, clients, issue keys and paths) were replaced with synthetic values on 2026-12-07 for the public repository. They do not name the observed locations.
+
 **Date**: 2026-08-17
 **Source**: Cross-surface consistency audit (Jira / Confluence / Miro / Otter / Perforce / source / local docs)
-run against the OnSight + Operation-Phoenix workspace. Three passes, several hundred tool calls.
+run against the SampleProject + Sample-Game workspace. Three passes, several hundred tool calls.
 **Scope of this plan**: Items 1–6 of the audit's 11-item list (the P0 and P1 blocks). Items 7–11 are
 recorded at the end as deferred, not dropped.
 **Status**: Verified, designed, NOT yet implemented.
@@ -22,9 +24,9 @@ V18 evidence behind them.
 
 | Task | State | Evidence |
 |---|---|---|
-| **5 — `p4_changes(allUsers)`** | **DONE** | Suite 131 → 137 green. Live: returns `jshaun@OA_Hook_DT` CL 3564; default path byte-identical; `allUsers`+`user` rejected with `isError`. |
-| **4 — shelves** | **DONE** | Suite → 148 green. Live: `p4_shelves(allUsers)` returns CL 3553 with **55 files** in one call across `noah`/`jshaun`/`klara`; `p4_describe(shelved)` yields 55 vs 0 without. |
-| **1 — `jira_validate_keys`** | **DONE** | Atlassian bridge went from 0 to 15 tests. Live: the audit's own key set returns `OA-829 → exists_not_searchable`, four keys `not_found_or_no_permission`, `OA-808 → exists`. |
+| **5 — `p4_changes(allUsers)`** | **DONE** | Suite 131 → 137 green. Live: returns `teammate@teammate_ws` CL 3564; default path byte-identical; `allUsers`+`user` rejected with `isError`. |
+| **4 — shelves** | **DONE** | Suite → 148 green. Live: `p4_shelves(allUsers)` returns CL 3553 with **55 files** in one call across `dev`/`teammate`/`klara`; `p4_describe(shelved)` yields 55 vs 0 without. |
+| **1 — `jira_validate_keys`** | **DONE** | Atlassian bridge went from 0 to 15 tests. Live: the audit's own key set returns `SG-829 → exists_not_searchable`, four keys `not_found_or_no_permission`, `SG-808 → exists`. |
 | **9 — shared list envelope** | **DONE** | `toolListResult` in `lib/`, 12 tests. `isLast` required; `total` never derived from page length; truncated-and-last rejected. |
 | **6 — Confluence pagination** | **DONE** | Live on `PO`: page 1 count 100 `isLast:false`, page 2 count 61 `isLast:true`. |
 | **8 — `confluence_list_spaces`** | **DONE** | Live: `PO` (type `collaboration`) now appears; type filter passes through; `limit`/`start` honored. |
@@ -41,8 +43,8 @@ rather than counted as clean:
   instance to test against (V6, V20: the API answers 404 for unreadable issues, and there is a single
   project). `no_permission` and `moved` are implemented defensively and documented in the tool's own
   response legend as unexercised. Live and deleted keys are both verified.
-- **Task 4** asks for shelves "across all clients". Verified across three (`noah_OperationPhoenix`,
-  `OA_Hook_DT`, `KLaw_OperationPh`) — but the sweep is bounded by the configured depot, which is why
+- **Task 4** asks for shelves "across all clients". Verified across three (`dev_SampleGame`,
+  `teammate_ws`, `KLaw_OperationPh`) — but the sweep is bounded by the configured depot, which is why
   the response carries `depotScope`. Shelves in other depots remain out of range by design.
 
 ### Item 3(b) — resolved as NOT ACHIEVABLE
@@ -99,7 +101,7 @@ Implementation notes worth carrying forward:
   depend on it. Only the new `allUsers` path returns the `scope`/`warning` JSON wrapper. Since no
   existing caller passes `allUsers`, this honors the scope convention while breaking nothing.
 - **`depotScope` added to `p4_shelves`.** Live checking showed the sweep inspects 7 changelists while
-  the server has 16 pending, because the bridge is scoped to `//Project1/Operation-Phoenix/...`.
+  the server has 16 pending, because the bridge is scoped to `//Project1/Sample-Game/...`.
   `isLast: true` was therefore true-but-misleading. The response now names its depot boundary so a
   caller cannot read it as server-wide. **This is the audit's own cross-cutting principle catching a
   defect inside the audit's own fix.**
@@ -115,7 +117,7 @@ before touching the untested Atlassian monolith.
 
 The audit's item 2 (`jira_search` returns 410) is a false finding that has been circulating in this
 repo since 2026-05-06. It was diagnosed once from the consumer side, written into
-`_handoffs/2026-05-06-jira-wiring-fix.md`, propagated into five Operation-Phoenix skills and one
+`_handoffs/2026-05-06-jira-wiring-fix.md`, propagated into five Sample-Game skills and one
 memory entry — and **never verified against the bridge**. It is not reproducible today (see
 Verification Log, V4).
 
@@ -147,14 +149,14 @@ Neither is in scope. Do not modify them under this plan.
 
 | Workspace | `.mcp.json` entries pointing at this repo |
 |---|---|
-| `D:/UnrealProjects/5.6/OperationPhoenix` | `atlassian`, `perforce`, `miro` |
-| `D:/UnrealProjects/5.6/OnSight` | `perforce` |
+| `D:/UnrealProjects/5.6/SampleGame` | `atlassian`, `perforce`, `miro` |
+| `D:/UnrealProjects/5.6/SampleProject` | `perforce` |
 
 All entries are `node D:/DevTools/AI-Tools/MCP-Servers/bridges/<name>/server.mjs`. There is no
 installed copy, no package version, and no pin. **Every edit to this repo ships to those workspaces
 on their next client restart.** This is the single most important constraint on the work.
 
-`BreakOut2025` consumes the Perforce bridge too but is blocked on a separate BKGDev login and is
+`SampleArcade` consumes the Perforce bridge too but is blocked on a separate BKGDev login and is
 not currently wired.
 
 ### V3 — Test baseline `VERIFIED`
@@ -175,9 +177,9 @@ Three shapes were run through the live bridge over stdio, all returning HTTP 200
 
 | Query | Result |
 |---|---|
-| `project = OA ORDER BY created DESC`, `maxResults=2` | 200, issues returned, `isLast: false` |
+| `project = SG ORDER BY created DESC`, `maxResults=2` | 200, issues returned, `isLast: false` |
 | 20-key `key in (...)`, `maxResults=100` (audit's shape) | 200, **20 of 20 keys returned**, `isLast: true` |
-| `key in (OA-829,OA-808)` | 200, `OA-808` returned |
+| `key in (SG-829,SG-808)` | 200, `SG-808` returned |
 
 The current code at `atlassian/server.mjs:128-130` calls `/rest/api/3/search/jql` with the default
 **GET** method. GET on that path works. The handoff's root cause ("the endpoint is POST-only; GET
@@ -188,37 +190,37 @@ returns 410") is **wrong or has been overtaken by an Atlassian change**.
 ### V5 — Item 1 reproduces, but the mechanism is not what the audit inferred `VERIFIED`
 
 The audit inferred that keys absent from a bulk `key in (...)` result were deleted, and found that
-inference wrong for `OA-829`. Confirmed, and the actual cause is a third failure mode that neither
+inference wrong for `SG-829`. Confirmed, and the actual cause is a third failure mode that neither
 the audit nor the initial design anticipated.
 
 ```
-key in (OA-829)                      -> issues: []          (no error, isLast: true)
-key in (OA-829,OA-808)               -> only OA-808         (OA-829 silently absent)
-key in (OA-829,OA-761,OA-767,
-        OA-774,OA-832)               -> issues: []          (no error, isLast: true)
+key in (SG-829)                      -> issues: []          (no error, isLast: true)
+key in (SG-829,SG-808)               -> only SG-808         (SG-829 silently absent)
+key in (SG-829,SG-761,SG-767,
+        SG-774,SG-832)               -> issues: []          (no error, isLast: true)
 
-GET /rest/api/3/issue/OA-829         -> 200, live issue
-                                        id 15104, project OA (Optimum-Athena),
+GET /rest/api/3/issue/SG-829         -> 200, live issue
+                                        id 15104, project SG (Example-Site),
                                         type Engineering, status "To Do",
                                         priority Highest,
                                         summary "Input Buffer - P0 combat input queuing"
 
 id = 15104                           -> issues: []
-project = OA AND key = OA-829        -> issues: []
-project = OA AND summary ~ "Input Buffer"  -> returns OA-753, OA-342, OA-337 — NOT OA-829
+project = SG AND key = SG-829        -> issues: []
+project = SG AND summary ~ "Input Buffer"  -> returns SG-753, SG-342, SG-337 — NOT SG-829
 ```
 
-**OA-829 is absent from Jira's search index entirely** — unreachable by key, by id, and by text —
+**SG-829 is absent from Jira's search index entirely** — unreachable by key, by id, and by text —
 while fully alive over REST. It is not deleted, not moved, and not permission-restricted.
 
 This strengthens the case for the audit's preferred fix (a): a per-key `GET /issue/{key}` fan-out is
-the *only* route that sees this issue. A JQL-diffing approach (option b) would report `OA-829` as
+the *only* route that sees this issue. A JQL-diffing approach (option b) would report `SG-829` as
 missing and be wrong in exactly the way that started this.
 
 ### V6 — `no_permission` is NOT reliably distinguishable from `not_found` `VERIFIED`
 
 ```
-GET /rest/api/3/issue/OA-761
+GET /rest/api/3/issue/SG-761
   -> HTTP 404
      {"errorMessages":["Issue does not exist or you do not have permission to see it."],"errors":{}}
 ```
@@ -232,27 +234,27 @@ See Task 1 for the revised vocabulary.
 
 ```
 $ p4 changes -s pending -m 5
-Change 3564 ... by jshaun@OA_Hook_DT *pending* 'OA-909 safety shelf: full recon'
-Change 3553 ... by noah@noah_OperationPhoenix *pending* ...
+Change 3564 ... by teammate@teammate_ws *pending* 'SG-909 safety shelf: full recon'
+Change 3553 ... by dev@dev_SampleGame *pending* ...
 ...
 
-$ p4 changes -s pending -m 5 -u noah
+$ p4 changes -s pending -m 5 -u dev
   (3564 absent — confirms the -u filter is what hides cross-user work)
 
 $ p4 changes -s pending -m 5 //Project1/...
   (3564 still present — depot-root scoping does NOT re-apply a user filter)
 
 $ p4 describe -S -s 3564
-Change 3564 by jshaun@OA_Hook_DT on 2026/08/12 14:08:38 *pending*
-        OA-909 safety shelf: full reconnect chain working state ... Not for submit.
+Change 3564 by teammate@teammate_ws on 2026/08/12 14:08:38 *pending*
+        SG-909 safety shelf: full reconnect chain working state ... Not for submit.
 Shelved files ...
-... //Project1/Operation-Phoenix/.../OSRejoinSave.cpp#1 add
+... //Project1/Sample-Game/.../OSRejoinSave.cpp#1 add
     (9 shelved file lines)
 ```
 
 Both capabilities work at the CLI and are compatible with the bridge's existing argument
 construction (`buildChangesArgs` appends `-m <max> <depotRoot>`). `p4` is authenticated as
-`noah` / client `noah_OperationPhoenix`.
+`dev` / client `dev_SampleGame`.
 
 Note: CL 3564 is a cross-user pending shelf that the default `p4_changes` call cannot see — the
 exact class of finding the audit's process rule requires.
@@ -283,7 +285,7 @@ be signed off. `OPEN` — see Open Questions.
 
 Skills referencing each tool, counted across all three consumer workspaces:
 
-| Tool | OperationPhoenix | OnSight | BreakOut2025 | Total | Returns |
+| Tool | SampleGame | SampleProject | SampleArcade | Total | Returns |
 |---|---|---|---|---|---|
 | `p4_changes` | 14 | 8 | 1 | **23** | raw CLI text |
 | `p4_describe` | 12 | 9 | 2 | **23** | raw CLI text |
@@ -361,7 +363,7 @@ envelope at all — no total, no cursor, no isLast. It is the strongest argument
 
 ### V19 — Task 6 acceptance demonstrated end-to-end `VERIFIED`
 
-Space `PO` ("Project OnSight"), 161 pages, via v1 with `start`:
+Space `PO` ("Project SampleProject"), 161 pages, via v1 with `start`:
 
 | call | start | limit | size | `_links.next` | implies |
 |---|---|---|---|---|---|
@@ -374,7 +376,7 @@ link. Task 6 is fully specified and demonstrable.
 
 ### V20 — `moved` is unreachable on this instance; 403 is not reproducible `VERIFIED`
 
-`jira_list_projects` returns exactly **one** project: `OA` ("Optimum-Athena"). With a single project,
+`jira_list_projects` returns exactly **one** project: `SG` ("Example-Site"). With a single project,
 cross-project key moves cannot occur, so the `moved` verdict has no reachable test case here — it is
 not merely untested, it is currently impossible to trigger.
 
@@ -391,13 +393,13 @@ Sweeping `p4 describe -S -s` across the 20 most recent pending changelists:
 
 | CL | shelved files | owner |
 |---|---|---|
-| **3553** | **55** | `noah@noah_OperationPhoenix` |
+| **3553** | **55** | `dev@dev_SampleGame` |
 | 1565 | 33 | — |
 | 2848 | 12 | — |
-| 3564 | 9 | `jshaun@OA_Hook_DT` |
+| 3564 | 9 | `teammate@teammate_ws` |
 | 3057 | 9 | — |
 
-The 55-file shelf is **CL 3553**, and it belongs to `noah`, not a teammate. Revision 2's retraction of
+The 55-file shelf is **CL 3553**, and it belongs to `dev`, not a teammate. Revision 2's retraction of
 the CL 3564 guess (V11) was correct.
 
 Incidentally this validates Task 4's cost model: ~20 pending changelists means ~20 `describe` calls,
@@ -405,7 +407,7 @@ so the N+1 concern is real but bounded — bounded concurrency plus a cap is suf
 
 ### V23 — Blast radius re-checked across EVERY workspace, including local overrides `VERIFIED`
 
-Revision 2's V9 measured only OperationPhoenix, OnSight and BreakOut2025. Five `.mcp.json` files
+Revision 2's V9 measured only SampleGame, SampleProject and SampleArcade. Five `.mcp.json` files
 exist under `D:/UnrealProjects`; the other two were never opened, and `.mcp.local.json` overrides —
 where an extra registration would most plausibly hide — were never enumerated at all. Since V9 is the
 sole basis for the claim that the approved breaking change is cheap, this was a real gap.
@@ -413,18 +415,18 @@ sole basis for the claim that the approved breaking change is cheap, this was a 
 | Workspace | file | bridge servers wired |
 |---|---|---|
 | `5.3/hijack_prototype` | `.mcp.json` | uemcp only |
-| `5.6/KatanaCombat` | `.mcp.json` | uemcp only |
+| `5.6/SampleCombat` | `.mcp.json` | uemcp only |
 | `5.6/MotionMatching_Demo` | `.mcp.json` | uemcp only |
-| `5.6/OnSight` | `.mcp.json` | uemcp, **perforce** |
-| `5.6/OperationPhoenix` | `.mcp.json` | uemcp, **atlassian, perforce, miro** |
-| `5.6/OperationPhoenix` | `.mcp.local.json` | **none** (credential overrides only) |
-| `5.6/BreakOut2025` | — | no `.mcp.json` |
+| `5.6/SampleProject` | `.mcp.json` | uemcp, **perforce** |
+| `5.6/SampleGame` | `.mcp.json` | uemcp, **atlassian, perforce, miro** |
+| `5.6/SampleGame` | `.mcp.local.json` | **none** (credential overrides only) |
+| `5.6/SampleArcade` | — | no `.mcp.json` |
 
 **V9's table is complete.** No additional workspace consumes `atlassian` or `miro`.
 
 A consumer sweep with **no file-type filter** (Revision 2's used `--include=*.md,*.json,*.mjs,*.js`,
 missing `.py`/`.ps1`/`.yaml`/agent+hook definitions) across all three consuming workspaces found
-exactly one hit: `OperationPhoenix/.claude/skills/knowledge-drift-audit/SKILL.md`, which uses
+exactly one hit: `SampleGame/.claude/skills/knowledge-drift-audit/SKILL.md`, which uses
 `miro_get_connectors` — already counted in V9. **No previously-unknown consumers exist.**
 
 ### V24 — Task 8's design assumption holds `VERIFIED`
@@ -449,14 +451,14 @@ endpoints carry ids but no content — is structural and independently true.)
 
 ### V11 — The audit's "55-file shelf" was not located `VERIFIED (negative)`
 
-CL 3564 (`jshaun@OA_Hook_DT`, "OA-909 safety shelf") carries **9** shelved files, not 55. Revision 1
+CL 3564 (`teammate@teammate_ws`, "SG-909 safety shelf") carries **9** shelved files, not 55. Revision 1
 of this plan speculated that 3564 was the audit's unregistered shelf; that speculation is
 **retracted**. The 55-file shelf may be a different changelist or a different client. This does not
 affect Tasks 4 or 5, whose capability is verified independently (V7).
 
 ### V12 — The `jira_search` migration list inherited from the 2026-05-06 handoff is stale `VERIFIED`
 
-The handoff names five Operation-Phoenix skills carrying the `jira_request` 410 workaround.
+The handoff names five Sample-Game skills carrying the `jira_request` 410 workaround.
 All five files exist. **None contains the workaround.**
 
 | Skill | `search/jql` refs | `jira_search` refs | 410 notes |
@@ -469,7 +471,7 @@ All five files exist. **None contains the workaround.**
 
 They already call `jira_search` directly. **Task 2's skill-revert step is deleted — it is work that
 does not need doing.** The memory file
-`.../D--UnrealProjects-5-6-OperationPhoenix/memory/reference_jira_search_410_workaround.md` **does**
+`.../D--UnrealProjects-5-6-SampleGame/memory/reference_jira_search_410_workaround.md` **does**
 still exist and should be retired.
 
 ### V13 — NEW BUG: `confluence_list_spaces` hides the primary project space `VERIFIED`
@@ -480,7 +482,7 @@ Not in the audit. Higher impact than item 6.
 GET /wiki/rest/api/space?limit=100  ->  size: 25, no _links.next   (25 is the true total)
 space types present: collaboration: 1, global: 1, personal: 23
 
-/wiki/rest/api/space/PO -> key "PO", name "Project OnSight", type "collaboration", status "current"
+/wiki/rest/api/space/PO -> key "PO", name "Project SampleProject", type "collaboration", status "current"
 PO holds 161 pages — the largest space on the instance.
 ```
 
@@ -510,7 +512,7 @@ status is unknown, reported as if it were checked.
 
 ### V16 — Scale of the Jira index anomaly, measured `VERIFIED`
 
-Sampled the contiguous range `OA-820`..`OA-845` (26 keys), comparing JQL visibility against `GET`:
+Sampled the contiguous range `SG-820`..`SG-845` (26 keys), comparing JQL visibility against `GET`:
 
 | | count | keys |
 |---|---|---|
@@ -553,7 +555,7 @@ What changed after checking Revision 1's claims against evidence:
 | 12 | Item 6 acceptance undemonstrable | V19 | Demonstrated end-to-end on `PO` (100 + 61, `next` flips) |
 | 13 | `moved` needs testing | V20 | Unreachable — one project on the instance |
 | 14 | Miro has no completeness signal | V18 | Miro supplies a real `total` **and** cursor; `miro_get_connectors` supplies neither |
-| 15 | 55-file shelf unlocated | V21 | CL 3553, owned by `noah` |
+| 15 | 55-file shelf unlocated | V21 | CL 3553, owned by `dev` |
 | 16 | Deferred item 8 premise assumed | V22 | Did not reproduce on the board tested; board unidentified |
 
 ---
@@ -566,7 +568,7 @@ Settled with the requester before implementation:
 2. **Structure**: extract `client.mjs` + `client.test.mjs` for `atlassian` and `miro`, matching the
    existing `perforce`/`otter` precedent. New logic must be unit-testable against a mocked `fetch`.
 3. **Response shape**: clean envelope (`{total, isLast, items}`) on list endpoints, accepting
-   breakage, **paired with** a downstream migration handoff instructing Operation-Phoenix agents to
+   breakage, **paired with** a downstream migration handoff instructing Sample-Game agents to
    update every affected skill. Per V9 the realised breakage is near zero, but the handoff is still
    written and lists verified call sites only.
 
@@ -639,11 +641,11 @@ the whole point of the tool.
 | `not_found_or_no_permission` | GET 404 | **Renamed.** Jira conflates these (V6); a `no_permission` verdict would be a fabrication. |
 | `no_permission` | GET 403 | Emitted only if Jira genuinely returns 403. Retained because it costs nothing. |
 | `moved` | GET 200 **and** `response.key !== requestedKey` | **Unreachable here (V20)** — one project on the instance, so no cross-project moves. Keep as a defensive two-line check; document as unexercised. |
-| `exists_not_searchable` | GET 200 **and** a follow-up `key = X` JQL probe returns empty | **New.** This is the OA-829 class (V5) — the actual bug. Gated behind `checkSearchable` since it doubles the call count. |
+| `exists_not_searchable` | GET 200 **and** a follow-up `key = X` JQL probe returns empty | **New.** This is the SG-829 class (V5) — the actual bug. Gated behind `checkSearchable` since it doubles the call count. |
 | `rate_limited` | 429 after bounded retries | **New, per V15.** Status unknown — must not read as absent. |
 | `error` | any other failure | Carries the status. Never silently folded into "missing". |
 
-**`checkSearchable` default — decision required.** The OA-829 class (V5) is the failure that
+**`checkSearchable` default — decision required.** The SG-829 class (V5) is the failure that
 motivated this entire work item, yet gating its detection behind an opt-in flag means the default
 call does not detect it. Options: default it ON (2x calls, catches the real bug by default), or
 default OFF and have the tool's description state plainly that `exists` does not imply
@@ -652,7 +654,7 @@ asking to validate keys is by definition doing reference integrity.
 
 **Non-goal**: the audit's fallback option (b) — diffing requested vs returned keys inside
 `jira_request` for any `key in (...)` query — is explicitly **not** built. It requires sniffing
-arbitrary JQL (case variants, quoting, mixed clauses), and per V5 it would misreport `OA-829`.
+arbitrary JQL (case variants, quoting, mixed clauses), and per V5 it would misreport `SG-829`.
 
 ### Tests (`client.test.mjs`, mocked `fetch`)
 
@@ -677,12 +679,12 @@ omission for deletion — because omission is impossible: `results` is always th
 1. Update `_handoffs/2026-05-06-jira-wiring-fix.md`: mark **NOT REPRODUCIBLE as of 2026-08-17**,
    record the three verified query shapes, and state that the POST patch it proposes must **not** be
    applied blind.
-2. ~~Revert five Operation-Phoenix skills off the workaround.~~ **DELETED per V12** — all five
+2. ~~Revert five Sample-Game skills off the workaround.~~ **DELETED per V12** — all five
    already call `jira_search` directly and carry no 410 notes. The handoff's migration list described
    work that was either already done or never needed. No downstream skill change is required.
 
 3. Flag for deletion: memory
-   `C:/Users/posne/.claude/projects/D--UnrealProjects-5-6-OperationPhoenix/memory/reference_jira_search_410_workaround.md`
+   `C:/Users/you/.claude/projects/D--UnrealProjects-5-6-SampleGame/memory/reference_jira_search_410_workaround.md`
    (confirmed still present).
 
 **Lesson to record in the handoff**: the 410 claim survived three months and propagated into a repo
@@ -777,7 +779,7 @@ scope — recorded so it is a choice, not an oversight.
 - shelved-file parser extracts path + revision + action from real `p4 describe -S -s` output
   (fixture captured from CL 3564, V7)
 - a changelist with no shelved files yields an empty list, not a parse error
-- `p4_shelves` reports `scope: "all-users"` vs `scope: "user:noah"` correctly
+- `p4_shelves` reports `scope: "all-users"` vs `scope: "user:dev"` correctly
 
 ### Acceptance
 
@@ -814,7 +816,7 @@ to `p4_shelves` only — that was an inconsistency, not a design.
 
 - `allUsers: true` with no user/client omits `-u` entirely
 - `allUsers: true` still appends `-m <max> <depotRoot>` (V7: scoping does not re-apply a user filter)
-- `allUsers: true` + `user: "noah"` throws
+- `allUsers: true` + `user: "dev"` throws
 - existing default-user behavior is unchanged when `allUsers` is absent — **regression guard for the
   23 consuming skills**
 
@@ -886,7 +888,7 @@ Three changes:
 ### Acceptance
 
 Enumerating spaces cannot omit a space type the caller did not know to ask for, and the response says
-whether it is complete. Verifiable today: `PO` / "Project OnSight" must appear.
+whether it is complete. Verifiable today: `PO` / "Project SampleProject" must appear.
 
 ---
 
@@ -922,7 +924,7 @@ makes the audit's cross-cutting principle durable instead of a one-pass cleanup;
 
 **File**: `_handoffs/2026-08-17-bridge-audit-remediation-downstream.md`
 
-Written for the Operation-Phoenix agents. Contents:
+Written for the Sample-Game agents. Contents:
 
 - The five skills to revert off the `jira_search` workaround (Task 2), with the note that the 410 was
   never real.
@@ -986,13 +988,13 @@ My first pass reported this item as "did not reproduce" — that was the wrong b
 link objects are rare — a 30-issue sweep found 88 links and **zero** dangling.
 
 The audit's actual finding was different: a live ticket whose **description hyperlinks** two deleted
-keys (`OA-928`, `OA-937` — both confirmed 404 again here). Those are plain text inside the
+keys (`SG-928`, `SG-937` — both confirmed 404 again here). Those are plain text inside the
 description, not link objects, and **this tool does not detect them.** The response says so in a
 `scopeNote`. Detecting that class means extracting keys from body text and passing them to
 `jira_validate_keys`.
 
 Sources are resolved per key rather than by a bulk query, for the same reason `validateKeys` is —
-confirmed live, where `OA-829` (unindexed) returned its link correctly and a bulk query would have
+confirmed live, where `SG-829` (unindexed) returned its link correctly and a bulk query would have
 dropped it.
 
 ### Pre-merge review — what it caught
@@ -1077,7 +1079,7 @@ All blocking unknowns were closed before lock-in. What remains is listed with it
 
 1. ~~`moved` verdict~~ **RESOLVED (V20)** — one project on the instance, so moves are unreachable.
    Implemented defensively, documented as unexercised. Same for `no_permission` / 403 (V6, V20).
-2. ~~Item 6 acceptance is undemonstrable.~~ **RESOLVED (V13).** Space `PO` ("Project OnSight") holds
+2. ~~Item 6 acceptance is undemonstrable.~~ **RESOLVED (V13).** Space `PO` ("Project SampleProject") holds
    **161 pages** — above the 100 limit — so end-to-end enumeration is directly demonstrable. `MFS`
    was a red herring: it is the only `global` space and holds 0 pages, which is why Revision 1
    could not find content. Acceptance test: enumerate `PO` to completion across two pages and assert
@@ -1086,7 +1088,7 @@ All blocking unknowns were closed before lock-in. What remains is listed with it
    and it cannot be closed before the passthrough exists (settling it is the passthrough's first use).
    Evidence is strongly negative: `isSupported: false`, no `data` field (V17). Expected outcome: not
    achievable. Not a blocker for starting — Task 3(a) is well-defined regardless.
-4. **Why is OA-829 unindexed (V5, V16)?** Out of scope for the bridge fix, but it is a live
+4. **Why is SG-829 unindexed (V5, V16)?** Out of scope for the bridge fix, but it is a live
    Highest-priority ticket invisible to every JQL query — about 1 in 21 live issues sampled. A real
    problem for the team independent of tooling. Worth raising with a Jira admin; a project reindex is
    the usual remedy. **Until then every JQL-based tool in this bridge under-reports.**
@@ -1112,7 +1114,7 @@ All blocking unknowns were closed before lock-in. What remains is listed with it
 ### Risk: the `client.mjs` extraction has no safety net
 
 Revision 1 treated "extract `client.mjs`" as routine. It is not. `AtlassianClient` backs **35 tools**
-consumed by **7 Operation-Phoenix skills**, and the bridge has **zero existing tests** (V3) — so the
+consumed by **7 Sample-Game skills**, and the bridge has **zero existing tests** (V3) — so the
 refactor would be performed with nothing to catch a regression, on a server those workspaces load by
 path with no version pin (V2).
 

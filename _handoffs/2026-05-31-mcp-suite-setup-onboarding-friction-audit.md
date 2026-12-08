@@ -1,7 +1,9 @@
 # Handoff: MCP Suite setup and onboarding friction audit
 
+> Identifiers in this record (projects, sites, servers, users, clients, issue keys and paths) were replaced with synthetic values on 2026-12-07 for the public repository. They do not name the observed locations.
+
 **Date**: 2026-05-31
-**Scope**: first-time setup journey for `AI-Tools` MCP Suite, installer entrypoints, setup docs, bridge prerequisites, current OperationPhoenix wiring, and local `D:/DevTools/UEMCP`
+**Scope**: first-time setup journey for `AI-Tools` MCP Suite, installer entrypoints, setup docs, bridge prerequisites, current SampleGame wiring, and local `D:/DevTools/UEMCP`
 **Status**: Audit complete, implementation plan proposed
 **Mode**: Read-only audit. No installer, bridge, or UEMCP runtime code changed.
 
@@ -93,7 +95,7 @@ Evidence:
 - Central UEMCP auto-detection at `Installers/MCP-Suite/Scripts/install.mjs:505-529` shallow-scans for the first `.uproject` and returns it.
 - UEMCP's own `setup-uemcp.bat:176-190` asks separately for the Claude workspace folder and the exact `.uproject` file.
 - UEMCP's own `setup-uemcp.bat:247-252` prints the resolved UEMCP repo, project, project dir, workspace root, and layout before proceeding.
-- Current OperationPhoenix has both `.mcp.json` and `.codex/config.toml`, but Codex support is not generated or verified by the central installer.
+- Current SampleGame has both `.mcp.json` and `.codex/config.toml`, but Codex support is not generated or verified by the central installer.
 
 Impact:
 
@@ -237,7 +239,7 @@ Evidence:
 - `D:/DevTools/UEMCP/manifest.json:93-98` only declares `sync-plugin.bat` as `postSetup`.
 - `D:/DevTools/UEMCP/sync-plugin.bat:1-35` documents itself as a plugin source sync tool, not full new-machine setup.
 - `D:/DevTools/UEMCP/sync-plugin.bat:326-346` prints build/cache guidance, but it does not write `.mcp.json` or `.uproject` dependencies.
-- Current OperationPhoenix `.mcp.json` still points at cached UEMCP `1.0.4` and timeout `5000`, while local UEMCP is `1.0.13`.
+- Current SampleGame `.mcp.json` still points at cached UEMCP `1.0.4` and timeout `5000`, while local UEMCP is `1.0.13`.
 
 Impact:
 
@@ -260,8 +262,8 @@ Evidence:
 
 - `Update-MCP-Suite.bat:5-7` says update mode reads `.mcp.json`, discovers bridges, and reruns with saved credentials.
 - `Installers/MCP-Suite/Scripts/install.ps1:207-277` discovers bridges only from `.mcp.json` and forces `--non-interactive`.
-- Current OperationPhoenix has `.codex/config.toml` with UEMCP entries, but the update flow does not treat Codex project config as a source or verification target.
-- Current `doctor` exits `0` while reporting UEMCP as enabled in OperationPhoenix.
+- Current SampleGame has `.codex/config.toml` with UEMCP entries, but the update flow does not treat Codex project config as a source or verification target.
+- Current `doctor` exits `0` while reporting UEMCP as enabled in SampleGame.
 
 Impact:
 
@@ -284,10 +286,10 @@ Invoke-RestMethod https://api.github.com/repos/noahbutcher97/UEMCP/releases/late
 
 node Installers\MCP-Suite\Scripts\install.mjs --help
 
-node Installers\MCP-Suite\Scripts\install.mjs --doctor --workspace=D:\UnrealProjects\5.6\OperationPhoenix
+node Installers\MCP-Suite\Scripts\install.mjs --doctor --workspace=D:\UnrealProjects\5.6\SampleGame
 
-rg -n "uemcp|P4_ENABLE_ADMIN|UNREAL_TCP_TIMEOUT_MS|args|command|version" D:\UnrealProjects\5.6\OperationPhoenix\.mcp.json
-rg -n "uemcp|P4_ENABLE_ADMIN|UNREAL_TCP_TIMEOUT_MS|args|command|version" D:\UnrealProjects\5.6\OperationPhoenix\.codex\config.toml
+rg -n "uemcp|P4_ENABLE_ADMIN|UNREAL_TCP_TIMEOUT_MS|args|command|version" D:\UnrealProjects\5.6\SampleGame\.mcp.json
+rg -n "uemcp|P4_ENABLE_ADMIN|UNREAL_TCP_TIMEOUT_MS|args|command|version" D:\UnrealProjects\5.6\SampleGame\.codex\config.toml
 ```
 
 Results:
@@ -296,9 +298,9 @@ Results:
 - AI-Tools latest release API returned `404 Not Found`.
 - UEMCP latest release API returned `404 Not Found`.
 - `node install.mjs --help` succeeded, but examples use Unix-style line continuations.
-- OperationPhoenix doctor exited `0` and reported UEMCP `enabled`.
-- OperationPhoenix `.mcp.json` still points UEMCP at the cached `remote/server/server.mjs`, records UEMCP `version = "1.0.4"`, and uses `UNREAL_TCP_TIMEOUT_MS = "5000"`.
-- OperationPhoenix `.codex/config.toml` also points UEMCP at the cached remote server and uses timeout `5000`.
+- SampleGame doctor exited `0` and reported UEMCP `enabled`.
+- SampleGame `.mcp.json` still points UEMCP at the cached `remote/server/server.mjs`, records UEMCP `version = "1.0.4"`, and uses `UNREAL_TCP_TIMEOUT_MS = "5000"`.
+- SampleGame `.codex/config.toml` also points UEMCP at the cached remote server and uses timeout `5000`.
 
 ## Recommended implementation plan
 
