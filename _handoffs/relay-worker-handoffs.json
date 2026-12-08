@@ -3614,6 +3614,26 @@
     "coordinator": "relay coordinator",
     "scope": "Verify the fixes for relay-test-guard-review between 4c1f6fc and this revision.",
     "acceptance": "Each finding fixed correctly or documented as stated, no new way for Stop to remove a rule, process or lock that is not the recipient's, and the guard and runner suites passing.",
+    "state": "accepted",
+    "result": {
+      "revision": "d41208b25ecc0b19163939bf4644819e6ce523d2",
+      "verdict": "Fixes hold; nothing blocking; three should-fix and four nits.",
+      "evidence": "Read the diff and ran the guard and runner suites, 14 tests, 13 passed, 1 skipped, plus five probes against temporary folders, a stand-in claude and its own processes. Measured that a LockFileEx holder makes the exclusive-open check report held. Should fix: (1) a process whose start time cannot be read, 168 of 712 here, was skipped silently; (2) the state file inherited write rules for other accounts, so the owner check did not protect its contents; (3) a relative WorkDir passed the metacharacter check. Nits: (4) no handle pinned the process ID between check and kill, and the tolerance could be 10 ms; (5) a Claude stop after a failed start exited 0; (6) removals were reported before the write, and a missing window hid leftover locks; (7) small windows around lock removal.",
+      "limitations": "No real Codex, so whether it holds its lock between turns was inferred from its binary's strings; no elevated process; no Codex Start path; no Linux."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "Findings 1 to 6 fixed at 1a3a01d with tests: unreadable start times are unverified and fail the stop unless the process is gone; a protected owner-only state file that Stop refuses otherwise; the resolved path is checked; the handle is pinned and the tolerance is 50 ms; notStarted with exit 1; removals reported after the write and locksLeft listed. Finding 7 accepted as residual. While repeating the live run, a mutation of the path check let a refusal test open a real Codex window under the scratch profile; the sandbox log showed no grant from it, both stray windows were closed, and tests now run with stand-in claude and codex and stop any Start a refusal let through. Live repeats at 1a3a01d: Codex, 26 processes stopped, 10 grants removed and none left, only its own lock removed; Claude answered and stopped.",
+      "next": "relay-test-guard-fix-verification-2"
+    }
+  },
+  {
+    "id": "relay-test-guard-fix-verification-2",
+    "revision": "1a3a01d547e7a728a93885a46d0ad4afbf59d9bf",
+    "worker": "independent relay reviewer with a shell",
+    "coordinator": "relay coordinator",
+    "scope": "Verify the fixes for relay-test-guard-fix-verification between d41208b and this revision.",
+    "acceptance": "Each fix correct, no new way to remove a rule, process or lock that is not the recipient's, and no test that can launch a real recipient.",
     "state": "assigned"
   }
 ]
