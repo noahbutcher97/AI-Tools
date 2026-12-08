@@ -163,16 +163,26 @@ export async function peerEffect(config, action, selector, options = {}, { run =
   const peer = config.peers.find(item => item.host === selector.host);
   if (!peer) return null;
   if (peer.sync) bundle ??= relayBundle();
+  // A transcript receipt from the peer's own ping is readable only there.
+  // Checking it runs the peer's status command, which never wakes anyone.
+  if (action === "status") {
+    const handle = options.handle;
+    if (typeof handle !== "string" || !/^local-proof\.[A-Za-z0-9_-]{1,8192}$/.test(handle)) {
+      return { ok: false, cause: "invalid_handle", target: { host: peer.host }, detail: "Not a receipt from that machine." };
+    }
+    selector = { host: peer.host };
+  }
   const { id, adapter, to } = selector;
   if (to !== undefined && (typeof to !== "string" || !to || to.startsWith("-") || to.includes("/") || clean(to) !== to)) {
     return { ok: false, cause: "invalid_address", dispatch: "not_submitted", target: { host: peer.host, to },
       detail: "Use the session's name or ID as relay list shows it." };
   }
-  const argv = to !== undefined ? [action, to, "--json"]
+  const argv = action === "status" ? ["ping", "--status", options.handle, "--json"]
+    : to !== undefined ? [action, to, "--json"]
     : [action, `--id=${id}`, ...(adapter === undefined ? [] : [`--adapter=${adapter}`]), "--json"];
   // Claude sessions take relay messages only through a short-lived Claude
   // delegate on their own machine; pass on the caller's permission to start it.
-  if (options.allowDelegate) argv.push("--via-delegate");
+  if (options.allowDelegate && action !== "status") argv.push("--via-delegate");
   if (action === "send") {
     if (options.dryRun) argv.push("--dry-run");
     if (options.kind && options.kind !== "notice") argv.push("--kind", options.kind);

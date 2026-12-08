@@ -74,7 +74,28 @@ export async function sendAddressed(options, { directory = loadDirectory, query 
     conversation: frame.conversation ?? "c-" + digest(requestId).slice(0, 8), detail: "Remote queue accepted the message. Receipt " + handle };
 }
 
-export async function sendStatus(handle, { directory = loadDirectory, query = requestHost } = {}) {
+// An SSH peer named before the first colon, as in host:session. Returns the
+// peer configuration and both parts, or null when no peer has that name.
+function peerAddress(value, peers) {
+  const split = typeof value === "string" ? value.indexOf(":") : -1;
+  if (split <= 0) return null;
+  let config = null;
+  try { config = peers(); } catch {}
+  const host = value.slice(0, split);
+  if (!config || (host !== config.local && !config.peers.some(peer => peer.host === host))) return null;
+  return { config, host, rest: value.slice(split + 1), local: host === config.local };
+}
+
+// A peer's own transcript receipt names that peer, so a later check runs there.
+const qualify = (host, result) => typeof result?.handle === "string" && result.handle.startsWith("local-proof.")
+  ? { ...result, handle: host + ":" + result.handle } : result;
+
+export async function sendStatus(handle, { directory = loadDirectory, query = requestHost,
+  peers = activePeers, viaPeer = peerEffect } = {}) {
+  const peer = peerAddress(handle, peers);
+  if (peer && !peer.local && peer.rest.startsWith("local-proof.")) {
+    return qualify(peer.host, await viaPeer(peer.config, "status", { host: peer.host }, { handle: peer.rest }));
+  }
   if (typeof handle === "string" && handle.startsWith("local-proof.")) return localReceiptStatus(handle);
   if (typeof handle === "string" && handle.startsWith("remote-proof.")) return boundRemoteStatus(handle);
   let address;
@@ -91,7 +112,12 @@ export async function sendStatus(handle, { directory = loadDirectory, query = re
 }
 
 export async function pingTarget(to, { directory = loadDirectory, query = requestHost, local = pingLocal,
-  onHandle = () => {}, allowDelegate = false } = {}) {
+  onHandle = () => {}, allowDelegate = false, peers = activePeers, viaPeer = peerEffect } = {}) {
+  // A session on an SSH peer is probed by that peer's own relay, which proves
+  // arrival in its own transcript.
+  const peer = peerAddress(to, peers);
+  if (peer?.local) return local(peer.rest, { allowDelegate, onHandle });
+  if (peer) return qualify(peer.host, await viaPeer(peer.config, "ping", { host: peer.host, to: peer.rest }, { allowDelegate }));
   let address;
   try { address = parseAddress(to); } catch { return failed("invalid_address"); }
   if (!address.host) return local(address.id, { allowDelegate, onHandle });

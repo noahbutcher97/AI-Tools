@@ -248,3 +248,15 @@ test("permission to use the Claude delegate is passed on to the peer, and only w
   await peerEffect(config, "send", { host: "tower", to: "here" }, { message: "hi" }, { run });
   assert.deepEqual(seen, [["send", "here", "--json", "--via-delegate"], ["ping", "--id=b", "--json", "--via-delegate"], ["send", "here", "--json"]]);
 });
+
+test("a receipt check runs the peer's own status command and sends no message", async () => {
+  let payload;
+  const result = await peerEffect(config, "status", { host: "tower" }, { handle: "local-proof.sealed" },
+    { run: async (c, a, input) => { payload = JSON.parse(input); return { code: 0, stdout: JSON.stringify({ ok: true, state: "delivered" }) }; } });
+  assert.deepEqual(payload, { argv: ["ping", "--status", "local-proof.sealed", "--json"], input: "" });
+  assert.equal(result.state, "delivered");
+  for (const handle of ["", "-x", "a b", "local-proof.\n"]) {
+    const refused = await peerEffect(config, "status", { host: "tower" }, { handle }, { run: async () => assert.fail() });
+    assert.equal(refused.cause, "invalid_handle");
+  }
+});
