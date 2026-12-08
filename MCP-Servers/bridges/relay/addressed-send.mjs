@@ -90,13 +90,19 @@ function peerAddress(value, peers) {
 const qualify = (host, result) => typeof result?.handle === "string" && result.handle.startsWith("local-proof.")
   ? { ...result, handle: host + ":" + result.handle } : result;
 
+// A receipt is printed before submission, so a pending one can belong to a
+// command that was cut off before it sent anything.
+const unsent = result => result?.state === "pending" && typeof result.detail === "string" && !result.detail.includes("may not have been sent")
+  ? { ...result, detail: result.detail + ". If the command that printed this receipt was interrupted, the message may not have been sent;" +
+    " if this stays pending after the recipient has been active, send it again." } : result;
+
 export async function sendStatus(handle, { directory = loadDirectory, query = requestHost,
   peers = activePeers, viaPeer = peerEffect } = {}) {
   const peer = peerAddress(handle, peers);
   if (peer && !peer.local && peer.rest.startsWith("local-proof.")) {
-    return qualify(peer.host, await viaPeer(peer.config, "status", { host: peer.host }, { handle: peer.rest }));
+    return unsent(qualify(peer.host, await viaPeer(peer.config, "status", { host: peer.host }, { handle: peer.rest })));
   }
-  if (typeof handle === "string" && handle.startsWith("local-proof.")) return localReceiptStatus(handle);
+  if (typeof handle === "string" && handle.startsWith("local-proof.")) return unsent(await localReceiptStatus(handle));
   if (typeof handle === "string" && handle.startsWith("remote-proof.")) return boundRemoteStatus(handle);
   let address;
   try { address = parseAddress(handle); } catch { return failed("invalid_handle"); }

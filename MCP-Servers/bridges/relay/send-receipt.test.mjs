@@ -6,7 +6,10 @@ import test from "node:test";
 import { encodeProjectDir, sendMessage } from "./client.mjs";
 import { digest } from "./delivery-protocol.mjs";
 import { createInstalledDelivery } from "./installed-delivery.mjs";
-import { sendAddressed } from "./addressed-send.mjs";
+import { sendAddressed, sendStatus } from "./addressed-send.mjs";
+import { createBoundDelivery } from "./bound-delivery.mjs";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 
 const ID = "00000000-0000-4000-8000-0000000000a1";
 
@@ -189,4 +192,41 @@ test("an unreadable transcript after submission is reported as not checkable jus
   assert.equal(result.arrival, "proof_unavailable");
   assert.match(result.handle, /^local-proof\./);
   assert.equal(result.detail, "queued into " + ID + " as m-1. Arrival could not be checked just now.");
+});
+
+test("a pending receipt check says an interrupted command may not have sent anything, once", async () => {
+  const peers = () => ({ local: "desk-a", peers: [{ host: "desk-b" }] });
+  const check = detail => sendStatus("desk-b:local-proof.sealed", { peers,
+    viaPeer: async () => ({ ok: false, state: detail.state, handle: "local-proof.sealed", detail: detail.text }) });
+  const pending = await check({ state: "pending", text: "Transcript proof: pending" });
+  assert.match(pending.detail, /^Transcript proof: pending\. If the command that printed this receipt was interrupted, the message may not have been sent; if this stays pending after the recipient has been active, send it again\.$/);
+  // A peer running this revision has already said it; it is not repeated.
+  assert.equal((await check({ state: "pending", text: pending.detail })).detail, pending.detail);
+  assert.equal((await check({ state: "delivered", text: "Transcript proof: delivered" })).detail, "Transcript proof: delivered");
+});
+
+test("an exact-ID send to a Claude session names the route that works", async () => {
+  const send = createBoundDelivery({ resolve: async () => ({ ok: true, target: { host: null, adapter: "claude", id: ID } }) });
+  const result = await send({ id: ID }, { message: "Synthetic notice." });
+  assert.equal(result.cause, "unsupported_route");
+  assert.equal(result.dispatch, "not_submitted");
+  assert.match(result.detail, /Address the session by its name instead: relay send NAME --via-delegate, or relay_send with to\.$/);
+});
+
+test("a local pending receipt check carries the same warning", t => {
+  // The installed default reads its profile when it loads, so this runs in a
+  // child whose home is the fixture profile.
+  const fixture = claudeProfile(t);
+  const script = `
+    import { receiptReserver } from "./local-ping.mjs";
+    import { sendStatus } from "./addressed-send.mjs";
+    const receipt = receiptReserver();
+    await receipt.reserve({ kind: "claude", id: ${JSON.stringify(ID)}, cwd: ${JSON.stringify(path.join(fixture.profile, "work"))} }, "never sent");
+    console.log(JSON.stringify(await sendStatus(receipt.handle, { peers: () => null })));`;
+  const child = spawnSync(process.execPath, ["--input-type=module", "-e", script], { cwd: path.dirname(fileURLToPath(import.meta.url)),
+    env: { ...process.env, HOME: fixture.profile, USERPROFILE: fixture.profile }, encoding: "utf8", timeout: 30000 });
+  assert.equal(child.status, 0, child.stderr);
+  const status = JSON.parse(child.stdout);
+  assert.equal(status.state, "pending");
+  assert.match(status.detail, /may not have been sent/);
 });
