@@ -7,9 +7,13 @@ import { fileURLToPath } from "node:url";
 const usage = "Usage: node run-with-test-profile.mjs -- <program> [arguments...]\n" +
   "Runs the program with a disposable home and temp directory. Cleanup covers only this run.";
 
+// The private folder sits one level below the profile. Tools such as Codex's
+// Windows sandbox add read grants to top-level profile entries; a grant on the
+// parent is an allowed ancestor grant, while the protected private folder below
+// it inherits nothing.
 function privateRoot() {
   const home = fs.realpathSync.native(os.userInfo().homedir);
-  const root = path.join(home, ".ai-tools-test-runs");
+  const root = path.join(home, ".ai-tools-test-runs", "runs");
   if (process.platform === "win32") {
     // Reuse the relay's qualified owner-only ACL creation and verification.
     const powershell = path.join(process.env.SystemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
@@ -19,11 +23,15 @@ function privateRoot() {
     });
     if (checked.status !== 0) throw new Error("Could not prepare a private test root.");
   } else {
+    try { fs.mkdirSync(path.dirname(root), { mode: 0o700 }); }
+    catch (error) { if (error.code !== "EEXIST") throw error; }
     try { fs.mkdirSync(root, { mode: 0o700 }); }
     catch (error) { if (error.code !== "EEXIST") throw error; }
-    const stat = fs.lstatSync(root);
-    if (!stat.isDirectory() || stat.uid !== process.getuid() || (stat.mode & 0o077)) {
-      throw new Error("Test root must be an owner-only directory.");
+    for (const dir of [path.dirname(root), root]) {
+      const stat = fs.lstatSync(dir);
+      if (!stat.isDirectory() || stat.uid !== process.getuid() || (stat.mode & 0o077)) {
+        throw new Error("Test root must be an owner-only directory.");
+      }
     }
   }
   return root;
