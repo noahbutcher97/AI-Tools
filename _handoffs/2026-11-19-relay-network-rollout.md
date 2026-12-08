@@ -561,7 +561,7 @@ Owner decision on 2026-12-07, chosen from multiple-choice options: "Receipt per 
 - **At `e6433e8`, after the second review.** The by-name send printed the receipt, then "Arrival proved in the recipient's transcript". `ping --status` reported delivered with kind `send`. The recipient gained exactly one peer record.
 
 **Unexercised.**
-- **Peer route.** The send through the SSH peer route is checked after merge, since the peer desktop runs its own relay checkout.
+- **Peer route.** Checked after merge at `2e5ad4e`, with both desktops synced: one send by name through the SSH peer route to the peer's disposable recipient returned its own receipt with arrival delivered. A fresh CLI process read the same receipt as delivered, and the recipient's transcript held one queue record and one peer turn for it.
 - **Installed adapters.** Live installed-adapter recipients are unexercised; that route is covered by tests only.
 - **Wait cost.** A Codex send usually reports pending and costs the 2 s wait, as measured above.
 - **Interrupted send.** A send cut off between its receipt and its submission was not reproduced live; the wording for it is covered by tests.
