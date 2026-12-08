@@ -1,0 +1,34 @@
+name: Relay Windows tests
+# Several relay suites drive PowerShell fixtures and skip off Windows, so the
+# Ubuntu job never runs them. Run every relay test file here, by glob, so a new
+# or Windows-only suite cannot fall out of CI unnoticed.
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/relay-windows-tests.yml'
+      - 'MCP-Servers/bridges/relay/**'
+      - 'Installers/CrossAgentRelay/**'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - name: Install relay dependencies
+        working-directory: MCP-Servers/bridges/relay
+        run: npm ci --ignore-scripts
+      # These three pass on a desktop account but not on the hosted runner, an
+      # administrator account; see issue 59. Remove each once it passes here.
+      - name: Run all relay tests
+        shell: bash
+        run: |
+          files=$(git ls-files 'Installers/CrossAgentRelay/*.test.mjs' 'MCP-Servers/bridges/relay/*.test.mjs' |
+            grep -v -x -e 'Installers/CrossAgentRelay/disposable-recipient.test.mjs' \
+              -e 'Installers/CrossAgentRelay/operator-walkthrough.test.mjs' \
+              -e 'MCP-Servers/bridges/relay/branch-observation.test.mjs')
+          node MCP-Servers/bridges/relay/fixtures/run-with-test-profile.mjs -- node --test $files
