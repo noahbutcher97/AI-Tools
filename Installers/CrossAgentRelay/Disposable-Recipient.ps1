@@ -43,7 +43,10 @@ recipient process that no window leads to; stop such a run by hand.
 If Stop keeps failing on an error that does not clear, finish by hand: close
 the recipient's window and end its processes, check that the report shows the
 rules restored, then delete the state file named in the error or found under
-.cross-agent-relay\disposable-recipients.
+.cross-agent-relay\disposable-recipients. If Stop refuses the state as not a
+record Start wrote, it changed nothing and gives no report: check the explicit
+rules on your profile's top-level entries yourself, for example with Get-Acl,
+and remove grants you did not make before deleting the state.
 #>
 param(
     [Parameter(Mandatory)][ValidateSet('Start', 'Stop', 'Snapshot', 'Restore')][string]$Action,
@@ -350,6 +353,9 @@ switch ($Action) {
         $WorkDir = Get-FullDir $WorkDir
         $stateFile = Get-StateFile $WorkDir
         if (-not (Test-Path -LiteralPath $stateFile -PathType Leaf)) {
+            if (Test-Path -LiteralPath "$stateFile.next" -PathType Leaf) {
+                throw "Start was interrupted while saving its state; the record is in $stateFile.next. Rename it to $(Split-Path -Leaf $stateFile), then run Stop again. Nothing was stopped or changed."
+            }
             throw 'No recipient was started in this WorkDir, as spelled; use the spelling Start was given. Nothing was stopped or changed.'
         }
         Assert-PrivateFile $stateFile
@@ -361,7 +367,8 @@ switch ($Action) {
         catch { throw "The state could not be read, so nothing was stopped or changed; run Stop again once nothing else has it open. $($_.Exception.Message)" }
         if (-not $text.Trim()) {
             Remove-Item -LiteralPath $stateFile, "$stateFile.next" -Force -ErrorAction SilentlyContinue
-            [ordered]@{ incomplete = 'Start was cut off before it launched anything; its state was removed.' } | ConvertTo-Json
+            $gone = -not (Test-Path -LiteralPath $stateFile)
+            [ordered]@{ incomplete = 'Start was cut off before it launched anything; ' + $(if ($gone) { 'its state was removed.' } else { 'its state could not be removed; run Stop again.' }) } | ConvertTo-Json
             exit 1
         }
         try { $record = $text | ConvertFrom-Json } catch { $record = $null }

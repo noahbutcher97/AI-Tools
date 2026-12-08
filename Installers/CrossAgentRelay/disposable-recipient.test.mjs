@@ -631,6 +631,15 @@ test("a state that cannot be read, or that Start did not write, is kept and noth
   assert.notEqual(r.status, 0);
   assert.equal(r.stdout.includes("incomplete"), false, r.stdout);
   assert.equal(fs.existsSync(state), true, "a state that could not be read is kept");
+  // Cut off inside the swap: the record is only in the .next file.
+  fs.writeFileSync(state + ".next", '{"kind":"codex"}');
+  fs.rmSync(state);
+  t.after(() => fs.rmSync(state + ".next", { force: true }));
+  const swapped = invoke(["-Action", "Stop", "-WorkDir", work]);
+  assert.notEqual(swapped.status, 0);
+  // PowerShell wraps long messages on stderr.
+  assert.match(swapped.stderr.replace(/\r?\n/g, ""), /record is in .*\.next\. Rename it/);
+  assert.equal(fs.existsSync(state + ".next"), true);
 });
 
 // The backstop covers both kinds: a Claude stop that cannot run claude at all
