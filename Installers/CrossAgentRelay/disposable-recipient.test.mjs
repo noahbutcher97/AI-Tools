@@ -242,17 +242,25 @@ test("a failed Claude stop is reported as a failure, not as stopped", { skip }, 
 });
 
 // A: the recipient's thread. B: a thread whose rollout began elsewhere. C: a live
-// thread that holds its lock open. D: a thread with no rollout yet, as when the
-// recipient is stopped before Codex writes one. E: a lock from before the run.
+// thread of another session, whose rollout began elsewhere and which holds its
+// lock open. D: a thread with no rollout yet, as when the recipient is stopped
+// before Codex writes one. E: a lock from before the run.
 const [UUID_A, UUID_B, UUID_C, UUID_D, UUID_E] = "abcde".split("").map(c => `01${c.repeat(6)}-${c.repeat(4)}-7${c.repeat(3)}-8${c.repeat(3)}-${c.repeat(12)}`);
 
+// One cleanup closes every window the test registered, then removes the folder:
+// a window still using the folder would make the removal throw, and node:test
+// skips the hooks after one that throws.
 function codexFixture(t, { windowAlive }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "guard-codex-"));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const windows = [];
+  t.after(() => {
+    for (const pid of windows) spawnSync("taskkill", ["/T", "/F", "/PID", String(pid)], { stdio: "ignore" });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+  });
   const work = path.join(dir, "work"), root = path.join(dir, "root"), codexHome = path.join(dir, "codex");
   const sessions = path.join(codexHome, "sessions", "2026", "12", "08"), locks = path.join(codexHome, "thread-writer-locks");
   for (const d of [work, root, sessions, locks]) fs.mkdirSync(d, { recursive: true });
-  return { dir, work, root, codexHome, sessions, locks };
+  return { dir, work, root, codexHome, sessions, locks, closeLater: pid => windows.push(pid) };
 }
 
 // A stand-in recipient window, made as Start makes it: cmd.exe running WorkDir's
@@ -264,7 +272,7 @@ async function startTree(fx, t) {
   const window = spawn(process.env.ComSpec, ["/k", `"${path.join(fx.work, "launch.cmd")}"`],
     // An open stdin, as a console has: at end of input, cmd /k would exit by itself.
     { stdio: ["pipe", "ignore", "ignore"], windowsHide: true, windowsVerbatimArguments: true });
-  t.after(() => spawnSync("taskkill", ["/T", "/F", "/PID", String(window.pid)], { stdio: "ignore" }));
+  fx.closeLater(window.pid);
   for (let i = 0; i < 100 && !fs.existsSync(pidFile); i++) await new Promise(resolve => setTimeout(resolve, 100));
   return { window: window.pid, child: Number(fs.readFileSync(pidFile, "utf8")) };
 }
@@ -280,6 +288,7 @@ function writeState(fx, started) {
     JSON.stringify({ type: "session_meta", payload: { id, cwd } }) + "\n");
   rollout(UUID_A, fx.work);
   rollout(UUID_B, path.join(fx.dir, "elsewhere"));
+  rollout(UUID_C, path.join(fx.dir, "another session"));
   for (const id of [UUID_A, UUID_B, UUID_C, UUID_D, UUID_E]) fs.writeFileSync(path.join(fx.locks, `${id}.lock`), "");
   fs.writeFileSync(path.join(fx.locks, ".coordination.lock"), "");
 }
@@ -298,7 +307,11 @@ test("a Codex stop ends only the recipient's tree and removes only its own threa
   fs.writeFileSync(path.join(other, "launch.cmd"), "@echo off\r\n");
   const otherWindow = spawn(process.env.ComSpec, ["/k", `"${path.join(other, "launch.cmd")}"`],
     { stdio: ["pipe", "ignore", "ignore"], windowsHide: true, windowsVerbatimArguments: true });
-  t.after(() => spawnSync("taskkill", ["/T", "/F", "/PID", String(otherWindow.pid)], { stdio: "ignore" }));
+  fx.closeLater(otherWindow.pid);
+  // And one built so that its command line ends with the recipient's.
+  const crafted = spawn(process.env.ComSpec, ["/d", "/k", "rem", "/k", `"${path.join(fx.work, "launch.cmd")}"`],
+    { stdio: ["pipe", "ignore", "ignore"], windowsHide: true, windowsVerbatimArguments: true });
+  fx.closeLater(crafted.pid);
   writeState(fx, started);
   const held = fs.openSync(path.join(fx.locks, `${UUID_C}.lock`), "r");
   t.after(() => fs.closeSync(held));
@@ -307,6 +320,7 @@ test("a Codex stop ends only the recipient's tree and removes only its own threa
   const result = JSON.parse(r.stdout);
   assert.ok(result.stopped.includes("node.exe"), r.stdout);
   assert.equal(alive(otherWindow.pid), true, "a window running another launch file is left alone");
+  assert.equal(alive(crafted.pid), true, "a command line that only ends like the recipient's is left alone");
   assert.deepEqual(result.locksRemoved.sort(), [`${UUID_A}.lock`, `${UUID_D}.lock`]);
   assert.deepEqual(fs.readdirSync(fx.locks).sort(), [".coordination.lock", `${UUID_B}.lock`, `${UUID_C}.lock`, `${UUID_E}.lock`]);
   assert.equal(alive(tree.window), false);
@@ -315,7 +329,7 @@ test("a Codex stop ends only the recipient's tree and removes only its own threa
   assert.equal(fs.existsSync(stateFor(fx.work)), false);
 });
 
-test("a Codex stop whose window is gone touches no process or lock", { skip }, async t => {
+test("a Codex stop whose window is gone touches no process and removes only stale locks of its own", { skip }, async t => {
   const fx = codexFixture(t, {});
   const started = now();
   const tree = await startTree(fx, t);
@@ -327,20 +341,39 @@ test("a Codex stop whose window is gone touches no process or lock", { skip }, a
   const result = JSON.parse(r.stdout);
   assert.deepEqual(result.stopped, []);
   assert.equal(typeof result.notFound, "string");
-  assert.deepEqual(result.locksLeft.sort(), [UUID_A, UUID_B, UUID_C, UUID_D].map(id => `${id}.lock`));
-  assert.equal(fs.readdirSync(fx.locks).length, 6);
+  assert.deepEqual(result.locksRemoved.sort(), [`${UUID_A}.lock`, `${UUID_D}.lock`]);
+  assert.deepEqual(fs.readdirSync(fx.locks).sort(), [".coordination.lock", `${UUID_B}.lock`, `${UUID_C}.lock`, `${UUID_E}.lock`]);
 });
 
-test("a window running the same launch file from before Start is left alone", { skip }, async t => {
+// Measured: a live Codex holds its thread lock open. A process of the recipient
+// whose parent has exited is reached by no window, but its lock shows it.
+test("a held lock of the recipient's fails the stop and keeps the state until it is released", { skip }, async t => {
+  const fx = codexFixture(t, {});
+  writeState(fx, now());
+  const held = fs.openSync(path.join(fx.locks, `${UUID_D}.lock`), "r");
+  const r = codexStop(fx);
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  const result = JSON.parse(r.stdout);
+  assert.deepEqual(result.stillHeld, [`${UUID_D}.lock`]);
+  assert.deepEqual(result.locksRemoved, [], "no lock is removed while one is held");
+  assert.equal(fs.existsSync(stateFor(fx.work)), true);
+  fs.closeSync(held);
+  const again = codexStop(fx);
+  assert.equal(again.status, 0, again.stdout + again.stderr);
+  assert.equal(fs.existsSync(stateFor(fx.work)), false);
+});
+
+test("a window running the same launch file from before Start is left alone and fails the stop", { skip }, async t => {
   const fx = codexFixture(t, {});
   const tree = await startTree(fx, t);
   await new Promise(resolve => setTimeout(resolve, 1100));
   writeState(fx, now());
   const r = codexStop(fx);
-  assert.equal(r.status, 0, r.stdout + r.stderr);
-  assert.equal(typeof JSON.parse(r.stdout).notFound, "string");
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.equal(typeof JSON.parse(r.stdout).olderWindows, "string");
   assert.equal(alive(tree.window), true);
   assert.equal(alive(tree.child), true);
+  assert.equal(fs.existsSync(stateFor(fx.work)), true);
 });
 
 // Start writes nothing after the launch, so a Start cut off at any point after
@@ -351,7 +384,7 @@ test("a Codex recipient started in a folder with a space is found and stopped", 
   const start = invoke(["-Action", "Start", "-Kind", "codex", "-WorkDir", work, "-Root", fx.root], { ...process.env, CODEX_HOME: fx.codexHome });
   assert.equal(start.status, 0, start.stdout + start.stderr);
   const window = JSON.parse(start.stdout).windowId;
-  t.after(() => spawnSync("taskkill", ["/T", "/F", "/PID", String(window)], { stdio: "ignore" }));
+  fx.closeLater(window);
   const r = invoke(["-Action", "Stop", "-WorkDir", work], { ...process.env, CODEX_HOME: fx.codexHome });
   assert.equal(r.status, 0, r.stdout + r.stderr);
   // Found by its command line; ending its console host may end the window first.

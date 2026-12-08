@@ -327,7 +327,7 @@ switch ($Action) {
         if ($null -eq $record -or $null -eq $record.acl) {
             # Start writes the whole record before it launches anything, so an
             # incomplete one means Start was cut off with nothing launched.
-            Remove-Item -LiteralPath $stateFile -Force
+            Remove-Item -LiteralPath $stateFile, "$stateFile.next" -Force -ErrorAction SilentlyContinue
             [ordered]@{ incomplete = 'Start was cut off before it launched anything; its state was removed.' } | ConvertTo-Json
             exit 1
         }
@@ -350,41 +350,48 @@ switch ($Action) {
         } else {
             $result.stopped = @(); $result.stillRunning = @(); $result.unverified = @(); $result.locksRemoved = @()
             $since = [datetime]::Parse($record.started)
+            $sinceUtc = $since.ToUniversalTime()
             # The recipient's window, found from what only Start makes: cmd.exe
-            # running this WorkDir's launch file, started after Start began, as you.
-            # Nothing written after the launch is needed to find it.
-            $command = '/k "' + (Join-Path $WorkDir 'launch.cmd') + '"'
+            # running exactly this WorkDir's launch file, as you, started after Start
+            # began. Nothing written after the launch is needed to find it. Times are
+            # compared in UTC, so a clock change cannot hide a window.
+            $launchLine = '^\s*(?:"[^"]*\\cmd\.exe"|[^"\s]*cmd\.exe)\s+/k\s+"' + [regex]::Escape((Join-Path $WorkDir 'launch.cmd')) + '"\s*$'
             $me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-            $windows = @(Get-CimInstance Win32_Process -Filter "Name='cmd.exe'" | Where-Object {
-                    $_.CommandLine -and $_.CommandLine.Trim().EndsWith($command, [StringComparison]::OrdinalIgnoreCase) -and $_.CreationDate -ge $since -and
-                    (Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid).Sid -eq $me })
-            if ($windows.Count) {
-                foreach ($window in $windows) {
-                    foreach ($p in Get-Descendants $window | Sort-Object CreationDate -Descending) {
-                        switch (Stop-Listed $p) {
-                            'stopped' { $result.stopped += $p.Name }
-                            'running' { $result.stillRunning += $p.Name; $exit = 1; $retry = $true }
-                            'unverified' { $result.unverified += $p.Name; $exit = 1; $retry = $true }
-                        }
+            $mine = @(Get-CimInstance Win32_Process -Filter "Name='cmd.exe'" | Where-Object {
+                    $_.CommandLine -match $launchLine -and (Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid).Sid -eq $me })
+            $windows = @($mine | Where-Object { $_.CreationDate.ToUniversalTime() -ge $sinceUtc })
+            if ($mine.Count -gt $windows.Count) {
+                $result.olderWindows = 'A window running this launch file started before this Start; it was not touched. Close it, then run Stop again.'
+                $exit = 1; $retry = $true
+            }
+            # Thread locks that appeared during the run and whose rollout, if any, began
+            # in WorkDir: the recipient's, or a thread with no rollout yet.
+            $ownLocks = {
+                Get-ThreadLocks | Where-Object { @($record.locksBefore) -notcontains $_.Name -and $_.CreationTimeUtc -ge $sinceUtc.AddSeconds(-1) } | Where-Object {
+                    $cwd = Get-RolloutCwd $_.BaseName $since
+                    $null -eq $cwd -or [string]::Equals($cwd, $WorkDir, [StringComparison]::OrdinalIgnoreCase) }
+            }
+            foreach ($window in $windows) {
+                foreach ($p in Get-Descendants $window | Sort-Object CreationDate -Descending) {
+                    switch (Stop-Listed $p) {
+                        'stopped' { $result.stopped += $p.Name }
+                        'running' { $result.stillRunning += $p.Name; $exit = 1; $retry = $true }
+                        'unverified' { $result.unverified += $p.Name; $exit = 1; $retry = $true }
                     }
                 }
-                # The recipient's own writer locks: thread locks that appeared during the
-                # run, that nothing holds open now it has stopped, and whose rollout, if
-                # any, began in WorkDir. Never Codex's coordination lock or a live thread's.
-                if (-not $result.stillRunning.Count -and -not $result.unverified.Count) {
-                    foreach ($lock in Get-ThreadLocks) {
-                        if (@($record.locksBefore) -contains $lock.Name -or $lock.CreationTime -lt $since.AddSeconds(-1)) { continue }
-                        if (Test-Held $lock.FullName) { continue }
-                        $cwd = Get-RolloutCwd $lock.BaseName $since
-                        if ($null -ne $cwd -and -not [string]::Equals($cwd, $WorkDir, [StringComparison]::OrdinalIgnoreCase)) { continue }
-                        try { Remove-Item -LiteralPath $lock.FullName -Force; $result.locksRemoved += $lock.Name } catch {}
-                    }
+            }
+            if (-not $windows.Count) { $result.notFound = 'No recipient window is running; no process was touched.' }
+            # A live Codex holds its thread lock open (measured). A held lock means the
+            # recipient may still run, perhaps as a process whose parent has exited,
+            # which no window leads to: Stop fails and keeps the state. Otherwise the
+            # recipient's locks are removed; never Codex's coordination lock.
+            $result.stillHeld = @(& $ownLocks | Where-Object { Test-Held $_.FullName } | ForEach-Object { $_.Name })
+            if ($result.stillHeld.Count) { $exit = 1; $retry = $true }
+            elseif (-not $retry) {
+                foreach ($lock in & $ownLocks) {
+                    if (Test-Held $lock.FullName) { continue }
+                    try { Remove-Item -LiteralPath $lock.FullName -Force; $result.locksRemoved += $lock.Name } catch {}
                 }
-            } else {
-                $result.notFound = 'No recipient window is running; no process or lock was touched.'
-                # Locks it may have left, which the relay would still list as live.
-                $result.locksLeft = @(Get-ThreadLocks | Where-Object { @($record.locksBefore) -notcontains $_.Name -and $_.CreationTime -ge $since.AddSeconds(-1) } |
-                    ForEach-Object { $_.Name })
             }
         }
         $result.acl = Restore-Snapshot $record.root $record.acl (-not $ReportOnly)
