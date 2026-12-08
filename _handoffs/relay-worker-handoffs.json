@@ -3366,5 +3366,34 @@
       "disposition": "Accepted. The test's stall was shortened from 20 s to 4 s so a leftover fake relay cannot hold the Linux CI run; it still fails without the fix.",
       "next": "Merge PR 48 after the automated reviews on the final head."
     }
+  },
+  {
+    "id": "relay-pr48-coderabbit-review",
+    "revision": "52458f01001fd7a884b7c27c20f551f31b78138f",
+    "worker": "CodeRabbit automated PR review",
+    "coordinator": "relay coordinator",
+    "scope": "Automated review of the PR head.",
+    "acceptance": "Each finding fixed with a regression or declined with a reason.",
+    "state": "accepted",
+    "result": {
+      "revision": "52458f01001fd7a884b7c27c20f551f31b78138f",
+      "verdict": "Five minor findings.",
+      "evidence": "Findings: the public-repository rule read literally bans loopback addresses already in tests; the walkthrough does not credit a self-qualified probe such as ping desk-a:ID; it does not credit ping --json --status R; the new recovery test depends on umask on POSIX; and a peer ping does not print its early receipt, so an operator who interrupts it gets none.",
+      "limitations": "Automated review of the diff."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "Fixed at c8368e5 with regressions: the early peer receipt, the flag order and the AGENTS.md wording; the umask fix is POSIX-only and was not exercised here. Measured on the coordinator side: ping --json --status R after a pending probe returned delivered and scored false_confirmation before the fix. Declined for now: in the practice terminal ping desk-a:ID is refused with the local machine label unavailable before any submission, so there is no receipt to credit; it joins the deferred local-label fixture gap.",
+      "next": "relay-early-peer-receipt-verification"
+    }
+  },
+  {
+    "id": "relay-early-peer-receipt-verification",
+    "revision": "c8368e532b70614781b694ad977f5d2894f2768b",
+    "worker": "independent relay fix verifier with a shell",
+    "coordinator": "relay coordinator",
+    "scope": "Verify the diff from 52458f0 to c8368e5 only.",
+    "acceptance": "Measured confirmation that only a peer-qualified receipt is printed early, once, for pings only, and that the scorer credits no other receipt.",
+    "state": "assigned"
   }
 ]
