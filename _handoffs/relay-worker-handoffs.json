@@ -3774,6 +3774,26 @@
     "coordinator": "relay coordinator",
     "scope": "Verify the fix for relay-test-guard-fix-verification-8 between 64e46b0 and this revision.",
     "acceptance": "No thread ID in the lock folder can stop Stop from restoring, and the help names the clock limit.",
+    "state": "accepted",
+    "result": {
+      "revision": "73f860397835ce039e7e6c283741099ab174d552",
+      "verdict": "The range check and the Limits note are correct; one should-fix: another read in the lock check can throw before the restore.",
+      "evidence": "Read 64e46b0..73f8603; ran the guard and runner suites, 26 tests, 25 passed, 1 skipped, and outside the runner all guard tests skipped; a probe in a runner profile with a grant added during each run: a control and a sessions path over 260 characters restored, and a folder under sessions that could not be listed made Stop exit 1 with no report, keep the state and leave the grant. Should fix: (1) the rollout search throws on a folder that cannot be listed, ending Stop before the restore on every retry (measured); catch per lock and keep a backstop. Nits: (2) an unreadable first line counts as another session's, so a held recipient lock caught mid-write is dropped (read in source, consequence inferred); (3) every other lock-derived value is safe (read in source); (4) the owner lookup can throw if the window closes mid-check (inferred).",
+      "limitations": "A missing or unreadable Root in the restore and a junction loop under sessions not probed; a lock deleted between listing and reading not timed; stand-ins only; no Linux; no full npm test."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "Fixed as a class at e893915, since two rounds in a row found a throw before the restore: (1) the window and lock section runs inside a backstop that reports the error, keeps the state and still restores, and each lock is placed as own, other or unknown, where an error makes it unknown: held it fails the stop, unheld it is kept; (2) a first line that cannot be parsed or is not the session's metadata is unknown; (4) the owner lookup ignores a window gone mid-check. Tests for an unlistable folder with held and unheld locks and for both unreadable first lines; five mutations caught; an injected throw in the section still restored. Guard and runner suites 28 tests, 27 passed, 1 skipped; full suite 590 tests, 586 passed, 4 skipped; live Codex stopped 27 processes, removed only its own lock and all 10 grants added.",
+      "next": "relay-test-guard-fix-verification-10"
+    }
+  },
+  {
+    "id": "relay-test-guard-fix-verification-10",
+    "revision": "e893915991da5a31cc95e8c55aa4c58efde7cbe3",
+    "worker": "independent relay reviewer with a shell",
+    "coordinator": "relay coordinator",
+    "scope": "Verify the fixes for relay-test-guard-fix-verification-9 between 73f8603 and this revision.",
+    "acceptance": "No failure while finding or stopping the recipient keeps Stop from restoring, and a lock whose owner cannot be read is never removed or ignored while held.",
     "state": "assigned"
   }
 ]
