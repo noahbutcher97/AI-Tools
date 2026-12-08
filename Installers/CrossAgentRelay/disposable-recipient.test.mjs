@@ -255,32 +255,27 @@ function codexFixture(t, { windowAlive }) {
   return { dir, work, root, codexHome, sessions, locks };
 }
 
-function startTree(t) {
-  // A stand-in recipient window with one child, each printing its process ID.
-  const child = `require("node:child_process").spawn(process.execPath, ["-e", "console.log(process.pid); setInterval(() => {}, 1000)"], { stdio: ["ignore", "inherit", "ignore"] });
-    console.log(process.pid); setInterval(() => {}, 1000);`;
-  const window = spawn(process.execPath, ["-e", child], { stdio: ["ignore", "pipe", "ignore"] });
-  t.after(() => { try { window.kill(); } catch {} });
-  return new Promise(resolve => {
-    let text = "";
-    window.stdout.on("data", chunk => {
-      text += chunk;
-      const pids = text.trim().split(/\s+/).map(Number).filter(Boolean);
-      if (pids.length >= 2) resolve({ window: window.pid, child: pids.find(pid => pid !== window.pid) });
-    });
-  });
+// A stand-in recipient window, made as Start makes it: cmd.exe running WorkDir's
+// launch file, here starting one child that records its process ID.
+async function startTree(fx, t) {
+  const pidFile = path.join(fx.dir, "child.pid");
+  fs.writeFileSync(path.join(fx.work, "launch.cmd"),
+    `@"${process.execPath}" -e "require('fs').writeFileSync(process.argv[1], String(process.pid)); setInterval(() => {}, 1000)" "${pidFile}"\r\n`);
+  const window = spawn(process.env.ComSpec, ["/k", `"${path.join(fx.work, "launch.cmd")}"`],
+    // An open stdin, as a console has: at end of input, cmd /k would exit by itself.
+    { stdio: ["pipe", "ignore", "ignore"], windowsHide: true, windowsVerbatimArguments: true });
+  t.after(() => spawnSync("taskkill", ["/T", "/F", "/PID", String(window.pid)], { stdio: "ignore" }));
+  for (let i = 0; i < 100 && !fs.existsSync(pidFile); i++) await new Promise(resolve => setTimeout(resolve, 100));
+  return { window: window.pid, child: Number(fs.readFileSync(pidFile, "utf8")) };
 }
 
-function writeState(fx, windowId) {
+function writeState(fx, started) {
   const snapshot = path.join(fx.dir, "snapshot.json");
   guard("-Action", "Snapshot", "-Root", fx.root, "-State", snapshot);
-  const started = spawnSync(powershell, ["-NoProfile", "-NonInteractive", "-Command",
-    `(Get-CimInstance Win32_Process -Filter "ProcessId=${windowId}").CreationDate.ToString('o')`], { encoding: "utf8" }).stdout.trim();
   const state = stateFor(fx.work);
   privateFile(state);
   fs.writeFileSync(state, JSON.stringify({ kind: "codex", name: "guard-test", root: fx.root,
-    started, acl: JSON.parse(fs.readFileSync(snapshot, "utf8")), windowId, windowStarted: started || new Date().toISOString(),
-    locksBefore: [`${UUID_E}.lock`] }));
+    started, acl: JSON.parse(fs.readFileSync(snapshot, "utf8")), locksBefore: [`${UUID_E}.lock`] }));
   const rollout = (id, cwd) => fs.writeFileSync(path.join(fx.sessions, `rollout-2026-12-08T00-00-00-${id}.jsonl`),
     JSON.stringify({ type: "session_meta", payload: { id, cwd } }) + "\n");
   rollout(UUID_A, fx.work);
@@ -288,39 +283,95 @@ function writeState(fx, windowId) {
   for (const id of [UUID_A, UUID_B, UUID_C, UUID_D, UUID_E]) fs.writeFileSync(path.join(fx.locks, `${id}.lock`), "");
   fs.writeFileSync(path.join(fx.locks, ".coordination.lock"), "");
 }
+const now = () => new Date(Date.now() - 50).toISOString();
+const codexStop = fx => invoke(["-Action", "Stop", "-WorkDir", fx.work], { ...process.env, CODEX_HOME: fx.codexHome });
 
 test("a Codex stop ends only the recipient's tree and removes only its own thread lock", { skip }, async t => {
   const fx = codexFixture(t, {});
-  const tree = await startTree(t);
+  const started = now();
+  const tree = await startTree(fx, t);
   const bystander = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
   t.after(() => { try { bystander.kill(); } catch {} });
-  writeState(fx, tree.window);
+  // Another window of yours, started during the run, running another launch file.
+  const other = path.join(fx.dir, "other");
+  fs.mkdirSync(other);
+  fs.writeFileSync(path.join(other, "launch.cmd"), "@echo off\r\n");
+  const otherWindow = spawn(process.env.ComSpec, ["/k", `"${path.join(other, "launch.cmd")}"`],
+    { stdio: ["pipe", "ignore", "ignore"], windowsHide: true, windowsVerbatimArguments: true });
+  t.after(() => spawnSync("taskkill", ["/T", "/F", "/PID", String(otherWindow.pid)], { stdio: "ignore" }));
+  writeState(fx, started);
   const held = fs.openSync(path.join(fx.locks, `${UUID_C}.lock`), "r");
   t.after(() => fs.closeSync(held));
-  const r = invoke(["-Action", "Stop", "-WorkDir", fx.work], { ...process.env, CODEX_HOME: fx.codexHome });
+  const r = codexStop(fx);
   assert.equal(r.status, 0, r.stdout + r.stderr);
   const result = JSON.parse(r.stdout);
-  assert.deepEqual(result.stopped, ["node.exe", "node.exe"]);
+  assert.ok(result.stopped.includes("node.exe"), r.stdout);
+  assert.equal(alive(otherWindow.pid), true, "a window running another launch file is left alone");
   assert.deepEqual(result.locksRemoved.sort(), [`${UUID_A}.lock`, `${UUID_D}.lock`]);
   assert.deepEqual(fs.readdirSync(fx.locks).sort(), [".coordination.lock", `${UUID_B}.lock`, `${UUID_C}.lock`, `${UUID_E}.lock`]);
   assert.equal(alive(tree.window), false);
   assert.equal(alive(tree.child), false);
   assert.equal(alive(bystander.pid), true);
+  assert.equal(fs.existsSync(stateFor(fx.work)), false);
 });
 
 test("a Codex stop whose window is gone touches no process or lock", { skip }, async t => {
   const fx = codexFixture(t, {});
-  const tree = await startTree(t);
-  writeState(fx, tree.window);
-  process.kill(tree.window);
-  process.kill(tree.child);
+  const started = now();
+  const tree = await startTree(fx, t);
+  writeState(fx, started);
+  spawnSync("taskkill", ["/T", "/F", "/PID", String(tree.window)], { stdio: "ignore" });
   await new Promise(resolve => setTimeout(resolve, 500));
-  const r = invoke(["-Action", "Stop", "-WorkDir", fx.work], { ...process.env, CODEX_HOME: fx.codexHome });
+  const r = codexStop(fx);
   assert.equal(r.status, 0, r.stdout + r.stderr);
   const result = JSON.parse(r.stdout);
   assert.deepEqual(result.stopped, []);
   assert.equal(typeof result.notFound, "string");
+  assert.deepEqual(result.locksLeft.sort(), [UUID_A, UUID_B, UUID_C, UUID_D].map(id => `${id}.lock`));
   assert.equal(fs.readdirSync(fx.locks).length, 6);
+});
+
+test("a window running the same launch file from before Start is left alone", { skip }, async t => {
+  const fx = codexFixture(t, {});
+  const tree = await startTree(fx, t);
+  await new Promise(resolve => setTimeout(resolve, 1100));
+  writeState(fx, now());
+  const r = codexStop(fx);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.equal(typeof JSON.parse(r.stdout).notFound, "string");
+  assert.equal(alive(tree.window), true);
+  assert.equal(alive(tree.child), true);
+});
+
+// Start writes nothing after the launch, so a Start cut off at any point after
+// it leaves state from which Stop still finds the window.
+test("a Codex recipient started in a folder with a space is found and stopped", { skip }, t => {
+  const fx = codexFixture(t, {});
+  const work = path.join(fx.dir, "new work");
+  const start = invoke(["-Action", "Start", "-Kind", "codex", "-WorkDir", work, "-Root", fx.root], { ...process.env, CODEX_HOME: fx.codexHome });
+  assert.equal(start.status, 0, start.stdout + start.stderr);
+  const window = JSON.parse(start.stdout).windowId;
+  t.after(() => spawnSync("taskkill", ["/T", "/F", "/PID", String(window)], { stdio: "ignore" }));
+  const r = invoke(["-Action", "Stop", "-WorkDir", work], { ...process.env, CODEX_HOME: fx.codexHome });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  // Found by its command line; ending its console host may end the window first.
+  const result = JSON.parse(r.stdout);
+  assert.equal(result.notFound, undefined, r.stdout);
+  assert.ok(result.stopped.length > 0, r.stdout);
+  assert.equal(alive(window), false);
+  assert.equal(fs.existsSync(stateFor(work)), false);
+});
+
+test("a state path with non-ASCII characters reaches the helper unchanged", { skip }, t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "guard-\u00e9\u00df-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const root = path.join(dir, "root"), state = path.join(dir, "\u00e9tat.json");
+  fs.mkdirSync(root);
+  const before = fs.readdirSync(os.tmpdir());
+  guard("-Action", "Snapshot", "-Root", root, "-State", state);
+  assert.deepEqual(fs.readdirSync(dir).sort(), ["root", "\u00e9tat.json"]);
+  assert.deepEqual(fs.readdirSync(os.tmpdir()).filter(name => !before.includes(name)), [], "no folder under another spelling");
+  assert.equal(typeof JSON.parse(fs.readFileSync(state, "utf8")), "object");
 });
 
 test("a state file someone else can write is refused before anything is stopped or changed", { skip }, t => {

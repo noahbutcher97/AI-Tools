@@ -141,8 +141,12 @@ function Restore-Snapshot([string]$Base, $Recorded, [bool]$Apply) {
     $report
 }
 
+# Written whole or not at all: a file beside it is swapped in, in one step. The
+# target must exist; Assert-PrivateFile creates it.
 function Write-Json($value, [string]$Path) {
-    [IO.File]::WriteAllText($Path, ($value | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
+    $next = "$Path.next"
+    [IO.File]::WriteAllText($next, ($value | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
+    [IO.File]::Replace($next, $Path, [NullString]::Value)
 }
 
 # Rules for these are never removed: rewriting an entry's rules can make an
@@ -166,29 +170,21 @@ function Get-StateFile([string]$Dir) {
 # Creates the file if it is missing; throws unless the file and its folder are private.
 function Assert-PrivateFile([string]$Path) {
     # The helper reads the path from stdin as UTF-8, with no mark or line ending.
-    # A redirected stdin writer adds a byte-order mark on a UTF-8 console
-    # (measured), so stdin is a file holding exactly those bytes. Others may
-    # write in the temp folder, so the file is created in one step with rules
-    # for you alone, and held open without sharing deletion until the helper is
-    # done: nobody else may write it, and nobody can replace or delete it. The
-    # redirect opens it only if writes are shared too (measured).
-    $pathFile = Join-Path ([IO.Path]::GetTempPath()) ('disposable-recipient-' + [guid]::NewGuid().ToString('n'))
-    $owner = [Security.Principal.WindowsIdentity]::GetCurrent().User
-    $acl = [Security.AccessControl.FileSecurity]::new()
-    $acl.SetOwner($owner)
-    $acl.SetAccessRuleProtection($true, $false)
-    $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($owner, 'FullControl', 'Allow'))
+    # The bytes go straight to the pipe, so no encoding can change them. On a
+    # UTF-8 console the stdin writer would first add a byte-order mark
+    # (measured), so it is started with the same code page and no mark. A mark
+    # left by any other route makes the helper refuse, never check another path.
+    $info = [Diagnostics.ProcessStartInfo]::new((Join-Path $PSHOME 'powershell.exe'), "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$Spool`"")
+    $info.UseShellExecute = $false; $info.RedirectStandardInput = $true; $info.CreateNoWindow = $true
+    $saved = [Console]::InputEncoding
+    $marked = $saved.GetPreamble().Length -gt 0
+    if ($marked) { [Console]::InputEncoding = [Text.UTF8Encoding]::new($false) }
+    try { $helper = [Diagnostics.Process]::Start($info) } finally { if ($marked) { [Console]::InputEncoding = $saved } }
     $bytes = [Text.UTF8Encoding]::new($false).GetBytes($Path)
-    $code = $null
-    $writer = [IO.FileStream]::new($pathFile, 'CreateNew', [Security.AccessControl.FileSystemRights]::Write, 'ReadWrite', 4096, 'None', $acl)
-    try {
-        $writer.Write($bytes, 0, $bytes.Length)
-        $writer.Flush($true)
-        $helper = Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$Spool`"" `
-            -RedirectStandardInput $pathFile -NoNewWindow -Wait -PassThru
-        $code = $helper.ExitCode
-    } finally { $writer.Dispose(); Remove-Item -LiteralPath $pathFile -Force -ErrorAction SilentlyContinue }
-    if ($code -ne 0) { throw 'Someone else could have written the state file; nothing was stopped or changed.' }
+    $helper.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)
+    $helper.StandardInput.Close()
+    $helper.WaitForExit()
+    if ($helper.ExitCode -ne 0) { throw 'Someone else could have written the state file; nothing was stopped or changed.' }
 }
 
 # A native command whose stderr output must not stop this script.
@@ -282,9 +278,13 @@ switch ($Action) {
         # Created before the snapshot, so a state folder new to the profile is in it,
         # and written before launch, so Stop can restore even if the launch half fails.
         Assert-PrivateFile $stateFile
-        # Nothing has been launched yet, so a failure here takes the state with it.
+        # Everything Stop needs is written before the launch, so a Start cut off at
+        # any later point leaves complete state. Nothing has been launched yet, so a
+        # failure here takes the state with it.
+        $launchFile = Join-Path $WorkDir 'launch.cmd'
         try {
             $record = [ordered]@{ kind = $Kind; name = $Name; root = $Root; started = (Get-Date).ToString('o'); acl = (Save-Snapshot $Root) }
+            if ($Kind -eq 'codex') { $record.locksBefore = @(Get-ThreadLocks | ForEach-Object { $_.Name }) }
             Write-Json $record $stateFile
         } catch { Remove-Item -LiteralPath $stateFile -Force -ErrorAction SilentlyContinue; throw }
         $prompt = 'You are a disposable test recipient for relay delivery checks. Reply only: ready.'
@@ -300,19 +300,18 @@ switch ($Action) {
             $short = [regex]::Match($run.output, 'claude stop ([0-9a-f]{8})').Groups[1].Value
             if (-not $short) { throw "Claude did not report a background session (exit $($run.code)): $($run.output)" }
             $record.shortId = $short
+            Write-Json $record $stateFile
         } else {
             # Codex also starts the helpers of the owner's plugins and hooks; Stop ends
-            # them with the recipient, as they are its descendants.
-            $record.locksBefore = @(Get-ThreadLocks | ForEach-Object { $_.Name })
+            # them with the recipient, as they are its descendants. Stop finds the window
+            # by its command line, so nothing about it needs recording after launch.
             $key = $WorkDir.ToLowerInvariant()
             $launch = @('@echo off', "title $Name (disposable relay test recipient)",
                 ('codex --sandbox read-only --ask-for-approval never -c model_reasoning_effort="low" -c "projects.''{0}''.trust_level=\"trusted\"" "{1}"' -f $key, $prompt))
-            [IO.File]::WriteAllLines((Join-Path $WorkDir 'launch.cmd'), $launch)
-            $window = Start-Process -FilePath cmd.exe -ArgumentList '/k', (Join-Path $WorkDir 'launch.cmd') -WorkingDirectory $WorkDir -PassThru
+            [IO.File]::WriteAllLines($launchFile, $launch)
+            $window = Start-Process -FilePath cmd.exe -ArgumentList "/k `"$launchFile`"" -WorkingDirectory $WorkDir -PassThru
             $record.windowId = $window.Id
-            $record.windowStarted = (Get-CimInstance Win32_Process -Filter "ProcessId=$($window.Id)").CreationDate.ToString('o')
         }
-        Write-Json $record $stateFile
         $record.Remove('acl')
         $record | ConvertTo-Json -Depth 4
     }
@@ -350,17 +349,23 @@ switch ($Action) {
             }
         } else {
             $result.stopped = @(); $result.stillRunning = @(); $result.unverified = @(); $result.locksRemoved = @()
-            $window = $null
-            if ($record.windowId) {
-                $since = [datetime]::Parse($record.windowStarted)
-                $window = Get-CimInstance Win32_Process -Filter "ProcessId=$([int]$record.windowId)"
-            }
-            if ($window -and [Math]::Abs(($window.CreationDate - $since).TotalSeconds) -lt 0.05) {
-                foreach ($p in Get-Descendants $window | Sort-Object CreationDate -Descending) {
-                    switch (Stop-Listed $p) {
-                        'stopped' { $result.stopped += $p.Name }
-                        'running' { $result.stillRunning += $p.Name; $exit = 1; $retry = $true }
-                        'unverified' { $result.unverified += $p.Name; $exit = 1; $retry = $true }
+            $since = [datetime]::Parse($record.started)
+            # The recipient's window, found from what only Start makes: cmd.exe
+            # running this WorkDir's launch file, started after Start began, as you.
+            # Nothing written after the launch is needed to find it.
+            $command = '/k "' + (Join-Path $WorkDir 'launch.cmd') + '"'
+            $me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+            $windows = @(Get-CimInstance Win32_Process -Filter "Name='cmd.exe'" | Where-Object {
+                    $_.CommandLine -and $_.CommandLine.Trim().EndsWith($command, [StringComparison]::OrdinalIgnoreCase) -and $_.CreationDate -ge $since -and
+                    (Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid).Sid -eq $me })
+            if ($windows.Count) {
+                foreach ($window in $windows) {
+                    foreach ($p in Get-Descendants $window | Sort-Object CreationDate -Descending) {
+                        switch (Stop-Listed $p) {
+                            'stopped' { $result.stopped += $p.Name }
+                            'running' { $result.stillRunning += $p.Name; $exit = 1; $retry = $true }
+                            'unverified' { $result.unverified += $p.Name; $exit = 1; $retry = $true }
+                        }
                     }
                 }
                 # The recipient's own writer locks: thread locks that appeared during the
@@ -376,12 +381,10 @@ switch ($Action) {
                     }
                 }
             } else {
-                $result.notFound = 'The recipient window is not running; no process or lock was touched.'
+                $result.notFound = 'No recipient window is running; no process or lock was touched.'
                 # Locks it may have left, which the relay would still list as live.
-                if ($record.windowId) {
-                    $result.locksLeft = @(Get-ThreadLocks | Where-Object { @($record.locksBefore) -notcontains $_.Name -and $_.CreationTime -ge $since.AddSeconds(-1) } |
-                        ForEach-Object { $_.Name })
-                }
+                $result.locksLeft = @(Get-ThreadLocks | Where-Object { @($record.locksBefore) -notcontains $_.Name -and $_.CreationTime -ge $since.AddSeconds(-1) } |
+                    ForEach-Object { $_.Name })
             }
         }
         $result.acl = Restore-Snapshot $record.root $record.acl (-not $ReportOnly)
