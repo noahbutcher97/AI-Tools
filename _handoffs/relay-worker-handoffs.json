@@ -3546,5 +3546,45 @@
       "disposition": "Accepted.",
       "next": "Merge, sync both desktops, then repeat a probe through the peer route."
     }
+  },
+  {
+    "id": "relay-pr50-codex-review",
+    "revision": "490b31dd83b33f3b994f58c6c2a906581fa20747",
+    "worker": "Codex automated PR review",
+    "coordinator": "relay coordinator",
+    "scope": "Automated review of the PR head.",
+    "acceptance": "Each finding fixed with a regression or declined with a reason.",
+    "state": "accepted",
+    "result": {
+      "revision": "490b31dd83b33f3b994f58c6c2a906581fa20747",
+      "verdict": "No findings.",
+      "evidence": "Codex code review completed on 490b31d after the PR was marked ready, with no findings reported.",
+      "limitations": "Automated review of the diff only."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "Accepted; nothing to fix.",
+      "next": "Merge PR 50."
+    }
+  },
+  {
+    "id": "relay-pr50-coderabbit-review",
+    "revision": "490b31dd83b33f3b994f58c6c2a906581fa20747",
+    "worker": "CodeRabbit automated PR review",
+    "coordinator": "relay coordinator",
+    "scope": "Automated review of the PR head.",
+    "acceptance": "Each finding fixed with a regression or declined with a reason.",
+    "state": "accepted",
+    "result": {
+      "revision": "490b31dd83b33f3b994f58c6c2a906581fa20747",
+      "verdict": "No actionable comments.",
+      "evidence": "Requested after the draft was skipped. It reviewed the files changed from 9be1126 to 490b31d and posted no actionable or inline comments.",
+      "limitations": "Automated review of the diff only."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "Accepted; nothing to fix.",
+      "next": "Merge PR 50."
+    }
   }
 ]
