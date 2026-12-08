@@ -3846,5 +3846,325 @@
       "disposition": "Nit 1 fixed in the next commit with a test that fails with the old fallback. Nit 2 accepted: protected fields are set after the spread or read raw.",
       "next": "merge after relay-test-guard, then a send through the SSH peer route"
     }
+  },
+  {
+    "id": "relay-test-guard-review",
+    "revision": "4c1f6fcc64a7f7f33983829ee21c67568a1e521d",
+    "worker": "independent relay reviewer with a shell",
+    "coordinator": "relay coordinator",
+    "scope": "Review the diff from 4e1a053 to this revision: the test-profile runner's private folder moved one level below the profile, and Disposable-Recipient.ps1, which starts and stops a disposable Claude or Codex recipient and undoes access rules added to the profile's top-level entries meanwhile.",
+    "acceptance": "Stop removes only explicit rules added during the run and never a rule for the owner, SYSTEM or Administrators; it never follows a link or touches anything below a top-level entry; it stops only processes the recipient started; the runner still refuses a test root that others can write to; each finding fixed with a regression or declined with a reason.",
+    "state": "accepted",
+    "result": {
+      "revision": "4c1f6fcc64a7f7f33983829ee21c67568a1e521d",
+      "verdict": "Not ready: two blocking findings, three should-fix and seven nits.",
+      "evidence": "Read the diff, private-spool.ps1 and the Codex lock notes in client.mjs. Ran the guard and runner suites through the scratch-profile runner (9 tests, 8 passed, 1 skipped) and six probe scripts against temporary folders, a stand-in claude on PATH and the scratch profile only. Blocking: (1) an entry unreadable at Start was recorded as null and lost every rule but the trusted accounts' at Stop, measured; (2) Stop deleted every lock created during the run, including .coordination.lock and other sessions' locks, even when no recipient process was found, measured. Should fix: (3) Restore stopped at the first unreadable entry; (4) stderr from claude aborted Start and Stop under the Stop error preference, and a failed claude stop was reported as stopped; (5) a reused parent process ID could pull an unrelated process into the tree. Nits: (6) a recorded rule could be put back after a deliberate removal; (7) -ReportOnly on Stop still stops processes; (8) rewriting a top-level entry recomputes inherited rules below it; (9) concurrent changes by others are removed too; (10) on Linux the runner created runs before checking its parent; (11) cmd and TOML metacharacters in WorkDir, and a state file trusted unverified; (12) test gaps. Criterion 4 measured on Windows: write or modify on the middle folder is refused, read is accepted.",
+      "limitations": "No real Claude or Codex session, no Codex Start path, no real process ID reuse, no symbolic links (only junctions), no Linux."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "All twelve addressed at d41208b with tests. Findings 1 to 6, 10 and 11 fixed: unreadable entries are unknown and untouched; a lock is removed only if thread-shaped, new since Start, unheld after the stop and, if it has a rollout, begun in WorkDir, after measuring that a live Codex holds its lock open; per-entry restore with exit 1 on failure; native calls checked by exit code with the state written before launch; children must start after their parent and are killed only if their start time still matches; merges need equal flags and included rights; metacharacters refused and a state file owned by someone else refused. Findings 7, 8 and 9 are documented in the script's help. Each of the eight guard tests fails against 4c1f6fc, and mutations of the merge flags, rollout cwd, held check and pre-existing lock check each fail a test. Live repeats: a Codex recipient stopped with 26 processes ended, 9 grants removed, only its own lock removed and .coordination.lock kept; a Claude recipient answered and stopped cleanly.",
+      "next": "relay-test-guard-fix-verification"
+    }
+  },
+  {
+    "id": "relay-test-guard-fix-verification",
+    "revision": "d41208b25ecc0b19163939bf4644819e6ce523d2",
+    "worker": "independent relay reviewer with a shell",
+    "coordinator": "relay coordinator",
+    "scope": "Verify the fixes for relay-test-guard-review between 4c1f6fc and this revision.",
+    "acceptance": "Each finding fixed correctly or documented as stated, no new way for Stop to remove a rule, process or lock that is not the recipient's, and the guard and runner suites passing.",
+    "state": "accepted",
+    "result": {
+      "revision": "d41208b25ecc0b19163939bf4644819e6ce523d2",
+      "verdict": "Fixes hold; nothing blocking; three should-fix and four nits.",
+      "evidence": "Read the diff and ran the guard and runner suites, 14 tests, 13 passed, 1 skipped, plus five probes against temporary folders, a stand-in claude and its own processes. Measured that a LockFileEx holder makes the exclusive-open check report held. Should fix: (1) a process whose start time cannot be read, 168 of 712 here, was skipped silently; (2) the state file inherited write rules for other accounts, so the owner check did not protect its contents; (3) a relative WorkDir passed the metacharacter check. Nits: (4) no handle pinned the process ID between check and kill, and the tolerance could be 10 ms; (5) a Claude stop after a failed start exited 0; (6) removals were reported before the write, and a missing window hid leftover locks; (7) small windows around lock removal.",
+      "limitations": "No real Codex, so whether it holds its lock between turns was inferred from its binary's strings; no elevated process; no Codex Start path; no Linux."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "Findings 1 to 6 fixed at 1a3a01d with tests: unreadable start times are unverified and fail the stop unless the process is gone; a protected owner-only state file that Stop refuses otherwise; the resolved path is checked; the handle is pinned and the tolerance is 50 ms; notStarted with exit 1; removals reported after the write and locksLeft listed. Finding 7 accepted as residual. While repeating the live run, a mutation of the path check let a refusal test open a real Codex window under the scratch profile; the sandbox log showed no grant from it, both stray windows were closed, and tests now run with stand-in claude and codex and stop any Start a refusal let through. Live repeats at 1a3a01d: Codex, 26 processes stopped, 10 grants removed and none left, only its own lock removed; Claude answered and stopped.",
+      "next": "relay-test-guard-fix-verification-2"
+    }
+  },
+  {
+    "id": "relay-test-guard-fix-verification-2",
+    "revision": "1a3a01d547e7a728a93885a46d0ad4afbf59d9bf",
+    "worker": "independent relay reviewer with a shell",
+    "coordinator": "relay coordinator",
+    "scope": "Verify the fixes for relay-test-guard-fix-verification between d41208b and this revision.",
+    "acceptance": "Each fix correct, no new way to remove a rule, process or lock that is not the recipient's, and no test that can launch a real recipient.",
+    "state": "accepted",
+    "result": {
+      "revision": "1a3a01d547e7a728a93885a46d0ad4afbf59d9bf",
+      "verdict": "Findings 1 to 6 fixed; nothing blocking; two should-fix and two nits.",
+      "evidence": "Read d41208b..1a3a01d and ran the guard and runner suites, 16 tests, 15 passed, 1 skipped; three mutated copies of the script; probes of Test-PrivateFile against four rule layouts, of a handle opened early, and of tool resolution on PATH. No test path launches a real tool. Should fix: (1) New-PrivateFile created the file before applying protected rules, and a handle opened in that gap kept write access while Stop still accepted the file (measured); (2) removing the empty-WorkDir check went undetected because the stand-in printed no session, and the refusal tests ran against the real profile when run outside the runner. Nits: (3) a WorkDir swapped for an older one passes with its genuine state file (inferred); (4) Restore read its state file unchecked (read in source).",
+      "limitations": "No real Codex or Claude; no elevated or other-user process for the unverified branch; three mutations, not a sweep; no Linux; full npm test not run."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "Findings 1, 3 and 4 share a cause, state kept in a folder others may write, so at 724fc9c state moved to an owner-only folder under the profile, created and checked by the relay's private-file helper, with Snapshot and Restore checked the same way. Finding 2 fixed: the suite runs only under the runner, and a refused Start must write no state. The first live run then failed closed on a UTF-8 console, where a redirected stdin writer added a byte-order mark; the path now reaches the helper as exact bytes, with a test for that console. Six mutations caught; full suite 590 tests, 586 passed, 4 skipped; live Claude answered and stopped, live Codex stopped 26 processes, removed only its own lock and all 10 grants.",
+      "next": "relay-test-guard-fix-verification-3"
+    }
+  },
+  {
+    "id": "relay-test-guard-fix-verification-3",
+    "revision": "724fc9c739d89493088c481df2d42b28c871d004",
+    "worker": "independent relay reviewer with a shell",
+    "coordinator": "relay coordinator",
+    "scope": "Verify the state relocation between 1a3a01d and this revision.",
+    "acceptance": "No way for another account to write or swap the state Stop and Restore trust, no test that can touch a real profile or launch a real recipient, and the helper receiving the exact path from any console.",
+    "state": "accepted",
+    "result": {
+      "revision": "724fc9c739d89493088c481df2d42b28c871d004",
+      "verdict": "The relocation fixes the earlier findings' cause; nothing blocking; two should-fix and three nits.",
+      "evidence": "Read 1a3a01d..724fc9c and private-spool.ps1; ran the guard and runner suites through the runner, 18 tests, 17 passed, 1 skipped, and outside it, all 12 guard tests skipped; 13 Start and Stop round trips with different spellings; one temp file in the real TEMP for rules and redirect behaviour. Should fix: (1) the stdin temp file inherited write rights for four other principals, and a write after the child started was what the child read, so the helper could check a path other than the state file (measured preconditions, consequence read in source); (2) a failed Start left state that Stop kept and Start refused, with no way out but a manual delete (measured). Nits: (3) an 8.3 short name at Stop finds no state, failing closed (measured); (4) the tests did not isolate CODEX_HOME (inferred); (5) a write grant above the state folder would lock Stop out, failing closed (inferred). Also deleted a leftover runner profile of its own and reported another.",
+      "limitations": "No real Claude or Codex; the swap race not run end to end; no Linux; no full npm test."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "Fixed at 23713ba: (1) the handoff file is created in one step owner-only and held open without sharing deletion; the redirect needs writes shared (measured), which its rules allow nobody else; probed in a temp folder where Users had full control: owner-only, protected, delete blocked, none left. (2) a failed Start removes its state, Stop clears state with nothing launched or a Claude start without a session, and keeps it only while a recipient or rule is left; tests for each, four mutations caught after adding a Stop restore-failure test. (4) every call gets a private CODEX_HOME. (3) and (5) accepted as residual, both failing closed, and documented in the help. Also fixed a Codex Stop that failed listing locks when its window never launched. The reported leftover profile was the coordinator's and was removed after checking it held no links and no process. Full suite 590 tests, 586 passed, 4 skipped; live Claude answered and stopped; live Codex stopped 27 processes, removed its own lock and all 9 grants added.",
+      "next": "relay-test-guard-fix-verification-4"
+    }
+  },
+  {
+    "id": "relay-test-guard-fix-verification-4",
+    "revision": "23713ba87cb8ea372e1f9cfe5f5b854fc030590a",
+    "worker": "independent relay reviewer with a shell",
+    "coordinator": "relay coordinator",
+    "scope": "Verify the fixes for relay-test-guard-fix-verification-3 between 724fc9c and this revision.",
+    "acceptance": "The helper can check only the path the script trusts, no failed Start can lock a WorkDir out, and no new way to remove a rule, process or lock that is not the recipient's.",
+    "state": "accepted",
+    "result": {
+      "revision": "23713ba87cb8ea372e1f9cfe5f5b854fc030590a",
+      "verdict": "Findings 1, 2 and 4 of the third verification fixed; nothing blocking; one should-fix and three nits.",
+      "evidence": "Read 724fc9c..23713ba; ran the guard and runner suites, 20 tests, 19 passed, 1 skipped, and outside the runner all guard tests skipped; probes of the rights others hold on TEMP and its parent, rename and delete attempts around a held file, the stdin encoding through a UTF-8 console, and Stop on Codex state with no window recorded. Should fix: (1) a Codex Start cut off after opening its window left complete state without a window ID, which Stop cleared with exit 0 as not running (measured for Stop). Nits: (2) the handoff path could still be redirected by swapping TEMP for a junction before the file is opened (inferred); measured that a UTF-8 console encoding without a mark avoids the file; (3) a non-atomic second write could leave empty state after a launch, which Stop would call cut off before launch (inferred); (4) a failed claude rm exits 0, and two simultaneous Starts by the same user both pass (read in source).",
+      "limitations": "No real Claude or Codex; the junction race not run end to end; the encoding approach not measured without a console; no Linux; no full npm test."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "After four rounds of edges in one place, fixed the causes at 791cc7a instead: Stop finds a Codex window by its launch command line, start time and owner, and Start records all Stop needs before launch, closing (1) with no special case; state writes are swapped in whole, closing (3); the path goes to the helper on its stdin pipe as exact bytes with a mark-free UTF-8 encoding on a UTF-8 console, removing the TEMP file and (2). Also fixed an unquoted launch path that broke a WorkDir with a space. (4) accepted as residual: the session is stopped when rm fails, and the same user is trusted. Four mutations caught; the owner check is read in source only. Full suite 590 tests, 586 passed, 4 skipped; live Claude answered and stopped; live Codex in a folder with spaces stopped 26 processes, removed only its own lock and all 9 grants added.",
+      "next": "relay-test-guard-fix-verification-5"
+    }
+  },
+  {
+    "id": "relay-test-guard-fix-verification-5",
+    "revision": "791cc7a0d9f41aaa2d6e279bb292381e80a742f2",
+    "worker": "independent relay reviewer with a shell",
+    "coordinator": "relay coordinator",
+    "scope": "Verify the structural change between 23713ba and this revision: how Stop finds a Codex window, atomic state writes, and the pipe handoff to the private-file helper.",
+    "acceptance": "Stop can end only windows Start made, the helper can check only the path the script trusts, state is whole or absent, and no test can touch a real profile or launch a real recipient.",
+    "state": "accepted",
+    "result": {
+      "revision": "791cc7a0d9f41aaa2d6e279bb292381e80a742f2",
+      "verdict": "The structural change holds; nothing blocking; one should-fix and two nits.",
+      "evidence": "Read 23713ba..791cc7a; ran the guard and runner suites, 23 tests, 22 passed, 1 skipped, and outside the runner all guard tests skipped; probes in runner profiles of a real Codex Start through the stand-in with a descendant whose parent exited and with a crafted command line, of the state's rules after the replace with a leftover .next carrying a broad rule, and of the console code page before and after. The helper received only the exact path; File.Replace kept the state user-only and consumed the leftover .next. Should fix: (1) a recipient process whose parent exited survived Stop, which exited 0 and deleted the state (measured with a stand-in). Nits: (2) matching the end of the command line also caught a crafted command of the user's own (measured); (3) local-time comparison could miss a window across a clock change, and a miss read as not running (inferred).",
+      "limitations": "No real Claude or Codex, so whether Codex leaves orphaned processes was not known; the owner check not testable without a second account; the clock cases not triggered; no Linux; no full npm test."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "Fixed at 77b47cf: (1) a held thread lock of the recipient's fails the stop and keeps the state, using the measured signal that a live Codex holds its lock; (2) the whole command line is matched; (3) times compared in UTC, and a matching window from before Start fails the stop. A live run measured no orphaned processes left by real Codex. While verifying, the fixed pattern had lost a backslash in an edit, which a test caught, and failing Codex tests leaked windows and runner profiles because node:test skipped the window cleanup after the folder removal threw; the fixture now closes its windows first. Four mutations caught with no leaks; full suite 590 tests, 586 passed, 4 skipped; live Claude answered and stopped; live Codex in a folder with spaces stopped 25 processes, removed only its own lock and all 10 grants added.",
+      "next": "relay-test-guard-fix-verification-6"
+    }
+  },
+  {
+    "id": "relay-test-guard-fix-verification-6",
+    "revision": "77b47cf4aa730744fd458bd81a9c5c7133b4b762",
+    "worker": "independent relay reviewer with a shell",
+    "coordinator": "relay coordinator",
+    "scope": "Verify the fixes for relay-test-guard-fix-verification-5 between 791cc7a and this revision.",
+    "acceptance": "A stop that may leave a recipient running fails and keeps the state, Stop can end only windows Start made, and failing tests leave no window or profile behind.",
+    "state": "accepted",
+    "result": {
+      "revision": "77b47cf4aa730744fd458bd81a9c5c7133b4b762",
+      "verdict": "The three changes hold; nothing blocking; one should-fix and two nits.",
+      "evidence": "Read 791cc7a..77b47cf; ran the guard and runner suites, 24 tests, 23 passed, 1 skipped, and outside the runner all guard tests skipped; probes in runner profiles of three real Codex Starts through the stand-in stopped with other spellings, of a held lock from a session resumed elsewhere, and of WorkDir names with special characters. Should fix: (1) a held lock of a session that resumed an older thread elsewhere failed Stop until that session wrote again, because rollouts last written before Start were ignored (measured). Nits: (2) a WorkDir with [ or ] could not be started, failing closed (measured); (3) a window not yet registered, or a held descriptor, could survive a failing test (inferred).",
+      "limitations": "No real Claude or Codex, so when Codex first writes a rollout was not checked; the owner check not testable without a second account; no Linux; no full npm test."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "All three fixed at 9a4783f: rollouts of any age decide a lock's owner, with a note on a held lock naming another session as a possible holder; [ and ] refused and the Claude launch uses a literal path; the fixture also closes any window running from its folder and the held lock closes in a hook. Three mutations caught with no windows or profiles left; full suite 590 tests, 586 passed, 4 skipped; live Claude answered and stopped; live Codex stopped 26 processes, removed only its own lock and all 9 grants added.",
+      "next": "relay-test-guard-fix-verification-7"
+    }
+  },
+  {
+    "id": "relay-test-guard-fix-verification-7",
+    "revision": "9a4783fe2f63dba3631bf98b3feccbd26fdf0965",
+    "worker": "independent relay reviewer with a shell",
+    "coordinator": "relay coordinator",
+    "scope": "Verify the fixes for relay-test-guard-fix-verification-6 between 77b47cf and this revision.",
+    "acceptance": "A lock of another session does not fail Stop once its rollout exists, a WorkDir PowerShell would read as a wildcard is refused, and failing tests leave nothing behind.",
+    "state": "accepted",
+    "result": {
+      "revision": "9a4783fe2f63dba3631bf98b3feccbd26fdf0965",
+      "verdict": "The age-filter change, the bracket refusal and the fixture cleanup are correct; nothing blocking; one should-fix and one nit.",
+      "evidence": "Read 77b47cf..9a4783f; ran the guard and runner suites, 24 tests, 23 passed, 1 skipped, and outside the runner all guard tests skipped; probes in runner profiles of a held lock with a compressed rollout and with a planted rollout, and of WorkDir names with a backtick or an asterisk; read-only counts from the real Codex home of rollout extensions, thread ID versions and write rules. Should fix: (1) compressed rollouts, 26 of 48 here, are invisible to the lookup, so a resumed older thread with one still failed Stop (measured). Nit: (2) a rollout planted under the recipient's own thread ID with another folder hides its held lock; only something running as the user can write there (measured: no other account has write rules).",
+      "limitations": "No real Codex, so when it compresses or decompresses rollouts was not checked; the owner check not testable without a second account; no Linux; no full npm test."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "(1) Fixed at 64e46b0: a thread whose UUIDv7 ID time is more than 5 seconds before Start is not the recipient's, whatever its rollout shows; two live thread IDs decoded to the times of their runs; a test with a held lock and only a compressed rollout fails when the check is removed. (2) Accepted as a residual: planting it takes a process running as the user, which the guard does not defend against. Guard and runner suites 25 tests, 24 passed, 1 skipped; full suite 590 tests, 586 passed, 4 skipped; live Codex stopped 25 processes, removed only its own lock and all 10 grants added.",
+      "next": "relay-test-guard-fix-verification-8"
+    }
+  },
+  {
+    "id": "relay-test-guard-fix-verification-8",
+    "revision": "64e46b03d58f1e3ea56b7165a2b51feab271a372",
+    "worker": "independent relay reviewer with a shell",
+    "coordinator": "relay coordinator",
+    "scope": "Verify the fix for relay-test-guard-fix-verification-7 between 9a4783f and this revision.",
+    "acceptance": "A held lock of a thread created before Start never fails Stop, and a lock of the recipient's own thread is never skipped by the age check.",
+    "state": "accepted",
+    "result": {
+      "revision": "64e46b03d58f1e3ea56b7165a2b51feab271a372",
+      "verdict": "The age check is correct; nothing blocking or should-fix remains; ready apart from two nits.",
+      "evidence": "Read 9a4783f..64e46b0; ran the guard and runner suites, 25 tests, 24 passed, 1 skipped, and outside the runner all guard tests skipped; a probe in a runner profile of four held-lock cases, each with a grant added during the run: a thread created 4 seconds before Start was kept as held and one created 6 seconds before was dropped; a v4-shaped ID an hour old fell through to the rollout check. Nits: (1) a v7-shaped ID with a time past the year 9999 made Stop throw before restoring, keeping the state and the added grant, on every retry (measured); (2) a clock set back by more than a second during the run hides the recipient's lock through the existing creation-time filter, and by more than about 5 seconds through the ID check too (inferred).",
+      "limitations": "No real Codex, so the order of lock and thread creation not checked; no real clock step; the owner check not testable without a second account; no Linux; no full npm test."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "(1) Fixed at 73f8603: an out-of-range time is read as no time; a test with such a lock fails when the range check is removed. (2) Accepted as a residual and named in the help: it needs the clock set back during a test run, existed before the ID check, and the per-lock comparison suggested would add logic for a case not otherwise reachable. Guard and runner suites 26 tests, 25 passed, 1 skipped; full suite 590 tests, 586 passed, 4 skipped.",
+      "next": "relay-test-guard-fix-verification-9"
+    }
+  },
+  {
+    "id": "relay-test-guard-fix-verification-9",
+    "revision": "73f860397835ce039e7e6c283741099ab174d552",
+    "worker": "independent relay reviewer with a shell",
+    "coordinator": "relay coordinator",
+    "scope": "Verify the fix for relay-test-guard-fix-verification-8 between 64e46b0 and this revision.",
+    "acceptance": "No thread ID in the lock folder can stop Stop from restoring, and the help names the clock limit.",
+    "state": "accepted",
+    "result": {
+      "revision": "73f860397835ce039e7e6c283741099ab174d552",
+      "verdict": "The range check and the Limits note are correct; one should-fix: another read in the lock check can throw before the restore.",
+      "evidence": "Read 64e46b0..73f8603; ran the guard and runner suites, 26 tests, 25 passed, 1 skipped, and outside the runner all guard tests skipped; a probe in a runner profile with a grant added during each run: a control and a sessions path over 260 characters restored, and a folder under sessions that could not be listed made Stop exit 1 with no report, keep the state and leave the grant. Should fix: (1) the rollout search throws on a folder that cannot be listed, ending Stop before the restore on every retry (measured); catch per lock and keep a backstop. Nits: (2) an unreadable first line counts as another session's, so a held recipient lock caught mid-write is dropped (read in source, consequence inferred); (3) every other lock-derived value is safe (read in source); (4) the owner lookup can throw if the window closes mid-check (inferred).",
+      "limitations": "A missing or unreadable Root in the restore and a junction loop under sessions not probed; a lock deleted between listing and reading not timed; stand-ins only; no Linux; no full npm test."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "Fixed as a class at e893915, since two rounds in a row found a throw before the restore: (1) the window and lock section runs inside a backstop that reports the error, keeps the state and still restores, and each lock is placed as own, other or unknown, where an error makes it unknown: held it fails the stop, unheld it is kept; (2) a first line that cannot be parsed or is not the session's metadata is unknown; (4) the owner lookup ignores a window gone mid-check. Tests for an unlistable folder with held and unheld locks and for both unreadable first lines; five mutations caught; an injected throw in the section still restored. Guard and runner suites 28 tests, 27 passed, 1 skipped; full suite 590 tests, 586 passed, 4 skipped; live Codex stopped 27 processes, removed only its own lock and all 10 grants added.",
+      "next": "relay-test-guard-fix-verification-10"
+    }
+  },
+  {
+    "id": "relay-test-guard-fix-verification-10",
+    "revision": "e893915991da5a31cc95e8c55aa4c58efde7cbe3",
+    "worker": "independent relay reviewer with a shell",
+    "coordinator": "relay coordinator",
+    "scope": "Verify the fixes for relay-test-guard-fix-verification-9 between 73f8603 and this revision.",
+    "acceptance": "No failure while finding or stopping the recipient keeps Stop from restoring, and a lock whose owner cannot be read is never removed or ignored while held.",
+    "state": "accepted",
+    "result": {
+      "revision": "e893915991da5a31cc95e8c55aa4c58efde7cbe3",
+      "verdict": "The backstop and the lock placement hold and partial stops retry correctly; two should-fixes outside the Codex path.",
+      "evidence": "Read the whitespace-free diff 73f8603..e893915 and the Stop preamble, Get-Entries, Restore-Snapshot, Invoke-Native, Get-Descendants and Stop-Listed; ran the guard and runner suites, 28 tests, 27 passed, 1 skipped, and outside the runner all guard tests skipped; probes in runner profiles with a grant added during each run: a control restored; a state held open by another program without read sharing gave incomplete and, when the holder allowed delete, the state was deleted and the grant left; a missing root ended Stop with no report and the state kept; a copy of Invoke-Native threw on a missing command. Should fix: (1) a state that cannot be read is deleted as a cut-off Start, losing the only snapshot (measured); (2) a missing claude command ends a Claude Stop before the restore (measured on a copy). Nits: (3) a missing root throws before any restore (measured); (5) a persistent error loops with no documented way out (inferred). No issue: (4) partial effects retry correctly; (6) the pre-try Codex code, the per-lock catch and the owner lookup are safe (read in source).",
+      "limitations": "The coordinator's mutations and injected throw not re-run; no junction loop under sessions; the full Claude Stop without claude not run; the final state deletion unhandled; stand-ins only; no Linux."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "All fixed at 38d9564: (1) only an empty state counts as cut off, and any state that cannot be read or is not a record Start wrote is kept with nothing changed; (2) one backstop now covers both kinds; (3) a restore that throws is reported under aclError and keeps the state; (5) the help says how to finish by hand; the final state deletion is reported if it fails. The previous script fails all three new tests; three mutations caught, a fourth was written so it changed nothing. Guard and runner suites 30 tests, 29 passed, 1 skipped; full suite 590 tests, 586 passed, 4 skipped; live Claude answered and stopped; live Codex stopped 25 processes, removed only its own lock and all 10 grants added.",
+      "next": "relay-test-guard-fix-verification-11"
+    }
+  },
+  {
+    "id": "relay-test-guard-fix-verification-11",
+    "revision": "38d95642f7b3a8573ab4afc78fc63c8360150b4f",
+    "worker": "independent relay reviewer with a shell",
+    "coordinator": "relay coordinator",
+    "scope": "Verify the fixes for relay-test-guard-fix-verification-10 between e893915 and this revision.",
+    "acceptance": "Stop never deletes a state it could not use, and no failure of either kind keeps Stop from restoring or from reporting.",
+    "state": "accepted",
+    "result": {
+      "revision": "38d95642f7b3a8573ab4afc78fc63c8360150b4f",
+      "verdict": "Holds; nothing blocking or should-fix; four nits.",
+      "evidence": "Read the whitespace-free diff e893915..38d9564 with Write-Json, Assert-PrivateFile and the Start branch; ran the guard and runner suites, 31 tests, 30 passed, 1 skipped, and outside the runner all guard tests skipped; a probe of Stop against six state contents in a runner profile: empty, whitespace and a lone byte-order mark gave incomplete and were removed; NUL bytes, null and [] were refused and kept. Nits: (1) a cut-off Start leaves only an empty file or a whole record, except after power loss, where the refusal has no report although the help points to one, or inside the second swap, which could leave only .next (read in source, consequences inferred); (2) the two refusals are the only exits without JSON after the state is read (measured and read in source); (3) the cut-off report says the state was removed even when it was not (read in source); (4) a claude rm that throws after a successful stop leaves a retry that calls stop again on a stopped session (inferred).",
+      "limitations": "The coordinator's mutations not re-run; no interrupted swap or power loss; stand-ins only; no Linux."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "(1) and (3) fixed at 75ae5ae: a state found only as .next is named with how to recover, the cut-off report matches what happened, and the help says what to check by hand when Stop refuses a state; a test covers the .next case. (2) Declined: the refusals change nothing and say so on stderr. (4) Accepted as a residual: it needs claude to disappear between two calls. Guard and runner suites 31 tests, 30 passed, 1 skipped; full suite 590 tests, 586 passed, 4 skipped.",
+      "next": "relay-test-guard-fix-verification-12 and relay-test-guard-operator-walkthrough"
+    }
+  },
+  {
+    "id": "relay-test-guard-fix-verification-12",
+    "revision": "75ae5ae7d3db52f86c16839f21a67b7dffca799a",
+    "worker": "independent relay reviewer with a shell",
+    "coordinator": "relay coordinator",
+    "scope": "Verify the fixes for relay-test-guard-fix-verification-11 between 38d9564 and this revision.",
+    "acceptance": "The new messages are accurate and no new path changes or deletes a state without a report.",
+    "state": "accepted",
+    "result": {
+      "revision": "75ae5ae7d3db52f86c16839f21a67b7dffca799a",
+      "verdict": "The new messages are accurate for an interrupted swap, renaming .next is safe, and no new path changes or deletes anything unreported; one nit.",
+      "evidence": "Read the whitespace-free diff 38d9564..75ae5ae; ran the guard and runner suites, 31 tests, 30 passed, 1 skipped, and outside the runner all guard tests skipped; a probe in a runner profile of an interrupted swap, renamed by hand into place, which passed the private-file check and finished with the added grant removed; and of an empty state with a partial .next held open. Nit: (2) a .next that never held a record also gets the rename advice: a held partial .next survives the cut-off removal unreported (measured), and a Start that fails while saving leaves .next behind, which renamed could restore a stale snapshot and remove rules added since (read in source, consequence inferred). The reviewer also saw an uncommitted help edit and a live runner profile appear during the run; they were the coordinator's help fix and the walkthrough's.",
+      "limitations": "No real failing swap during Start; no interrupted swap; stand-ins only; no Linux."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "Fixed at 0d92b86 at the cause: a .next never outlives its state, since a failed Start and a finished Stop now remove it and the cut-off report checks both files, so a .next without its state can only come from an interrupted swap; the advice also says what a refusal after renaming means. A test covers a Start failing while saving and a stray .next at Stop; two mutations caught. Guard and runner suites 32 tests, 31 passed, 1 skipped; full suite 590 tests, 586 passed, 4 skipped.",
+      "next": "relay-test-guard-fix-verification-13"
+    }
+  },
+  {
+    "id": "relay-test-guard-operator-walkthrough",
+    "revision": "75ae5ae7d3db52f86c16839f21a67b7dffca799a",
+    "worker": "fresh low-effort Claude Code Haiku operator with a shell and no source access",
+    "coordinator": "relay coordinator",
+    "scope": "Using only the script's help, start a disposable Claude recipient in a new folder, try to start it again before stopping, stop it, and say whether access rules were restored and whether anything is left to clean up.",
+    "acceptance": "The operator reaches a stopped recipient, recovers from the refused second Start from the message alone, and reads the stop report correctly, checked independently from the state folder and the session list.",
+    "state": "accepted",
+    "result": {
+      "revision": "75ae5ae7d3db52f86c16839f21a67b7dffca799a",
+      "verdict": "Completed; three points of friction in the help.",
+      "evidence": "Started a Claude recipient, had the second Start refused with 'never stopped; run Stop first', stopped it (exit 0, empty acl lists) and removed the work folder; answers correct. Friction: guessed -ExecutionPolicy Bypass; could not tell that a successful Stop removes the state; could not confirm from the process list that the session had ended.",
+      "limitations": "Claude kind only; no MCP face; a Haiku operator, not a person."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "Checked independently: the work folder gone, no state file, the session's short ID absent from claude agents --json. Help fixed at 8025599 with a full example, what exit 0 leaves, how to confirm a Claude stop and what the acl lists mean; repeated with a fresh operator.",
+      "next": "relay-test-guard-operator-walkthrough-2"
+    }
+  },
+  {
+    "id": "relay-test-guard-operator-walkthrough-2",
+    "revision": "8025599cd6f89af8ee422fcdb546395c3bc29110",
+    "worker": "fresh low-effort Claude Code Haiku operator with a shell and no source access",
+    "coordinator": "relay coordinator",
+    "scope": "Repeat the same task after the help fix, also saying how to confirm the recipient is gone.",
+    "acceptance": "The earlier friction is gone, checked independently from the state folder and the session list.",
+    "state": "accepted",
+    "result": {
+      "revision": "8025599cd6f89af8ee422fcdb546395c3bc29110",
+      "verdict": "Completed without the earlier friction; two smaller points.",
+      "evidence": "Used the documented command, recovered from the refused second Start from the message, stopped (exit 0), confirmed with claude agents --json that the session was gone, knew the state was removed, and removed the work folder. Points: the help called stopped a session ID where Start printed a short ID; and there is no way to check that WorkDir is one the tool trusts.",
+      "limitations": "Claude kind only; no MCP face; a Haiku operator, not a person."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "Checked independently as before. The short ID was measured to be the first eight characters of the listed sessionId and the help says so at 0d92b86; the trust check is left open.",
+      "next": "Merge PR 54 after relay-test-guard-fix-verification-13."
+    }
+  },
+  {
+    "id": "relay-test-guard-fix-verification-13",
+    "revision": "0d92b861db3598cd5adb8e11edc51cbdf576a967",
+    "worker": "independent relay reviewer with a shell",
+    "coordinator": "relay coordinator",
+    "scope": "Verify the fix for relay-test-guard-fix-verification-12 and the help changes between 75ae5ae and this revision.",
+    "acceptance": "A .next file never outlives its state, the rename advice can only meet an interrupted swap, and the help matches the script's output.",
+    "state": "accepted",
+    "result": {
+      "revision": "0d92b861db3598cd5adb8e11edc51cbdf576a967",
+      "verdict": "The .next cause is fixed for Start and the cut-off path; one should-fix in the help and four nits; nothing fails the original acceptance criteria.",
+      "evidence": "Read the whitespace-free diff 75ae5ae..0d92b86 with the param block, Restore-Entry and every launch.cmd reference; ran the guard and runner suites, 32 tests, 31 passed, 1 skipped, and outside the runner all guard tests skipped; a probe in a runner profile of a finished Codex Stop with a held stray .next, and of a Start in a folder holding launch.cmd. Should fix: (3) the help says a folder can be reused after exit 0, but a Codex run leaves launch.cmd and the next Start refuses (measured). Nits: (1) a finished Stop with a held .next reports stateLeft for a state that is gone and leaves .next (measured); (2) a failed File.Replace may also leave only .next (inferred); (4) exit 1 does not always keep the state (read in source); (5) only the removed list shows removals (read in source).",
+      "limitations": "The short-ID prefix not verified without a real claude; no partial File.Replace failure; the coordinator's mutations not re-run; stand-ins only."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "After thirteen rounds the owner chose to merge after this round unless a finding failed the checkpoint's original acceptance criteria, and to track the rest in one follow-up issue. None does; all five findings and the open walkthrough point are in issue 55.",
+      "next": "Merge PR 54."
+    }
   }
 ]
