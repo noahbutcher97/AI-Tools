@@ -1,6 +1,6 @@
 import { localHostLabel } from "./local-address.mjs";
 import { activePeers, peerEffect } from "./ssh-peers.mjs";
-import { pingBound, sendBound } from "./installed-delivery.mjs";
+import { pingBound, sendExact } from "./installed-delivery.mjs";
 import { loadDirectory, requestHost, INVENTORY_SURVEY_MS } from "./fleet.mjs";
 import { resolveAddress } from "./resolve-address.mjs";
 import { digest, exactKeys, matches, newRequestId, UUID } from "./delivery-protocol.mjs";
@@ -90,7 +90,7 @@ export async function addressedEffect(action, selector, options = {}) {
     if (local !== host) return remoteEffect(action, selector, options);
   }
   if (options.requestId !== undefined) return failed("request_id_requires_remote_host");
-  return action === "ping" ? pingBound(selector, options) : sendBound(selector, options);
+  return action === "ping" ? pingBound(selector, options) : sendExact(selector, options);
 }
 
 async function remoteEffect(action, selector, options) {

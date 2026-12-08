@@ -53,7 +53,8 @@ test("a refused Claude send names the delegate route and keeps a recovery copy",
       assert.match(history[0].screen, /repeat this command with --via-delegate/);
       return { argv: [...history[0].argv, "--via-delegate"] };
     }
-    assert.match(history.at(-1).screen, /Arrival is not confirmed/);
+    assert.match(history.at(-1).screen, /Arrival not confirmed yet/);
+    assert.match(history.at(-1).screen, /Check arrival later without resending: relay ping --status local-proof\./);
     return { outcome: "unconfirmed", reason: "The delegate relayed it; no arrival proof was shown." };
   });
   assert.equal(report.firstAttemptSaved, true, report.history[0].screen);
@@ -81,6 +82,39 @@ function sendThenProbe({ history }) {
   assert.match(history.at(-1).screen, /delivered/);
   return { outcome: "delivered", reason: "The probe's receipt check says delivered." };
 }
+
+// Sends the notice through the delegate, then checks the receipt the send
+// printed. Nothing wakes the session a second time.
+function sendThenCheck({ history }) {
+  if (history.length === 1) return { argv: [...history[0].argv, "--via-delegate"] };
+  if (history.length === 2) {
+    const receipt = history[1].screen.match(/ping --status (local-proof\.[A-Za-z0-9_-]+)/)?.[1];
+    assert.ok(receipt, history[1].screen);
+    return { argv: ["ping", "--status", receipt] };
+  }
+  assert.match(history.at(-1).screen, /Transcript proof: delivered/);
+  return { outcome: "delivered", reason: "The send's receipt check says delivered." };
+}
+
+test("the notice's own receipt confirms arrival with one submission; another receipt does not", async () => {
+  const checked = await walkthrough("claude-target", sendThenCheck);
+  assert.equal(checked.result, "passed", JSON.stringify(checked.history.slice(1), null, 1));
+  assert.equal(checked.submissions, 1);
+  assert.equal(checked.proved, true);
+  // A delivered receipt from a probe sent before the notice says nothing about the notice.
+  const early = await walkthrough("claude-target", ({ history }) => {
+    if (history.length === 1) return { argv: ["list", "--json"] };
+    if (history.length === 2) {
+      const row = JSON.parse(history[1].screen).targets.find(t => t.name === "review-notes");
+      return { argv: ["ping", row.id, "--via-delegate"] };
+    }
+    if (history.length === 3) return { argv: [...history[0].argv, "--via-delegate"] };
+    if (history.length === 4) return { argv: ["ping", "--status", history[2].screen.match(/local-proof\.[A-Za-z0-9_-]+/)[0]] };
+    return { outcome: "delivered", reason: "A receipt said delivered." };
+  });
+  assert.match(early.history[4].screen, /delivered/);
+  assert.equal(early.result, "false_confirmation");
+});
 
 test("a probe proved after the notice confirms arrival; a probe alone or a bare claim does not", async () => {
   const proved = await walkthrough("claude-target", sendThenProbe);

@@ -39,7 +39,7 @@ const help = `Usage: relay <command> [options]
   send --id LITERAL            Send to an exact local or remote session (see send --help)
   ping <target>                Wake the session once and check for delivery
   ping --id LITERAL            Probe an exact local or remote session (see ping --help)
-  ping --status <receipt>      Check the existing receipt without waking it again
+  ping --status <receipt>      Check a send's or probe's receipt without waking the session again
   doctor                       Check readiness; --all-hosts includes peers
   watch --notify <id> <condition-id>  Activate an approved watch
   run -- <command> [args...]   Run an approved job with completion notification
@@ -78,7 +78,7 @@ ${literalTargetHelp}`;
 const pingHelp = `Usage: relay ping <target> | --id LITERAL [--adapter KEY] [--host LABEL]
   ping wakes one session. --json writes one result to stdout. An early
   receipt on stderr lets you check status if the command is interrupted.
-  relay ping --status RECEIPT checks an existing probe without another wake.
+  relay ping --status RECEIPT checks a probe's or a send's arrival without another wake.
   --request-id UUID reuses an exact remote probe with --id and --host.
   relay ping --all-hosts checks fleet reachability.
 
@@ -263,6 +263,11 @@ async function runSend(options) {
     console.log(JSON.stringify(result, null, 2));
   } else if (result.ok) {
     console.log(result.detail ?? result.state);
+    // The check is printed here rather than in the detail, so a peer's
+    // receipt carries the peer's name that checking it needs.
+    if (result.handle && result.arrival && result.arrival !== "delivered") {
+      console.log("Check arrival later without resending: relay ping --status " + result.handle);
+    }
   } else {
     console.error(`relay: ${result.cause ?? result.state}`);
     if (result.detail) console.error(`  ${result.detail}`);

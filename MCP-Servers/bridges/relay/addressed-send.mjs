@@ -40,16 +40,16 @@ export async function sendAddressed(options, { directory = loadDirectory, query 
     try { config = peers(); } catch {}
     const host = options.to.slice(0, split);
     const to = options.to.slice(split + 1);
-    if (config && host === config.local) return local({ ...options, to });
-    if (config?.peers.some(peer => peer.host === host)) return viaPeer(config, "send", { host, to }, options);
+    if (config && host === config.local) return local({ ...options, to, onHandle });
+    if (config?.peers.some(peer => peer.host === host)) return viaPeer(config, "send", { host, to }, { ...options, onHandle });
   }
   let address;
   try { address = parseAddress(options.to); } catch { return failed("invalid_address"); }
-  if (!address.host) return options.requestId ? failed("request_id_requires_remote_host") : local(options);
+  if (!address.host) return options.requestId ? failed("request_id_requires_remote_host") : local({ ...options, onHandle });
   let fleet;
   try { fleet = directory(); } catch { return failed("directory_unavailable"); }
   if (address.host === fleet.local) return options.requestId ? failed("request_id_requires_remote_host") :
-    local({ ...options, to: address.id, exactId: true }, address.host);
+    local({ ...options, to: address.id, exactId: true, onHandle }, address.host);
   const entry = fleet.hosts.find(row => row.host === address.host);
   if (!entry) return failed("unknown_host");
   const requestId = options.requestId ?? newRequestId();
@@ -90,13 +90,23 @@ function peerAddress(value, peers) {
 const qualify = (host, result) => typeof result?.handle === "string" && result.handle.startsWith("local-proof.")
   ? { ...result, handle: host + ":" + result.handle } : result;
 
+// A send's receipt is printed before submission, so a pending one can belong
+// to a command cut off before it sent anything. Pending alone never means
+// that: a queued or held message stays pending until the recipient takes it,
+// and sending again would deliver it twice. A probe's receipt gets no such
+// advice, since probing again is a second wake.
+export const SEND_PENDING = "A queued message, or one held for the recipient's approval, stays pending until the recipient takes it in." +
+  " Only a command cut off before it reported a result may have sent nothing: check the recipient's session for a queued or held message before sending again.";
+const unsent = result => result?.state === "pending" && result.kind === "send" && typeof result.detail === "string" &&
+  !result.detail.includes("may have sent nothing") ? { ...result, detail: result.detail + ". " + SEND_PENDING } : result;
+
 export async function sendStatus(handle, { directory = loadDirectory, query = requestHost,
   peers = activePeers, viaPeer = peerEffect } = {}) {
   const peer = peerAddress(handle, peers);
   if (peer && !peer.local && peer.rest.startsWith("local-proof.")) {
-    return qualify(peer.host, await viaPeer(peer.config, "status", { host: peer.host }, { handle: peer.rest }));
+    return unsent(qualify(peer.host, await viaPeer(peer.config, "status", { host: peer.host }, { handle: peer.rest })));
   }
-  if (typeof handle === "string" && handle.startsWith("local-proof.")) return localReceiptStatus(handle);
+  if (typeof handle === "string" && handle.startsWith("local-proof.")) return unsent(await localReceiptStatus(handle));
   if (typeof handle === "string" && handle.startsWith("remote-proof.")) return boundRemoteStatus(handle);
   let address;
   try { address = parseAddress(handle); } catch { return failed("invalid_handle"); }

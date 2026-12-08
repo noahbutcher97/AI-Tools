@@ -204,12 +204,12 @@ export async function peerEffect(config, action, selector, options = {}, { run =
   // A peer's Claude delegate may take up to 35 s, then its proof poll 2 s; allow
   // for SSH and relay startup on top. Other effects keep the listing deadline.
   const timeoutMs = action === "send" || action === "ping" ? 60000 : undefined;
-  // A probe's receipt is shown as soon as the peer prints it, as a local probe's
-  // is, so an operator who interrupts the call can still check it. Only a whole
-  // line that is exactly a receipt counts, and only the first one; the same
-  // receipt, and no other, is the handle if the outcome is then lost.
+  // A probe's or send's receipt is shown as soon as the peer prints it, as a
+  // local one is, so an operator who interrupts the call can still check it.
+  // Only a whole line that is exactly a receipt counts, and only the first one;
+  // the same receipt, and no other, is the handle if the outcome is then lost.
   let partial = "", seen = null;
-  const early = action === "ping" ? (text) => {
+  const early = action === "ping" || action === "send" ? (text) => {
     const lines = (partial + text).split("\n");
     partial = lines.pop().slice(-8300);
     for (const line of lines) {
@@ -236,11 +236,15 @@ export async function peerEffect(config, action, selector, options = {}, { run =
   }
   const result = parse(reply.stdout);
   if (!result || typeof result !== "object" || reply.timedOut) {
-    // The peer prints its transcript receipt before it submits a probe. When
-    // the outcome is lost, that receipt still checks it without another wake.
-    const receipt = action === "ping" && seen;
+    // The peer prints its transcript receipt before it submits a probe or a
+    // send. When the outcome is lost, that receipt checks it without another wake.
+    const receipt = (action === "ping" || action === "send") && seen;
+    // A send cut off here may never have been submitted, and then its receipt
+    // stays pending, so the operator is not told it is safe to wait forever.
     if (receipt) return { ok: false, state: "unknown", cause: "unknown", target, handle: `${peer.host}:${receipt}`,
-      detail: `Outcome unknown on ${peer.host}. Check without another wake: relay ping --status ${peer.host}:${receipt}` };
+      detail: `Outcome unknown on ${peer.host}. Check without another wake: relay ping --status ${peer.host}:${receipt}` +
+        (action === "send" ? ". The command was cut off, so it may have sent nothing; a queued or held message also stays pending." +
+          " Check the recipient's session for a queued or held message before sending again." : "") };
     const said = clean(String(reply.stderr ?? "").trim().split("\n").at(-1).trim());
     return { ok: false, state: "unknown", cause: "unknown", target,
       detail: `Outcome unknown on ${peer.host}${said ? ` (${said})` : ""}. Check with relay list --all-hosts before sending again.` };
@@ -248,13 +252,21 @@ export async function peerEffect(config, action, selector, options = {}, { run =
   // A peer's strings reach this terminal, as its listing rows do. Its own
   // transcript receipt is readable only there, so it carries the peer's name
   // on every route; any other handle is dropped rather than misdirected.
-  const text = Object.fromEntries(["state", "cause", "detail", "to", "spooled", "spoolError"].filter(key => typeof result[key] === "string")
-    .map(key => [key, clean(result[key])]));
-  const { handle: peerHandle, ...rest } = result;
+  // Every string the peer returned is cleaned, at any depth, not only the
+  // fields this side reads; a receipt's kind is kept only when it is "send".
+  const scrub = value => typeof value === "string" ? clean(value)
+    : Array.isArray(value) ? value.map(scrub)
+    : value && typeof value === "object" ? Object.fromEntries(Object.entries(value).map(([key, item]) => [clean(key), scrub(item)]))
+    : value;
+  // The handle and arrival are validated exactly as the peer sent them.
+  const { handle: _handle, arrival: _arrival, kind: _kind, ...rest } = scrub(result);
+  const { handle: peerHandle, arrival } = result;
+  const text = result.kind === "send" ? { kind: "send" } : {};
   const handle = typeof peerHandle === "string" && /^local-proof\.[A-Za-z0-9_-]{1,8192}$/.test(peerHandle)
     ? { handle: `${peer.host}:${peerHandle}` } : {};
-  return { ...rest, ...text, ...handle, ok: result.ok === true,
-    target: to !== undefined ? target : { ...target, adapter: result.target?.adapter ?? adapter } };
+  const proved = ["delivered", "pending", "proof_unavailable"].includes(arrival) && handle.handle ? { arrival } : {};
+  return { ...rest, ...text, ...handle, ...proved, ok: result.ok === true,
+    target: to !== undefined ? target : { ...target, adapter: clean(result.target?.adapter) || adapter } };
 }
 
 export async function listPeers(config, { localList, run = runSsh, bundle } = {}) {

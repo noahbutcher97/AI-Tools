@@ -74,19 +74,58 @@ export async function localStatus(handle, { profile = os.homedir(), verify = pro
     decipher.setAuthTag(bytes.subarray(12, 28));
     record = JSON.parse(Buffer.concat([decipher.update(bytes.subarray(28)), decipher.final()]).toString("utf8"));
     if (!matches(/^[0-9a-f]{64}$/, record.expected)) return unavailable();
+    // A send's receipt says so. A probe's, a completion notice's and any sealed
+    // before sends had receipts carry no kind, so they never get resend advice.
+    const send = record.kind === "send";
+    const kind = send ? ["kind"] : [];
     let state;
-    if (exactKeys(record, ["cursor", "expected"])) {
+    if (exactKeys(record, ["cursor", "expected", ...kind])) {
       state = await verify(record.cursor, record.expected, { profile });
     } else {
-      if (record.v !== 2 || !exactKeys(record, ["v", "binding", "cursor", "expected"])) return unavailable();
+      if (record.v !== 2 || !exactKeys(record, ["v", "binding", "cursor", "expected", ...kind])) return unavailable();
       const reader = await proofReader(record.binding, proofAdapters, checkProofBinding);
       if (!matchesCursor(record.binding, record.cursor)) return unavailable();
       state = await reader.verify(record.cursor, record.expected, { profile, binding: record.binding });
     }
     if (!["pending", "delivered", "proof_unavailable"].includes(state)) state = "proof_unavailable";
-    return { ok: state === "delivered", state, handle, to: record.cursor.id, ...(record.v === 2 && { binding: record.binding }),
+    return { ok: state === "delivered", state, handle, to: record.cursor.id, ...(send && { kind: "send" }), ...(record.v === 2 && { binding: record.binding }),
       checkedAt: new Date().toISOString(), detail: "Transcript proof: " + state };
   } catch { return unavailable(); }
+}
+
+// A receipt for an ordinary send: the same sealed transcript cursor a probe
+// reserves, bound to the exact text the recipient will receive. A bound
+// binding uses its installed proof reader; a legacy target uses the transcript
+// reader for its kind. Any failure leaves the send without a receipt.
+export function receiptReserver({ profile = os.homedir(), proofAdapters, checkProofBinding, capture = captureCursor,
+  onHandle = () => {} } = {}) {
+  let handle = null;
+  return {
+    get handle() { return handle; },
+    async reserve(target, text) {
+      if (handle || typeof text !== "string") return;
+      let reserved;
+      if (target && Object.hasOwn(target, "adapter")) {
+        const binding = { host: target.host, adapter: target.adapter, id: target.id };
+        const reader = await proofReader(binding, proofAdapters, checkProofBinding);
+        if (typeof reader.capture !== "function") return;
+        const cursor = JSON.parse(JSON.stringify(await reader.capture(binding, { profile })));
+        if (!matchesCursor(binding, cursor)) return;
+        reserved = seal({ v: 2, binding, cursor, expected: digest(text), kind: "send" }, profile);
+      } else {
+        reserved = seal({ cursor: await capture(target, { profile }), expected: digest(text), kind: "send" }, profile);
+      }
+      if (reserved.length > MAX_HANDLE) return;
+      handle = reserved;
+      try { await onHandle(reserved); } catch { /* the result still carries it */ }
+    },
+  };
+}
+
+// How long a send waits for its own arrival before reporting it pending,
+// as a probe does.
+export function waitForReceipt(handle, options, waitMs = 2000) {
+  return pollStatus(handle, options, waitMs);
 }
 
 function probeMessage() { return "Delivery probe " + randomUUID() + ". No reply is needed."; }

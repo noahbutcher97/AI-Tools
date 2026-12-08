@@ -209,6 +209,24 @@ test("Codex checks the real writer, provenance and backlog after proof preparati
   }
 });
 
+test("a Codex send reserves its receipt after the last check, for the exact queued text, and a failed reservation still sends", sqlite, async t => {
+  const { send, submitted } = codexFixture(t);
+  const reserved = [];
+  const result = await send(native, { ...notice, onReceipt(binding, text) { reserved.push({ binding, text, before: submitted.length }); } });
+  assert.equal(result.dispatch, "accepted");
+  assert.equal(submitted.length, 1);
+  assert.deepEqual(reserved, [{ binding: native, text: submitted[0].text, before: 0 }]);
+  const unreserved = await send(native, { ...notice, onReceipt() { throw new Error("receipt storage full"); } });
+  assert.equal(unreserved.dispatch, "accepted");
+  assert.equal(submitted.length, 2);
+  assert.equal((await send(native, { ...notice, dryRun: true, onReceipt: assert.fail })).state, "eligible");
+  // A recipient that fails its last check is never sent to and gets no receipt.
+  const { lock, send: guarded, submitted: none } = codexFixture(t);
+  const refused = await guarded(native, { ...notice, beforeSubmit() { fs.unlinkSync(lock); }, onReceipt: assert.fail });
+  assert.equal(refused.dispatch, "not_submitted");
+  assert.deepEqual(none, []);
+});
+
 test("a bound native dry run has no proof or queue effects; mismatched acknowledgment and native diagnostics remain unknown", sqlite, async t => {
   for (const outcome of [
     { code: 0, stdout: "Queued message " + native.id + " for thread 00000000-0000-0000-0000-000000000000." },

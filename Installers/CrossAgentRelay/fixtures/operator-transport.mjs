@@ -39,9 +39,9 @@ async function query(entry, frame) {
 }
 // The Claude scenario uses the real local route, transcript proof and recovery
 // storage. Only the delegate's model call is replaced: it records the submission
-// and appends the record a Claude Code session writes for a peer message. A
-// probe's record lands when the next command starts, as a busy session's
-// arrival can, so the probe itself reports pending and a receipt check decides.
+// and appends the record a Claude Code session writes for a peer message. The
+// record lands when the next command starts, as a busy session's arrival can,
+// so a send or probe itself reports pending and a receipt check decides.
 if (state.pendingProof) {
   fs.appendFileSync(state.pendingProof.file, state.pendingProof.line);
   delete state.pendingProof;
@@ -64,10 +64,8 @@ function fixtureDelegate(op, message) {
       message: { role: "user", content: invocation.delivered },
       origin: { kind: "peer", verifiedLocal: true, body: invocation.delivered },
     }) + "\n";
-    if (op === "ping") {
-      state.pendingProof = { file: transcript, line };
-      fs.writeFileSync(file, JSON.stringify(state));
-    } else fs.appendFileSync(transcript, line);
+    state.pendingProof = { file: transcript, line };
+    fs.writeFileSync(file, JSON.stringify(state));
     return { code: 0, stdout: "RELAY-OK", stderr: "" };
   };
 }

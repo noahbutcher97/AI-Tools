@@ -64,7 +64,7 @@ export function createBoundDelivery({ resolve = resolveLocalAddress, adapters = 
     if (!validSelector(input)) return refused("invalid_selector", "Use an exact local session ID and optional host and adapter.");
     const selector = Object.freeze({ ...input });
     const expected = options.expectedBinding && { ...options.expectedBinding };
-    const { message, kind = "notice", origin, conversation, inReplyTo, re, dryRun = false, beforeSubmit } = options;
+    const { message, kind = "notice", origin, conversation, inReplyTo, re, dryRun = false, beforeSubmit, onReceipt } = options;
     const identity = options.identity && structuredClone(options.identity);
     if (typeof message !== "string" || !message.trim() || !["notice", "reply", "request"].includes(kind) ||
         typeof dryRun !== "boolean") return refused("invalid_send_fields", "Check the message, kind and dry-run options.");
@@ -101,6 +101,7 @@ export function createBoundDelivery({ resolve = resolveLocalAddress, adapters = 
         ...nativeOptions, to: binding.id, exactId: true, allowDelegate: false, kind, message, origin, identity,
         conversation, inReplyTo, re, dryRun, checkLocalBinding: recheck,
         beforeSubmit: beforeSubmit && ((_row, text) => beforeSubmit(binding, text)),
+        onReceipt: onReceipt && ((_row, text) => onReceipt(binding, text)),
       }, { binding, buildEnvelope: fields => dataEnvelope(binding, fields) });
       if (!result.ok) return { ...result, binding };
       return { ...result, binding, dispatch: dryRun ? "not_submitted" : "accepted", state: dryRun ? "eligible" : "queued" };
@@ -108,7 +109,7 @@ export function createBoundDelivery({ resolve = resolveLocalAddress, adapters = 
 
     const route = routes.get(binding.adapter);
     if (!route) return refused("unsupported_route", binding.adapter === "claude"
-      ? "The local Claude delegate cannot enforce an exact recipient at its tool call."
+      ? "The local Claude delegate cannot enforce an exact recipient at its tool call. Address the session by its name instead: relay send NAME --via-delegate, with HOST:NAME for a session on another machine, or relay_send with to. A session without a name cannot take relay messages."
       : "This installed reader has no exact delivery operation.");
     if (re != null) return refused("reference_unavailable", "This delivery adapter has no exact turn-reference reader.");
     const thread = conversation ?? mintConversationId(identity?.id ?? null);
@@ -128,6 +129,7 @@ export function createBoundDelivery({ resolve = resolveLocalAddress, adapters = 
       if (refusal) return refusal;
       const receipt = { to: binding.id, binding, conversation: thread, messageId: envelope.messageId };
       if (dryRun) return { ...receipt, ok: true, dispatch: "not_submitted", state: "eligible", detail: "The selected session is eligible." };
+      if (onReceipt) try { await onReceipt(binding, envelope.text); } catch { /* sent without a receipt */ }
       submitting = true;
       const outcome = await route.submit(binding, envelope.text);
       if (outcome?.ok !== true) throw new Error("Unconfirmed adapter submission");

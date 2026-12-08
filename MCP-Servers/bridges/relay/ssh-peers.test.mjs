@@ -292,12 +292,36 @@ test("every peer result names the peer in its receipt, keeps ok strict and clean
   const odd = await peerEffect(config, "ping", { host: "tower", id: "00000000-0000-4000-8000-000000000001" }, {},
     { run: async () => ({ code: 0, stdout: JSON.stringify({ ok: true, handle: "local-proof.x\u001b]0;t\u0007" }) }) });
   assert.equal(odd.handle, undefined);
+  // A send's arrival is kept only as a known value beside a valid receipt.
+  const arrived = async reply => peerEffect(config, "send", { host: "tower", to: "notes" }, { message: "hi" },
+    { run: async () => ({ code: 0, stdout: JSON.stringify(reply) }) });
+  assert.equal((await arrived({ ok: true, handle: "local-proof.s", arrival: "delivered" })).arrival, "delivered");
+  assert.equal((await arrived({ ok: true, handle: "local-proof.s", arrival: "delivered[2J" })).arrival, undefined);
+  assert.equal((await arrived({ ok: true, arrival: "pending" })).arrival, undefined);
   const lost = await peerEffect(config, "ping", { host: "tower", id: "00000000-0000-4000-8000-000000000001" }, {},
     { run: async (c, a, input, ms, onStderr) => {
       onStderr("relay receipt local-proof.lost\n");
       return { code: null, timedOut: true, stdout: "", stderr: "relay receipt local-proof.lost\n" };
     } });
   assert.equal(lost.handle, "tower:local-proof.lost");
+});
+
+test("a peer status result is cleaned at every depth and keeps only a send's kind", async () => {
+  const status = reply => peerEffect(config, "status", { host: "tower" }, { handle: "local-proof.x" },
+    { run: async () => ({ code: 0, stdout: JSON.stringify(reply) }) });
+  const odd = await status({ ok: true, state: "delivered", handle: "local-proof.x", kind: "send\u009b31m‮",
+    checkedAt: "\u001b[2J2026", binding: { host: "desk‮b", id: "a\u009bb" }, target: { adapter: "co\u0007dex" } });
+  assert.equal(odd.kind, undefined);
+  assert.equal(odd.checkedAt, "[2J2026");
+  assert.deepEqual(odd.binding, { host: "deskb", id: "ab" });
+  assert.equal(odd.target.adapter, "codex");
+  // An adapter that cleans to nothing falls back to the one requested.
+  const blank = await peerEffect(config, "ping", { host: "tower", id: "00000000-0000-4000-8000-000000000001", adapter: "codex" }, {},
+    { run: async () => ({ code: 0, stdout: JSON.stringify({ ok: true, target: { adapter: "" } }) }) });
+  assert.equal(blank.target.adapter, "codex");
+  assert.equal(odd.handle, "tower:local-proof.x");
+  assert.equal((await status({ ok: false, state: "pending", handle: "local-proof.x", kind: "send" })).kind, "send");
+  assert.equal((await status({ ok: false, state: "pending", handle: "local-proof.x", kind: "probe" })).kind, undefined);
 });
 
 test("the peer's early receipt reaches this side while its relay is still running", async (t) => {
@@ -341,10 +365,21 @@ test("a peer probe's receipt is shown as it arrives, once, and only from a whole
     } });
   assert.deepEqual(shown, ["tower:local-proof.ab_C-1"]);
   assert.equal(result.state, "unknown");
+  // A send's receipt is shown the same way, and a lost send keeps it.
   const sent = [];
-  await peerEffect(config, "send", { host: "tower", to: "notes" }, { message: "hi", onHandle: h => sent.push(h) },
+  const lost = await peerEffect(config, "send", { host: "tower", to: "notes" }, { message: "hi", onHandle: h => sent.push(h) },
+    { run: async (c, a, input, ms, onStderr) => {
+      onStderr("xrelay receipt local-proof.bad\nrelay receipt local-proof.SEND\nrelay receipt local-proof.second\n");
+      return { code: null, timedOut: true, stdout: "", stderr: "" };
+    } });
+  assert.deepEqual(sent, ["tower:local-proof.SEND"]);
+  assert.equal(lost.handle, "tower:local-proof.SEND");
+  assert.match(lost.detail, /relay ping --status tower:local-proof\.SEND/);
+  assert.match(lost.detail, /may have sent nothing; a queued or held message also stays pending\. Check the recipient's session for a queued or held message before sending again\.$/);
+  // A status check submits nothing, so it shows no receipt.
+  await peerEffect(config, "status", { host: "tower" }, { handle: "local-proof.x", onHandle: h => sent.push(h) },
     { run: async (c, a, input, ms, onStderr) => { assert.equal(onStderr, undefined); return { code: 0, stdout: "{}" }; } });
-  assert.deepEqual(sent, []);
+  assert.equal(sent.length, 1);
 });
 
 test("a lost peer ping names the same receipt it showed early, even after more output", async () => {
