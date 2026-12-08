@@ -266,7 +266,7 @@ export async function peerEffect(config, action, selector, options = {}, { run =
     ? { handle: `${peer.host}:${peerHandle}` } : {};
   const proved = ["delivered", "pending", "proof_unavailable"].includes(arrival) && handle.handle ? { arrival } : {};
   return { ...rest, ...text, ...handle, ...proved, ok: result.ok === true,
-    target: to !== undefined ? target : { ...target, adapter: clean(result.target?.adapter) ?? adapter } };
+    target: to !== undefined ? target : { ...target, adapter: clean(result.target?.adapter) || adapter } };
 }
 
 export async function listPeers(config, { localList, run = runSsh, bundle } = {}) {

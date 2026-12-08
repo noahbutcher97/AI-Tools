@@ -315,6 +315,10 @@ test("a peer status result is cleaned at every depth and keeps only a send's kin
   assert.equal(odd.checkedAt, "[2J2026");
   assert.deepEqual(odd.binding, { host: "deskb", id: "ab" });
   assert.equal(odd.target.adapter, "codex");
+  // An adapter that cleans to nothing falls back to the one requested.
+  const blank = await peerEffect(config, "ping", { host: "tower", id: "00000000-0000-4000-8000-000000000001", adapter: "codex" }, {},
+    { run: async () => ({ code: 0, stdout: JSON.stringify({ ok: true, target: { adapter: "" } }) }) });
+  assert.equal(blank.target.adapter, "codex");
   assert.equal(odd.handle, "tower:local-proof.x");
   assert.equal((await status({ ok: false, state: "pending", handle: "local-proof.x", kind: "send" })).kind, "send");
   assert.equal((await status({ ok: false, state: "pending", handle: "local-proof.x", kind: "probe" })).kind, undefined);
