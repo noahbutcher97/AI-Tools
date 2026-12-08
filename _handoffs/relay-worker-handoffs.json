@@ -3754,6 +3754,26 @@
     "coordinator": "relay coordinator",
     "scope": "Verify the fix for relay-test-guard-fix-verification-7 between 9a4783f and this revision.",
     "acceptance": "A held lock of a thread created before Start never fails Stop, and a lock of the recipient's own thread is never skipped by the age check.",
+    "state": "accepted",
+    "result": {
+      "revision": "64e46b03d58f1e3ea56b7165a2b51feab271a372",
+      "verdict": "The age check is correct; nothing blocking or should-fix remains; ready apart from two nits.",
+      "evidence": "Read 9a4783f..64e46b0; ran the guard and runner suites, 25 tests, 24 passed, 1 skipped, and outside the runner all guard tests skipped; a probe in a runner profile of four held-lock cases, each with a grant added during the run: a thread created 4 seconds before Start was kept as held and one created 6 seconds before was dropped; a v4-shaped ID an hour old fell through to the rollout check. Nits: (1) a v7-shaped ID with a time past the year 9999 made Stop throw before restoring, keeping the state and the added grant, on every retry (measured); (2) a clock set back by more than a second during the run hides the recipient's lock through the existing creation-time filter, and by more than about 5 seconds through the ID check too (inferred).",
+      "limitations": "No real Codex, so the order of lock and thread creation not checked; no real clock step; the owner check not testable without a second account; no Linux; no full npm test."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "(1) Fixed at 73f8603: an out-of-range time is read as no time; a test with such a lock fails when the range check is removed. (2) Accepted as a residual and named in the help: it needs the clock set back during a test run, existed before the ID check, and the per-lock comparison suggested would add logic for a case not otherwise reachable. Guard and runner suites 26 tests, 25 passed, 1 skipped; full suite 590 tests, 586 passed, 4 skipped.",
+      "next": "relay-test-guard-fix-verification-9"
+    }
+  },
+  {
+    "id": "relay-test-guard-fix-verification-9",
+    "revision": "73f860397835ce039e7e6c283741099ab174d552",
+    "worker": "independent relay reviewer with a shell",
+    "coordinator": "relay coordinator",
+    "scope": "Verify the fix for relay-test-guard-fix-verification-8 between 64e46b0 and this revision.",
+    "acceptance": "No thread ID in the lock folder can stop Stop from restoring, and the help names the clock limit.",
     "state": "assigned"
   }
 ]
