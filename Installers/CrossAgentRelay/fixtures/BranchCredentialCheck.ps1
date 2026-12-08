@@ -194,10 +194,15 @@ import {spawnSync} from 'node:child_process';
 import {DatabaseSync} from 'node:sqlite';
 import {pathToFileURL,fileURLToPath} from 'node:url';
 const [moduleFile] = process.argv.slice(2);
-const {scheduleWatches,scheduleTable} = await import(pathToFileURL(moduleFile));
+const {initializeCompletionJobs,openCompletionJobs} = await import(pathToFileURL(moduleFile));
 const dir = path.dirname(fileURLToPath(import.meta.url));
 const file = path.join(dir,'movement.sqlite');
+// The watcher runs inside a real job store, which seals its rows. Planted and
+// tampered rows go through a second connection, as another writer's would.
+await initializeCompletionJobs(file);
+let store;
 const db = new DatabaseSync(file);
+db.exec('PRAGMA busy_timeout=2000');
 const g = JSON.parse(fs.readFileSync(path.join(dir,'fixture.json'),'utf8'));
 const baseline = 'a'.repeat(40);
 const movement = {check:'movement',grant:g,revision:baseline};
@@ -210,16 +215,17 @@ function verify(input, condition=g.condition) {
   return result.stdout;
 }
 try {
-  db.exec(scheduleTable);
   fs.mkdirSync(path.join(dir,'completion-grants'));
   let now=Date.now(), sample=baseline, delivered=false;
   const target={id:g.target,kind:'codex',addressable:true,pid:null,startedAt:null};
-  const watches=scheduleWatches(db,fn=>fn(),{root:dir,policy:()=>[g],now:()=>now,sampleBranch:()=>sample,
+  store=await openCompletionJobs(file,{now:()=>now,
+    schedules:{root:dir,policy:()=>[g],sampleBranch:()=>sample},
     send:async (id,body,options)=>{
       assert.equal(id,g.target);
       options.onHandle('local-proof.'+'a'.repeat(48),target);
       return {state:'pending'};
     },status:async ()=>({state:delivered?'delivered':'pending',to:g.target})});
+  const watches=store.watches;
   assert.equal(verify({check:'unused'}),'unused');
   db.prepare('INSERT INTO file_samples(condition,next_poll) VALUES(?,0)').run(g.condition);
   assert.equal(verify({check:'unused'}),'used');
@@ -255,10 +261,10 @@ try {
   db.prepare("UPDATE schedule_watches SET handle='unretired' WHERE condition=?").run(g.condition);
   assert.equal(verify(movement),'invalid');
   db.prepare("UPDATE schedule_watches SET handle=NULL WHERE condition=?").run(g.condition);
-} finally {db.close();}
+} finally {store?.close(); db.close();}
 '@
         [IO.File]::WriteAllText($fixtureFile,$exercise,$utf)
-        & $node --no-warnings $fixtureFile (Join-Path $PSScriptRoot '../../../MCP-Servers/bridges/relay/schedule-watch.mjs')
+        & $node --no-warnings $fixtureFile (Join-Path $PSScriptRoot '../../../MCP-Servers/bridges/relay/completion-jobs.mjs')
         if ($LASTEXITCODE -ne 0) { throw 'Movement verifier fixture failed' }
         $db=Join-Path $trial 'movement.sqlite'
         $failed=$false
