@@ -3634,6 +3634,26 @@
     "coordinator": "relay coordinator",
     "scope": "Verify the fixes for relay-test-guard-fix-verification between d41208b and this revision.",
     "acceptance": "Each fix correct, no new way to remove a rule, process or lock that is not the recipient's, and no test that can launch a real recipient.",
+    "state": "accepted",
+    "result": {
+      "revision": "1a3a01d547e7a728a93885a46d0ad4afbf59d9bf",
+      "verdict": "Findings 1 to 6 fixed; nothing blocking; two should-fix and two nits.",
+      "evidence": "Read d41208b..1a3a01d and ran the guard and runner suites, 16 tests, 15 passed, 1 skipped; three mutated copies of the script; probes of Test-PrivateFile against four rule layouts, of a handle opened early, and of tool resolution on PATH. No test path launches a real tool. Should fix: (1) New-PrivateFile created the file before applying protected rules, and a handle opened in that gap kept write access while Stop still accepted the file (measured); (2) removing the empty-WorkDir check went undetected because the stand-in printed no session, and the refusal tests ran against the real profile when run outside the runner. Nits: (3) a WorkDir swapped for an older one passes with its genuine state file (inferred); (4) Restore read its state file unchecked (read in source).",
+      "limitations": "No real Codex or Claude; no elevated or other-user process for the unverified branch; three mutations, not a sweep; no Linux; full npm test not run."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "Findings 1, 3 and 4 share a cause, state kept in a folder others may write, so at 724fc9c state moved to an owner-only folder under the profile, created and checked by the relay's private-file helper, with Snapshot and Restore checked the same way. Finding 2 fixed: the suite runs only under the runner, and a refused Start must write no state. The first live run then failed closed on a UTF-8 console, where a redirected stdin writer added a byte-order mark; the path now reaches the helper as exact bytes, with a test for that console. Six mutations caught; full suite 590 tests, 586 passed, 4 skipped; live Claude answered and stopped, live Codex stopped 26 processes, removed only its own lock and all 10 grants.",
+      "next": "relay-test-guard-fix-verification-3"
+    }
+  },
+  {
+    "id": "relay-test-guard-fix-verification-3",
+    "revision": "724fc9c739d89493088c481df2d42b28c871d004",
+    "worker": "independent relay reviewer with a shell",
+    "coordinator": "relay coordinator",
+    "scope": "Verify the state relocation between 1a3a01d and this revision.",
+    "acceptance": "No way for another account to write or swap the state Stop and Restore trust, no test that can touch a real profile or launch a real recipient, and the helper receiving the exact path from any console.",
     "state": "assigned"
   }
 ]
