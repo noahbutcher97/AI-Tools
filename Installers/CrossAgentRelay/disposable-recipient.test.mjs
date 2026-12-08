@@ -152,6 +152,7 @@ test("start refuses an unsafe name, an unsafe folder or a folder that already ho
   assert.notEqual(refusedStart(dir, ["-Kind", "claude"]), 0);
   assert.notEqual(refusedStart(path.join(dir, "new"), ["-Kind", "claude", "-Name", "bad name; rm"]), 0);
   assert.notEqual(refusedStart(path.join(dir, "50%done"), ["-Kind", "codex"]), 0);
+  assert.notEqual(refusedStart(path.join(dir, "a[b]"), ["-Kind", "codex"]), 0);
   assert.equal(fs.existsSync(path.join(dir, "new")), false);
   assert.equal(fs.existsSync(path.join(dir, "50%done")), false);
   // A relative folder is checked as the full path it resolves to.
@@ -255,6 +256,10 @@ function codexFixture(t, { windowAlive }) {
   const windows = [];
   t.after(() => {
     for (const pid of windows) spawnSync("taskkill", ["/T", "/F", "/PID", String(pid)], { stdio: "ignore" });
+    // And any window running from this folder that a failure kept from being registered.
+    spawnSync(powershell, ["-NoProfile", "-NonInteractive", "-Command",
+      "Get-CimInstance Win32_Process -Filter \"Name='cmd.exe'\" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($env:FIXTURE) } | ForEach-Object { taskkill /T /F /PID $_.ProcessId }"],
+      { stdio: "ignore", env: { ...process.env, FIXTURE: dir } });
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
   });
   const work = path.join(dir, "work"), root = path.join(dir, "root"), codexHome = path.join(dir, "codex");
@@ -289,6 +294,9 @@ function writeState(fx, started) {
   rollout(UUID_A, fx.work);
   rollout(UUID_B, path.join(fx.dir, "elsewhere"));
   rollout(UUID_C, path.join(fx.dir, "another session"));
+  // C is an older thread resumed during the run: its rollout was last written before it.
+  const old = new Date(Date.now() - 3600000);
+  fs.utimesSync(fs.readdirSync(fx.sessions).map(name => path.join(fx.sessions, name)).find(file => file.endsWith(`${UUID_C}.jsonl`)), old, old);
   for (const id of [UUID_A, UUID_B, UUID_C, UUID_D, UUID_E]) fs.writeFileSync(path.join(fx.locks, `${id}.lock`), "");
   fs.writeFileSync(path.join(fx.locks, ".coordination.lock"), "");
 }
@@ -350,7 +358,8 @@ test("a Codex stop whose window is gone touches no process and removes only stal
 test("a held lock of the recipient's fails the stop and keeps the state until it is released", { skip }, async t => {
   const fx = codexFixture(t, {});
   writeState(fx, now());
-  const held = fs.openSync(path.join(fx.locks, `${UUID_D}.lock`), "r");
+  let held = fs.openSync(path.join(fx.locks, `${UUID_D}.lock`), "r");
+  t.after(() => { if (held !== null) fs.closeSync(held); });
   const r = codexStop(fx);
   assert.equal(r.status, 1, r.stdout + r.stderr);
   const result = JSON.parse(r.stdout);
@@ -358,6 +367,7 @@ test("a held lock of the recipient's fails the stop and keeps the state until it
   assert.deepEqual(result.locksRemoved, [], "no lock is removed while one is held");
   assert.equal(fs.existsSync(stateFor(fx.work)), true);
   fs.closeSync(held);
+  held = null;
   const again = codexStop(fx);
   assert.equal(again.status, 0, again.stdout + again.stderr);
   assert.equal(fs.existsSync(stateFor(fx.work)), false);

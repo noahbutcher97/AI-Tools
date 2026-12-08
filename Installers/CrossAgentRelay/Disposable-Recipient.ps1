@@ -241,10 +241,13 @@ function Test-Held([string]$Path) {
 }
 
 # The cwd a thread's rollout began in, or null when it has no rollout yet.
-function Get-RolloutCwd([string]$Id, [datetime]$Since) {
+# The folder a thread began in, from its rollout's first line. It is fixed when
+# the thread is created, so a rollout of any age counts: a thread resumed during
+# the run in another folder is not the recipient's.
+function Get-RolloutCwd([string]$Id) {
     $sessions = Join-Path (Get-CodexHome) 'sessions'
     if (-not (Test-Path -LiteralPath $sessions)) { return $null }
-    $file = Get-ChildItem -LiteralPath $sessions -Recurse -File -Filter "rollout-*$Id.jsonl" | Where-Object { $_.LastWriteTime -ge $Since } | Select-Object -First 1
+    $file = Get-ChildItem -LiteralPath $sessions -Recurse -File -Filter "rollout-*$Id.jsonl" | Select-Object -First 1
     if (-not $file) { return $null }
     try { $meta = (Get-Content -LiteralPath $file.FullName -TotalCount 1) | ConvertFrom-Json } catch { return '' }
     if ($meta.type -eq 'session_meta') { [string]$meta.payload.cwd } else { '' }
@@ -270,7 +273,8 @@ switch ($Action) {
         if ($Name -notmatch '^[A-Za-z0-9-]{1,40}$') { throw 'Use a name of letters, digits and dashes.' }
         # The full folder path goes into a cmd line and a TOML key.
         $WorkDir = Get-FullDir $WorkDir
-        if ($WorkDir -match '[%''"^!&|<>]') { throw 'Use a WorkDir without % '' " ^ ! & | < or >.' }
+        # PowerShell also reads [ and ] in a path as a wildcard.
+        if ($WorkDir -match '[%''"^!&|<>\[\]]') { throw 'Use a WorkDir without % '' " ^ ! & | < > [ or ].' }
         $stateFile = Get-StateFile $WorkDir
         if (Test-Path -LiteralPath $stateFile) { throw 'A recipient started in this WorkDir was never stopped; run Stop first.' }
         New-Item -ItemType Directory -Force -Path $WorkDir | Out-Null
@@ -294,7 +298,7 @@ switch ($Action) {
             # No MCP servers either: measured on 2026-12-08, the owner's servers and
             # connectors made a no-tools session's first request exceed the context limit.
             $noTools = if ($PSVersionTable.PSVersion -lt [version]'7.3') { '""' } else { '' }
-            Push-Location $WorkDir
+            Push-Location -LiteralPath $WorkDir
             try { $run = Invoke-Native { claude --bg -n $Name --model haiku --effort low --permission-mode $Mode --strict-mcp-config --tools $noTools -- $prompt } }
             finally { Pop-Location }
             $short = [regex]::Match($run.output, 'claude stop ([0-9a-f]{8})').Groups[1].Value
@@ -368,7 +372,7 @@ switch ($Action) {
             # in WorkDir: the recipient's, or a thread with no rollout yet.
             $ownLocks = {
                 Get-ThreadLocks | Where-Object { @($record.locksBefore) -notcontains $_.Name -and $_.CreationTimeUtc -ge $sinceUtc.AddSeconds(-1) } | Where-Object {
-                    $cwd = Get-RolloutCwd $_.BaseName $since
+                    $cwd = Get-RolloutCwd $_.BaseName
                     $null -eq $cwd -or [string]::Equals($cwd, $WorkDir, [StringComparison]::OrdinalIgnoreCase) }
             }
             foreach ($window in $windows) {
@@ -386,7 +390,10 @@ switch ($Action) {
             # which no window leads to: Stop fails and keeps the state. Otherwise the
             # recipient's locks are removed; never Codex's coordination lock.
             $result.stillHeld = @(& $ownLocks | Where-Object { Test-Held $_.FullName } | ForEach-Object { $_.Name })
-            if ($result.stillHeld.Count) { $exit = 1; $retry = $true }
+            if ($result.stillHeld.Count) {
+                $result.stillHeldNote = 'Held by the recipient, or by another Codex session started during the run that has no rollout yet; run Stop again once it has.'
+                $exit = 1; $retry = $true
+            }
             elseif (-not $retry) {
                 foreach ($lock in & $ownLocks) {
                     if (Test-Held $lock.FullName) { continue }
