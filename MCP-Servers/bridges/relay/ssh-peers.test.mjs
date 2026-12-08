@@ -260,3 +260,20 @@ test("a receipt check runs the peer's own status command and sends no message", 
     assert.equal(refused.cause, "invalid_handle");
   }
 });
+
+test("a peer ping whose outcome is lost still returns the peer's receipt", async () => {
+  let timeout;
+  const result = await peerEffect(config, "ping", { host: "tower", to: "00000000-0000-4000-8000-000000000001" }, { allowDelegate: true },
+    { run: async (c, a, input, ms) => { timeout = ms; return { code: null, timedOut: true, stdout: "", stderr: "relay receipt local-proof.abc_DEF-1\n" }; } });
+  assert.ok(timeout >= 45000);
+  assert.equal(result.state, "unknown");
+  assert.equal(result.handle, "local-proof.abc_DEF-1");
+  assert.match(result.detail, /relay ping --status tower:local-proof\.abc_DEF-1/);
+});
+
+test("text a peer returns is stripped of terminal control characters", async () => {
+  const result = await peerEffect(config, "ping", { host: "tower", to: "00000000-0000-4000-8000-000000000001" }, {},
+    { run: async () => ({ code: 0, stdout: JSON.stringify({ ok: true, state: "delivered", detail: "proof\u001b]0;title\u0007 \u202edone" }) }) });
+  assert.equal(result.detail, "proof]0;title done");
+  assert.equal(result.state, "delivered");
+});

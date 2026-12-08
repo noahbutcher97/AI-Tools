@@ -194,8 +194,11 @@ export async function peerEffect(config, action, selector, options = {}, { run =
   }
   const payload = JSON.stringify({ argv, input: action === "send" ? options.message : "" });
   const target = to !== undefined ? { host: peer.host, to } : { host: peer.host, adapter, id };
+  // A peer's Claude delegate may take up to 35 s, then its proof poll 2 s; allow
+  // for SSH and relay startup on top. Other effects keep the listing deadline.
+  const timeoutMs = action === "send" || action === "ping" ? 60000 : undefined;
   const call = () => run(sshCommand(), [...sshArgs(peer, true),
-    bootstrap({ dir: peerDir(peer), version: peer.sync ? bundle.version : null, mode: "run" })], payload);
+    bootstrap({ dir: peerDir(peer), version: peer.sync ? bundle.version : null, mode: "run" })], payload, timeoutMs);
   let reply = await call();
   if (parse(reply.stdout)?.needsSync) {
     const failure = await install(run, peer, bundle);
@@ -207,11 +210,19 @@ export async function peerEffect(config, action, selector, options = {}, { run =
   }
   const result = parse(reply.stdout);
   if (!result || typeof result !== "object" || reply.timedOut) {
+    // The peer prints its transcript receipt before it submits a probe. When
+    // the outcome is lost, that receipt still checks it without another wake.
+    const receipt = action === "ping" && String(reply.stderr ?? "").match(/relay receipt (local-proof\.[A-Za-z0-9_-]{1,8192})/)?.[1];
+    if (receipt) return { ok: false, state: "unknown", cause: "unknown", target, handle: receipt,
+      detail: `Outcome unknown on ${peer.host}. Check without another wake: relay ping --status ${peer.host}:${receipt}` };
     const said = clean(String(reply.stderr ?? "").trim().split("\n").at(-1).trim());
     return { ok: false, state: "unknown", cause: "unknown", target,
       detail: `Outcome unknown on ${peer.host}${said ? ` (${said})` : ""}. Check with relay list --all-hosts before sending again.` };
   }
-  return { ...result, target: to !== undefined ? target : { ...target, adapter: result.target?.adapter ?? adapter } };
+  // A peer's strings reach this terminal, as its listing rows do.
+  const text = Object.fromEntries(["state", "cause", "detail", "to"].filter(key => typeof result[key] === "string")
+    .map(key => [key, clean(result[key])]));
+  return { ...result, ...text, target: to !== undefined ? target : { ...target, adapter: result.target?.adapter ?? adapter } };
 }
 
 export async function listPeers(config, { localList, run = runSsh, bundle } = {}) {

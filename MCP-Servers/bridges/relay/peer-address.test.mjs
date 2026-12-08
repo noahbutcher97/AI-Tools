@@ -70,3 +70,18 @@ test("this machine's own name pings locally", async () => {
   });
   assert.deepEqual(seen, ["00000000-0000-4000-8000-000000000001"]);
 });
+
+test("a peer ping takes only a raw session ID, never a second host or a name", async () => {
+  for (const to of ["tower:other:00000000-0000-4000-8000-000000000001", "tower:review-notes"]) {
+    const result = await pingTarget(to, { peers, directory: noDirectory, viaPeer: async () => assert.fail() });
+    assert.equal(result.cause, "invalid_address");
+  }
+});
+
+test("the qualified receipt from a lost peer ping is checked on that peer", async () => {
+  const result = await pingTarget("tower:00000000-0000-4000-8000-000000000001", {
+    peers, directory: noDirectory,
+    viaPeer: async () => ({ ok: false, state: "unknown", handle: "local-proof.sealed", detail: "Outcome unknown on tower." }),
+  });
+  assert.equal(result.handle, "tower:local-proof.sealed");
+});

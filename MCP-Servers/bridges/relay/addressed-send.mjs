@@ -117,6 +117,11 @@ export async function pingTarget(to, { directory = loadDirectory, query = reques
   // arrival in its own transcript.
   const peer = peerAddress(to, peers);
   if (peer?.local) return local(peer.rest, { allowDelegate, onHandle });
+  // The peer proves only an exact raw session ID, so anything else, such as a
+  // second host:, is refused here instead of being routed onward by the peer.
+  if (peer && !matches(UUID, peer.rest)) {
+    return failed("invalid_address", { detail: "On a peer, ping the session's raw ID from relay list --all-hosts --json." });
+  }
   if (peer) return qualify(peer.host, await viaPeer(peer.config, "ping", { host: peer.host, to: peer.rest }, { allowDelegate }));
   let address;
   try { address = parseAddress(to); } catch { return failed("invalid_address"); }
