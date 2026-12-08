@@ -3714,6 +3714,26 @@
     "coordinator": "relay coordinator",
     "scope": "Verify the fixes for relay-test-guard-fix-verification-5 between 791cc7a and this revision.",
     "acceptance": "A stop that may leave a recipient running fails and keeps the state, Stop can end only windows Start made, and failing tests leave no window or profile behind.",
+    "state": "accepted",
+    "result": {
+      "revision": "77b47cf4aa730744fd458bd81a9c5c7133b4b762",
+      "verdict": "The three changes hold; nothing blocking; one should-fix and two nits.",
+      "evidence": "Read 791cc7a..77b47cf; ran the guard and runner suites, 24 tests, 23 passed, 1 skipped, and outside the runner all guard tests skipped; probes in runner profiles of three real Codex Starts through the stand-in stopped with other spellings, of a held lock from a session resumed elsewhere, and of WorkDir names with special characters. Should fix: (1) a held lock of a session that resumed an older thread elsewhere failed Stop until that session wrote again, because rollouts last written before Start were ignored (measured). Nits: (2) a WorkDir with [ or ] could not be started, failing closed (measured); (3) a window not yet registered, or a held descriptor, could survive a failing test (inferred).",
+      "limitations": "No real Claude or Codex, so when Codex first writes a rollout was not checked; the owner check not testable without a second account; no Linux; no full npm test."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "All three fixed at 9a4783f: rollouts of any age decide a lock's owner, with a note on a held lock naming another session as a possible holder; [ and ] refused and the Claude launch uses a literal path; the fixture also closes any window running from its folder and the held lock closes in a hook. Three mutations caught with no windows or profiles left; full suite 590 tests, 586 passed, 4 skipped; live Claude answered and stopped; live Codex stopped 26 processes, removed only its own lock and all 9 grants added.",
+      "next": "relay-test-guard-fix-verification-7"
+    }
+  },
+  {
+    "id": "relay-test-guard-fix-verification-7",
+    "revision": "9a4783fe2f63dba3631bf98b3feccbd26fdf0965",
+    "worker": "independent relay reviewer with a shell",
+    "coordinator": "relay coordinator",
+    "scope": "Verify the fixes for relay-test-guard-fix-verification-6 between 77b47cf and this revision.",
+    "acceptance": "A lock of another session does not fail Stop once its rollout exists, a WorkDir PowerShell would read as a wildcard is refused, and failing tests leave nothing behind.",
     "state": "assigned"
   }
 ]
