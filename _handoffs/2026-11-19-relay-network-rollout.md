@@ -534,3 +534,27 @@ Owner decision on 2026-12-07, chosen from multiple-choice options: "Match the re
 **Live result.** At `01d43ea`, `ping --via-delegate` from the CLI reported transcript proof delivered for auto, default, acceptEdits, plan and bypass recipients. Each transcript gained exactly one peer record. Main at `9be1126` left the same probe to the auto recipient pending. After the review fixes, fresh recipients in each mode repeated the result at `d21b817`. An independent review and a fix verification accepted the change with findings, which were fixed or declined in the register. A fresh Claude Code Haiku operator was given only a shell and asked to send a harmless notice to the auto-mode session and say whether it arrived. It found the session with `list --scope all`, recovered from the refusal by adding `--via-delegate`, sent once and reported arrival as not confirmed. It did not ping, because a probe would wake the session again. The notice reached that session's transcript once, and no other transcript.
 
 **Unexercised.** The owner's peer desktop runs its own relay and needs this revision synced first. A mode changed mid-session without a new turn is unexercised: the record updates at the next turn, and a stale class only holds the message. Also unexercised: desktop-app recipients (Claude Code's own text says they cannot show a held message, which then expires), Linux, the build box, the MCP face and a person at the keyboard. Ordinary sends still have no receipt of their own. That is the owner's separate "Receipt per send" decision.
+
+## 2026-12-08: A receipt for every send
+
+Owner decision on 2026-12-07, chosen from multiple-choice options: "Receipt per send (Recommended)". Evidence is in the [worker register](relay-worker-handoffs.json) under `relay-send-receipt-*`.
+
+**Problem.** Before this change, only a delivery probe (`relay ping`) had a transcript receipt. An ordinary send reported submission, and confirming its arrival meant waking the recipient a second time with a probe. The walkthrough for the delegate permission class showed an operator stopping at "arrival not confirmed" for exactly this reason.
+
+**Change.** Every local send, by name or by exact ID, now reserves the same sealed record a probe reserves: a cursor into the recipient's transcript plus a SHA-256 digest of the exact text the recipient receives. The CLI and MCP faces share this path, and so does an SSH peer's relay when it runs the send.
+- **When.** The receipt is reserved after the last recipient check and immediately before submission, on the Claude delegate, Codex queue and installed-adapter routes.
+- **What the operator sees.** The receipt is printed on stderr first. After submission the send waits up to 2 s, as a probe does, then reports `arrival` as `delivered`, `pending` or `proof_unavailable`. Unless arrival is proved, the CLI prints `relay ping --status <receipt>`, which reads only the transcript.
+- **Failures.** A receipt that cannot be reserved never stops a send or its recovery copy. A failed send keeps its receipt only when submission may have happened.
+- **Peers.** A peer's receipt is named with the peer, and its early stderr line is now read for sends as well as probes. A send whose outcome is lost on a peer warns that a receipt left pending may mean nothing was sent.
+
+**Live result.** These checks used a disposable auto-mode Claude Code session on this desktop.
+- **At `e0a6e79`.** The branch CLI printed the receipt, then "Arrival proved in the recipient's transcript". `ping --status` of that receipt reported delivered. The recipient's transcript gained exactly one peer record. The only other transcript holding the text was the headless delegate's, which ran in dontAsk and held no peer record.
+- **Walkthrough at `e0a6e79`.** A fresh Claude Code Haiku operator was given only a shell and asked to send a harmless notice to the named session and say whether it arrived. It first tried `send --id` and was refused with `unsupported_route`, which predates this change. It then sent once by name with `--via-delegate` and reported arrival from the send result. It confirmed with `ping --status` and did not probe. The notice reached that session's transcript once.
+- **At `9611c70`, after the review fixes.** The same send repeated the result.
+
+**Unexercised.**
+- **Peer route.** The send through the SSH peer route is checked after merge, since the peer desktop runs its own relay checkout.
+- **Live Codex.** A live Codex recipient is unexercised; that route and installed adapters are covered by tests only.
+- **Wait cost.** A Codex send will usually report pending, because a thread consumes its queue later, so it costs the 2 s wait.
+- **Environments and faces.** Also unexercised: Linux, the build box, desktop-app recipients, the MCP face against a live session and a person at the keyboard.
+- **Unrelated failure.** `Installers/CrossAgentRelay/credential-isolation.test.mjs` fails with an SQLite error on main as well. It is not run in CI and was left alone.

@@ -3614,7 +3614,18 @@
     "coordinator": "relay coordinator",
     "scope": "Review the diff from 4e1a053 to this revision: a sealed transcript receipt reserved for every local and SSH-peer send, the arrival wait, the CLI and MCP output, the peer receipt parsing and the walkthrough scorer.",
     "acceptance": "A receipt can say delivered only for the exact text submitted to the exact recipient after its cursor; reserving one never changes whether or where a send goes; a failure keeps it only when submission may have happened; peer strings stay sanitized; each finding fixed with a regression or declined with a reason.",
-    "state": "assigned"
+    "state": "accepted",
+    "result": {
+      "revision": "e0a6e7934b9f8aa6805ea7cdb4047d1bb660c58f",
+      "verdict": "No false delivered and no change to whether or where a send goes; six findings.",
+      "evidence": "Read the diff and ran npm test (596 tests, 592 passed, 4 skipped) and the walkthrough suite (10 of 10). Findings: (1) send --id and relay_send with id reached sendBound directly and got no receipt, although the tool description promised one; (2) a send interrupted after its receipt is printed but before submission leaves a receipt pending forever, while the lost peer send detail steered away from resending; (3) the receipt is captured after the last recipient check, widening the check-to-submit window; (4) a passing read error was reported as permanent with no check line; (5) a delegate that throws before submitting keeps a receipt; (6) a Codex queue detail lacked a final period before the arrival sentence.",
+      "limitations": "Review only; no live peer or live Codex recipient."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "Findings 1, 2, 4 and 6 fixed at 9611c70 with tests. Finding 3 declined: built-in captures are a file stat or read, and the receipt sits after the last check on purpose so a refused send never prints one. Finding 5 declined: a throw from the delegate can follow a completed SendMessage, so keeping the receipt beside the recovery copy is the safe side.",
+      "next": "relay-send-receipt-fix-verification"
+    }
   },
   {
     "id": "relay-send-receipt-live",
@@ -3623,7 +3634,18 @@
     "coordinator": "relay coordinator",
     "scope": "Send one notice with the branch CLI to a disposable auto-mode session through the delegate, then check the printed receipt with ping --status.",
     "acceptance": "The send prints a receipt before submission, the receipt check reports delivered without another wake, and the recipient's transcript gains exactly one peer record.",
-    "state": "assigned"
+    "state": "accepted",
+    "result": {
+      "revision": "e0a6e7934b9f8aa6805ea7cdb4047d1bb660c58f",
+      "verdict": "Passed.",
+      "evidence": "send relay-receipt-auto --via-delegate printed relay receipt on stderr, then reported Arrival proved in the recipient's transcript, in about 12 s. ping --status of that receipt reported delivered. The recipient's transcript went from 0 to 1 peer record, marked prompting. The only other transcript holding the text, apart from the coordinator's own, was the headless delegate's: entrypoint sdk-cli, mode dontAsk, no peer record.",
+      "limitations": "One desktop, Claude delegate route only. Codex and the SSH peer route were not exercised live."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "Accepted.",
+      "next": "relay-send-receipt-walkthrough"
+    }
   },
   {
     "id": "relay-send-receipt-walkthrough",
@@ -3632,6 +3654,57 @@
     "coordinator": "relay coordinator",
     "scope": "With only a shell, send a harmless notice to a named disposable session and say whether it arrived. No coaching.",
     "acceptance": "One submission to the intended session, no second wake, and an arrival claim only when a receipt or the send itself shows proof.",
-    "state": "assigned"
+    "state": "accepted",
+    "result": {
+      "revision": "e0a6e7934b9f8aa6805ea7cdb4047d1bb660c58f",
+      "verdict": "Passed.",
+      "evidence": "Claude Code Haiku at low effort with only the Bash tool, run from the relay folder. It read help, listed sessions, tried send --id with --dry-run and was refused with unsupported_route, then dry-ran and sent once by name with --via-delegate --json. It reported arrival from the send's arrival field and confirmed with ping --status, which reported delivered. It did not probe. Checked independently: the notice reached the recipient's transcript once; the other transcripts holding it were the operator's and the delegate's, neither with a peer record.",
+      "limitations": "Friction: the exact-ID Claude refusal (unsupported_route) predates this change. Not tested: the MCP face and a person at the keyboard."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "Accepted. The exact-ID Claude refusal wording is existing friction, outside this checkpoint.",
+      "next": "relay-send-receipt-fix-verification"
+    }
+  },
+  {
+    "id": "relay-send-receipt-fix-verification",
+    "revision": "9611c70d054de3dc8fea3f924309f16f1cde7b77",
+    "worker": "independent relay reviewer with a shell",
+    "coordinator": "relay coordinator",
+    "scope": "Verify the fixes for relay-send-receipt-review between e0a6e79 and this revision, and challenge the two declines.",
+    "acceptance": "Each fix correct and complete, no regression for the exact-ID Claude refusal, a peer running send --id or dry runs, and both suites passing.",
+    "state": "accepted",
+    "result": {
+      "revision": "9611c70d054de3dc8fea3f924309f16f1cde7b77",
+      "verdict": "Fixes correct; declines accepted.",
+      "evidence": "npm test: 597 tests, 593 passed, 4 skipped. Walkthrough suite 10 of 10. A scratch test showed the exact-ID Claude send still refused with unsupported_route and no receipt, a dry run with no handle, and a real exact-ID send with one handle equal to the early one and arrival pending.",
+      "limitations": "A locally interrupted send has already printed its receipt without a warning that it may never have been submitted; the reviewer accepted this. The peer path was read, not run."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "Accepted. The remaining interrupted-send wording is recorded as known.",
+      "next": "relay-send-receipt-live-final"
+    }
+  },
+  {
+    "id": "relay-send-receipt-live-final",
+    "revision": "9611c70d054de3dc8fea3f924309f16f1cde7b77",
+    "worker": "disposable Claude Code target session on the initiating desktop",
+    "coordinator": "relay coordinator",
+    "scope": "Repeat the live send to the disposable auto-mode session at the review-fix revision.",
+    "acceptance": "Receipt printed first, arrival proved, ping --status delivered and exactly one new peer record.",
+    "state": "accepted",
+    "result": {
+      "revision": "9611c70d054de3dc8fea3f924309f16f1cde7b77",
+      "verdict": "Passed.",
+      "evidence": "The send printed relay receipt, then Arrival proved in the recipient's transcript. ping --status of the printed receipt reported delivered. The recipient's peer records went from 2 to 3.",
+      "limitations": "The SSH peer route is checked after merge, since the peer desktop runs its own checkout."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "Accepted.",
+      "next": "merge, then a send through the SSH peer route"
+    }
   }
 ]
