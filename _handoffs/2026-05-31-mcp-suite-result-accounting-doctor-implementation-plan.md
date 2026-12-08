@@ -1206,13 +1206,13 @@ cd D:\DevTools\AI-Tools\Installers\MCP-Suite\Scripts
 node --test doctor.test.mjs uemcp-doctor.test.mjs
 
 cd D:\DevTools\AI-Tools
-node Installers\MCP-Suite\Scripts\install.mjs --doctor --workspace=D:\UnrealProjects\5.6\OperationPhoenix
+node Installers\MCP-Suite\Scripts\install.mjs --doctor --workspace=D:\UnrealProjects\5.6\SampleGame
 ```
 
 Expected:
 
 - test files pass
-- OperationPhoenix doctor exits `1`
+- SampleGame doctor exits `1`
 - output includes `uemcp-version-mismatch`
 - output includes `uemcp-timeout-drift`
 - output includes `uemcp-needs-project-deps`
@@ -1468,10 +1468,10 @@ Run:
 
 ```powershell
 $paths = @(
-  'D:\UnrealProjects\5.6\OperationPhoenix\.mcp.json',
-  'D:\UnrealProjects\5.6\OperationPhoenix\.mcp.local.json',
-  'D:\UnrealProjects\5.6\OperationPhoenix\.codex\config.toml',
-  'D:\UnrealProjects\5.6\OperationPhoenix\OnSight\OnSight.uproject'
+  'D:\UnrealProjects\5.6\SampleGame\.mcp.json',
+  'D:\UnrealProjects\5.6\SampleGame\.mcp.local.json',
+  'D:\UnrealProjects\5.6\SampleGame\.codex\config.toml',
+  'D:\UnrealProjects\5.6\SampleGame\SampleProject\SampleProject.uproject'
 )
 $before = @{}
 foreach ($p in $paths) { if (Test-Path $p) { $before[$p] = (Get-Item $p).LastWriteTimeUtc } }
@@ -1485,7 +1485,7 @@ Expected: prints current timestamps.
 Run:
 
 ```powershell
-node Installers\MCP-Suite\Scripts\install.mjs --doctor --workspace=D:\UnrealProjects\5.6\OperationPhoenix
+node Installers\MCP-Suite\Scripts\install.mjs --doctor --workspace=D:\UnrealProjects\5.6\SampleGame
 $LASTEXITCODE
 ```
 
@@ -1595,7 +1595,7 @@ The implementation is complete only when:
 - malformed workspace MCP JSON is distinguishable from missing config
 - install/update selected-bridge failures affect the final exit code
 - non-secret receipts are written for real install/update attempts that reach mutation/result accounting
-- doctor is read-only and flags the live OperationPhoenix UEMCP mismatch
+- doctor is read-only and flags the live SampleGame UEMCP mismatch
 - all new and existing installer tests pass
 - syntax checks pass
 - no secrets are present in new tests, receipts, logs, or diffs

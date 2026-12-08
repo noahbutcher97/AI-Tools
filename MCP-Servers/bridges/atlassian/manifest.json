@@ -15,9 +15,9 @@
       "required": true,
       "instructions": [
         "The subdomain part of your Atlassian URL.",
-        "For 'optimum-athena.atlassian.net', enter 'optimum-athena'."
+        "For 'example-site.atlassian.net', enter 'example-site'."
       ],
-      "examplePlaceholder": "optimum-athena"
+      "examplePlaceholder": "example-site"
     },
     {
       "name": "ATLASSIAN_USER_EMAIL",

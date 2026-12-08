@@ -17,7 +17,7 @@
 > **Applying the proposed patch would rewrite working code.**
 >
 > The downstream migration list in this document is also stale. All five named
-> Operation-Phoenix skills were checked: every one already calls `jira_search`
+> Sample-Game skills were checked: every one already calls `jira_search`
 > directly, none contains the `jira_request` workaround, and none carries a 410
 > note. That work was either already done or never needed.
 >
@@ -36,7 +36,7 @@
 > wrong claim outlive its own subject matter.
 >
 > Remaining cleanup: the memory entry
-> `.../D--UnrealProjects-5-6-OperationPhoenix/memory/reference_jira_search_410_workaround.md`
+> `.../D--UnrealProjects-5-6-SampleGame/memory/reference_jira_search_410_workaround.md`
 > still exists and should be deleted.
 >
 > See `docs/superpowers/plans/2026-08-17-mcp-bridge-audit-remediation.md`.
@@ -57,7 +57,7 @@ Any call to the `jira_search` MCP tool returns:
 Atlassian API 410: <html body or empty>
 ```
 
-Reproduces in: any client that wires the local atlassian bridge (Claude Code in Operation-Phoenix workspace, Claude Desktop Cowork, any IDE wiring the same `.mcp.json` entry).
+Reproduces in: any client that wires the local atlassian bridge (Claude Code in Sample-Game workspace, Claude Desktop Cowork, any IDE wiring the same `.mcp.json` entry).
 
 ---
 
@@ -134,7 +134,7 @@ Change summary: pass `params={}` (no query string), `method="POST"`, and the pre
 
 ## Downstream impact -- consumers to revert to typed tool after fix
 
-The Operation-Phoenix project (`D:/UnrealProjects/5.6/OperationPhoenix/`) currently routes around this bug in five skills under `.claude/skills/`. Once the bridge fix ships, those skills can revert to the simpler `jira_search` call shape.
+The Sample-Game project (`D:/UnrealProjects/5.6/SampleGame/`) currently routes around this bug in five skills under `.claude/skills/`. Once the bridge fix ships, those skills can revert to the simpler `jira_search` call shape.
 
 Files that call `jira_request(path: "/rest/api/3/search/jql", method: "POST", bodyJson: {...})` solely as a 410 workaround:
 
@@ -148,7 +148,7 @@ Files that call `jira_request(path: "/rest/api/3/search/jql", method: "POST", bo
 
 Each of these has a comment block citing memory `reference_jira_search_410_workaround` and this handoff. When this handoff is closed, the workaround comments can be removed and the calls simplified back to `jira_search(jql: "...")`.
 
-The Operation-Phoenix memory at `C:/Users/posne/.claude/projects/D--UnrealProjects-5-6-OperationPhoenix/memory/reference_jira_search_410_workaround.md` should also be updated or deleted once the fix is verified.
+The Sample-Game memory at `C:/Users/you/.claude/projects/D--UnrealProjects-5-6-SampleGame/memory/reference_jira_search_410_workaround.md` should also be updated or deleted once the fix is verified.
 
 ---
 
@@ -168,4 +168,4 @@ Cross-reference each path against the current Jira REST API docs (https://develo
 
 ## Why the handoff doc didn't exist until now
 
-The downstream memory entry `reference_jira_search_410_workaround` (in the Operation-Phoenix project's local memory store) references this file path as the canonical handoff. The file was never written -- the downstream workaround was put in place but the upstream handoff scaffold was skipped. This document is the missing scaffold, authored 2026-05-16 from a downstream-side root-cause diagnosis. The 2026-05-06 date in the filename is preserved to match the existing memory reference.
+The downstream memory entry `reference_jira_search_410_workaround` (in the Sample-Game project's local memory store) references this file path as the canonical handoff. The file was never written -- the downstream workaround was put in place but the upstream handoff scaffold was skipped. This document is the missing scaffold, authored 2026-05-16 from a downstream-side root-cause diagnosis. The 2026-05-06 date in the filename is preserved to match the existing memory reference.

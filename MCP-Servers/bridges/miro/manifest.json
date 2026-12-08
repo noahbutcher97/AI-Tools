@@ -32,7 +32,7 @@
       "type": "string",
       "secret": false,
       "required": false,
-      "examplePlaceholder": "Optimum Athena"
+      "examplePlaceholder": "Example Site"
     }
   ],
   "validate": {

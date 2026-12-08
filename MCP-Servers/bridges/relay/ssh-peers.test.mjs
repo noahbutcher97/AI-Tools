@@ -94,7 +94,7 @@ test("a failed peer says what ssh said", async () => {
 
 const boxConfig = {
   local: "desk",
-  peers: [{ host: "box", ssh: "me@100.64.0.9", identity: "C:/keys/to_box", cli: "C:/Users/me/.cross-agent-relay/relay/cli.mjs", sync: true }],
+  peers: [{ host: "box", ssh: "me@192.0.2.9", identity: "C:/keys/to_box", cli: "C:/Users/me/.cross-agent-relay/relay/cli.mjs", sync: true }],
 };
 
 test("a peer may name its own key, so ssh needs no config entry for it", async (t) => {
@@ -229,9 +229,9 @@ test("a host that is not a peer is left to the other routes", async () => {
 
 test("a send by session name reaches the peer as its own name send", async () => {
   let payload;
-  const result = await peerEffect(config, "send", { host: "tower", to: "OnSight Steam upload tool" }, { message: "hi" },
+  const result = await peerEffect(config, "send", { host: "tower", to: "Nightly build notes" }, { message: "hi" },
     { run: async (c, a, input) => { payload = JSON.parse(input); return { code: 0, stdout: sent }; } });
-  assert.deepEqual(payload.argv, ["send", "OnSight Steam upload tool", "--json"]);
+  assert.deepEqual(payload.argv, ["send", "Nightly build notes", "--json"]);
   assert.equal(result.target.host, "tower");
 });
 

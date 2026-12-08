@@ -298,7 +298,7 @@ messaging bridge.
 
 That last check is far weaker than it first reads, and the measurement matters
 more than the argument. Querying the thread index: **1,514 unarchived threads
-share the OperationPhoenix workspace, 304 of them touched within seven days.** A
+share the SampleGame workspace, 304 of them touched within seven days.** A
 workspace check therefore admits any of several hundred live threads, including
 threads the caller was never on and threads belonging to a different concurrent
 TUI in the same tree. Its real content is "this id is a live thread in this

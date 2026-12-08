@@ -1,8 +1,8 @@
 # Handoff: bridge changes downstream consumers should know about
 
 **Date**: 2026-08-17 (revised same day — now covers all three passes, not just the first)
-**Audience**: agents and humans working in `D:/UnrealProjects/5.6/OperationPhoenix` and
-`D:/UnrealProjects/5.6/OnSight` (and `BreakOut2025` once it is wired).
+**Audience**: agents and humans working in `D:/UnrealProjects/5.6/SampleGame` and
+`D:/UnrealProjects/5.6/SampleProject` (and `BreakOut2025` once it is wired).
 **Upstream plan**: `docs/superpowers/plans/2026-08-17-mcp-bridge-audit-remediation.md`
 
 These workspaces load the bridges **by path**, with no version pin, so changes take effect on the
@@ -91,7 +91,7 @@ already broken.
 
 ### `confluence_list_spaces` was hiding your biggest space
 
-Its type filter was documented as `'global'` or `'personal'`. The `PO` space ("Project OnSight",
+Its type filter was documented as `'global'` or `'personal'`. The `PO` space ("Project SampleProject",
 **161 pages**, the largest on the instance) is type **`collaboration`** — neither documented value.
 Filtering by either silently excluded it and returned a confident, complete-looking, wrong answer.
 The filter now passes through any type the API accepts and defaults to no filter.
@@ -124,7 +124,7 @@ confluence_get_page(pageId, format: "text", section: "Aura Tiers", version: 3)
   two other users' shelves.
 
 **Read `depotScope` on the response.** The sweep is bounded by the configured depot
-(`//Project1/Operation-Phoenix/...`), so `isLast: true` means complete *for that depot*, not for the
+(`//Project1/Sample-Game/...`), so `isLast: true` means complete *for that depot*, not for the
 server.
 
 ## 7. Miro: whole boards, readable graphs, and an escape hatch

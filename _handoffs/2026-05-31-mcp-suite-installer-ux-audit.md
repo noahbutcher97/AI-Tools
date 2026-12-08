@@ -79,7 +79,7 @@ Required fix:
 Evidence:
 
 - Central installer `.uproject` detection returns the first `.uproject` found in a shallow scan at `Installers/MCP-Suite/Scripts/install.mjs:505-529`.
-- The UEMCP bridge manifest exposes low-level fields directly, including ports, metrics, auto-detect flags, Python exec, and relaunch hint fields in the cached manifest at `C:/Users/posne/AppData/Local/mcp-bridges/bridges/uemcp/remote/manifest.json:26-95`, and in local UEMCP `D:/DevTools/UEMCP/manifest.json:26-88`.
+- The UEMCP bridge manifest exposes low-level fields directly, including ports, metrics, auto-detect flags, Python exec, and relaunch hint fields in the cached manifest at `C:/Users/you/AppData/Local/mcp-bridges/bridges/uemcp/remote/manifest.json:26-95`, and in local UEMCP `D:/DevTools/UEMCP/manifest.json:26-88`.
 - The central installer prints only `Post-setup completed.` for UEMCP at `Installers/MCP-Suite/Scripts/install.mjs:1251-1255`.
 - UEMCP's own `setup-uemcp.bat:176-190` uses GUI selection for both workspace folder and exact `.uproject`.
 - UEMCP's own `setup-uemcp.bat:247-252` prints the resolved repo, project, project dir, workspace root, and layout.
@@ -112,7 +112,7 @@ Evidence:
 
 - `Installers/MCP-Suite/Scripts/install.mjs:982-1001` reports only config presence, layout, and enabled/absent/disabled status.
 - Probe on 2026-05-31 against `D:/DevTools/AI-Tools` reported only `No .mcp.json found. Run installer to set one up.` and exited `1`.
-- Probe on 2026-05-31 against `D:/UnrealProjects/5.6/OperationPhoenix` reported UEMCP `enabled` and exited `0`, despite the broader audit finding stale UEMCP server cache versus deployed/local UEMCP.
+- Probe on 2026-05-31 against `D:/UnrealProjects/5.6/SampleGame` reported UEMCP `enabled` and exited `0`, despite the broader audit finding stale UEMCP server cache versus deployed/local UEMCP.
 
 Impact:
 
@@ -270,7 +270,7 @@ node Installers\MCP-Suite\Scripts\install.mjs --workspace=D:\DevTools\AI-Tools -
 
 node Installers\MCP-Suite\Scripts\install.mjs --workspace=D:\DevTools\AI-Tools --bridges=not-a-bridge --non-interactive
 
-node Installers\MCP-Suite\Scripts\install.mjs --doctor --workspace=D:\UnrealProjects\5.6\OperationPhoenix
+node Installers\MCP-Suite\Scripts\install.mjs --doctor --workspace=D:\UnrealProjects\5.6\SampleGame
 ```
 
 Results:
@@ -279,7 +279,7 @@ Results:
 - AI-Tools doctor exited `1` with only `No .mcp.json found. Run installer to set one up.`
 - Non-interactive without `--bridges` exited `2` with available bridge names.
 - Unknown-only `--bridges=not-a-bridge --non-interactive` exited `0` after doing nothing.
-- OperationPhoenix doctor exited `0` and reported UEMCP `enabled`, not stale or partial.
+- SampleGame doctor exited `0` and reported UEMCP `enabled`, not stale or partial.
 
 ## Recommended implementation plan
 

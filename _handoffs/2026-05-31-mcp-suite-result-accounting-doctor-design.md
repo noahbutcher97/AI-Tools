@@ -32,13 +32,13 @@ Code state:
 
 Live read-only baseline on 2026-05-31:
 
-- `node Installers\MCP-Suite\Scripts\install.mjs --doctor --workspace=D:\UnrealProjects\5.6\OperationPhoenix` exits 0 and reports UEMCP `enabled`.
-- That same workspace `.mcp.json` launches UEMCP from `C:/Users/posne/AppData/Local/mcp-bridges/bridges/uemcp/remote/server/server.mjs`.
+- `node Installers\MCP-Suite\Scripts\install.mjs --doctor --workspace=D:\UnrealProjects\5.6\SampleGame` exits 0 and reports UEMCP `enabled`.
+- That same workspace `.mcp.json` launches UEMCP from `C:/Users/you/AppData/Local/mcp-bridges/bridges/uemcp/remote/server/server.mjs`.
 - The configured UEMCP bridge metadata records `version: "1.0.4"` and `UNREAL_TCP_TIMEOUT_MS: "5000"`.
 - The cache manifest at `.../bridges/uemcp/remote/manifest.json` is UEMCP `1.0.4`.
-- The deployed project marker at `OnSight/Plugins/UEMCP/.uemcp-deploy-marker.json` is `manifestVersion: "1.0.13"` and `upluginVersionName: "1.0.13"`.
-- The target `OnSight.uproject` does not list `RemoteControl`, `PythonScriptPlugin`, or `GeometryScripting`.
-- The deployed plugin descriptor `OnSight/Plugins/UEMCP/UEMCP.uplugin` is `VersionName: "1.0.13"`.
+- The deployed project marker at `SampleProject/Plugins/UEMCP/.uemcp-deploy-marker.json` is `manifestVersion: "1.0.13"` and `upluginVersionName: "1.0.13"`.
+- The target `SampleProject.uproject` does not list `RemoteControl`, `PythonScriptPlugin`, or `GeometryScripting`.
+- The deployed plugin descriptor `SampleProject/Plugins/UEMCP/UEMCP.uplugin` is `VersionName: "1.0.13"`.
 - Latest-release checks still return 404 for both `noahbutcher97/AI-Tools` and `noahbutcher97/UEMCP`; default branch HEADs were `AI-Tools main c6527f0b335e` and `UEMCP main f8e33a1897b8`.
 
 The current doctor misses the exact stale-server/deployed-plugin mismatch that should be the first acceptance test for this slice.
@@ -217,7 +217,7 @@ UEMCP checks:
 - Target `.uproject` lists the required project dependencies expected by UEMCP standalone setup: `RemoteControl`, `PythonScriptPlugin`, and `GeometryScripting`.
 - If the UEMCP DLL is missing, report `needs-build` or `needs-deploy` instead of generic failure.
 
-Current OperationPhoenix expected result after this slice:
+Current SampleGame expected result after this slice:
 
 - Doctor exits `1`.
 - UEMCP is not merely `enabled`; it reports at least:
@@ -267,10 +267,10 @@ node --test
 cd D:\DevTools\AI-Tools
 git ls-files "Installers/MCP-Suite/Scripts/**/*.mjs" "MCP-Servers/**/*.mjs" | % { node --check $_ }
 
-node Installers\MCP-Suite\Scripts\install.mjs --doctor --workspace=D:\UnrealProjects\5.6\OperationPhoenix
+node Installers\MCP-Suite\Scripts\install.mjs --doctor --workspace=D:\UnrealProjects\5.6\SampleGame
 ```
 
-The OperationPhoenix doctor command is read-only and should become a proof case that the stale UEMCP state is now visible.
+The SampleGame doctor command is read-only and should become a proof case that the stale UEMCP state is now visible.
 
 ## Implementation sequence
 
@@ -284,7 +284,7 @@ The OperationPhoenix doctor command is read-only and should become a proof case 
 8. Wire `runInstall()` to collect per-bridge results instead of `continue`-only flow.
 9. Write non-secret receipts after install/update attempts that reach the mutation phase.
 10. Replace the stale final `install.bat --doctor` message with the correct command.
-11. Run the verification commands and capture the new OperationPhoenix doctor output.
+11. Run the verification commands and capture the new SampleGame doctor output.
 
 ## Non-goals for this slice
 
@@ -300,7 +300,7 @@ The OperationPhoenix doctor command is read-only and should become a proof case 
 ## Acceptance checks
 
 - Installer tests include the new config parse, result rollup, generic doctor, and UEMCP doctor cases.
-- Doctor flags the current OperationPhoenix UEMCP stale state and exits non-zero.
+- Doctor flags the current SampleGame UEMCP stale state and exits non-zero.
 - Doctor remains read-only; file timestamps for `.mcp.json`, `.mcp.local.json`, `.codex/config.toml`, and `.uproject` do not change during doctor.
 - Running install/update with an explicitly selected bridge that fails validation or post-setup no longer ends as a generic success.
 - Malformed existing `.mcp.json` or `.mcp.local.json` aborts install/update before any write.
@@ -315,4 +315,4 @@ The OperationPhoenix doctor command is read-only and should become a proof case 
 
 ## Recommended next step
 
-Turn this design into an implementation plan with tests first. The first test should reproduce the current unsafe behavior: malformed config is not distinguishable from missing config. The second proof case should be the OperationPhoenix UEMCP mismatch, because that is the live failure doctor must stop missing.
+Turn this design into an implementation plan with tests first. The first test should reproduce the current unsafe behavior: malformed config is not distinguishable from missing config. The second proof case should be the SampleGame UEMCP mismatch, because that is the live failure doctor must stop missing.

@@ -687,7 +687,7 @@ test("listSpaces returns spaces of a type the caller did not name", async () => 
   // documented global/personal filter excludes entirely.
   const c = new ConfluenceClient(CREDS, {
     fetchImpl: async () => response(200, v1Page([
-      { key: "PO", name: "Project OnSight", type: "collaboration", status: "current" },
+      { key: "PO", name: "Project SampleProject", type: "collaboration", status: "current" },
       { key: "MFS", name: "Other", type: "global", status: "current" },
     ], false)),
   });

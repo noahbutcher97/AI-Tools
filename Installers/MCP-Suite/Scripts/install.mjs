@@ -160,12 +160,12 @@ Options:
   --help                   Show this help
 
 Examples:
-  Wire atlassian + perforce into Phoenix without prompts:
-    node install.mjs --workspace=D:/UnrealProjects/5.6/OperationPhoenix \\
+  Wire atlassian + perforce into SampleGame without prompts:
+    node install.mjs --workspace=D:/UnrealProjects/5.6/SampleGame \\
       --bridges=atlassian,perforce --non-interactive \\
-      --field=P4DEPOT=Project1/Operation-Phoenix \\
-      --field=ATLASSIAN_SITE_NAME=optimum-athena \\
-      --field=ATLASSIAN_USER_EMAIL=posner.noah@gmail.com
+      --field=P4DEPOT=Project1/Sample-Game \\
+      --field=ATLASSIAN_SITE_NAME=example-site \\
+      --field=ATLASSIAN_USER_EMAIL=you@example.com
 `);
 }
 

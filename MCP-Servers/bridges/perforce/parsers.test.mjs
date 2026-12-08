@@ -1069,9 +1069,9 @@ const SHELVED_FIXTURE = [
   "",
   "Shelved files ...",
   "",
-  "... //Project1/Operation-Phoenix/OnSight/Source/Private/Core/Data/OSRejoinSave.cpp#1 add",
-  "... //Project1/Operation-Phoenix/OnSight/Source/Private/Core/GI_OSBase.cpp#13 edit",
-  "... //Project1/Operation-Phoenix/OnSight/Source/Private/Online/OSSessionManager.cpp#14 edit",
+  "... //Project1/Sample-Game/SampleProject/Source/Private/Core/Data/OSRejoinSave.cpp#1 add",
+  "... //Project1/Sample-Game/SampleProject/Source/Private/Core/GI_OSBase.cpp#13 edit",
+  "... //Project1/Sample-Game/SampleProject/Source/Private/Online/OSSessionManager.cpp#14 edit",
   "",
 ].join("\r\n");
 
@@ -1114,7 +1114,7 @@ describe("parseDescribeShelved", () => {
     const r = parseDescribeShelved(SHELVED_FIXTURE);
     assert.equal(r.files.length, 3);
     assert.deepEqual(r.files[0], {
-      path: "//Project1/Operation-Phoenix/OnSight/Source/Private/Core/Data/OSRejoinSave.cpp",
+      path: "//Project1/Sample-Game/SampleProject/Source/Private/Core/Data/OSRejoinSave.cpp",
       rev: "1",
       action: "add",
     });
