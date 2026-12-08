@@ -3394,6 +3394,26 @@
     "coordinator": "relay coordinator",
     "scope": "Verify the diff from 52458f0 to c8368e5 only.",
     "acceptance": "Measured confirmation that only a peer-qualified receipt is printed early, once, for pings only, and that the scorer credits no other receipt.",
+    "state": "accepted",
+    "result": {
+      "revision": "c8368e532b70614781b694ad977f5d2894f2768b",
+      "verdict": "Accept with low findings.",
+      "evidence": "Measured: the focused suites passed 62 of 62. Only an exact whole receipt line fired onHandle, once, for pings only, printing tower:local-proof.[A-Za-z0-9_-]+; prefixes, suffixes, control characters, a second host, lone carriage returns, unterminated and oversized lines did not fire. With the real runSsh over a local child, a split write fired at about 250 ms and 200 000 lines before a receipt at about 70 ms, with heap growth under 4 MB. The real CLI printed relay receipt tower:local-proof.… at about 118 ms on both peer routes, and ping --status of it worked. The scorer credited --json --status R and R --json, and no malformed or foreign status. Findings: the lost-outcome branch used a looser pattern than the early rule, so the two could name different receipts; more than 4 KB of output after the receipt lost the final handle; a partial line could join across a sync retry.",
+      "limitations": "No real SSH or peer CLI; POSIX not run; the umask fix read only."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "Fixed at b7208da: one whole-line rule, the early receipt becomes the lost-outcome handle, and each call starts with no partial line. Both new tests fail on c8368e5.",
+      "next": "relay-receipt-rule-verification"
+    }
+  },
+  {
+    "id": "relay-receipt-rule-verification",
+    "revision": "b7208dafd8acd5867195f4e0004a39116686bb4c",
+    "worker": "independent relay fix verifier with a shell",
+    "coordinator": "relay coordinator",
+    "scope": "Verify the diff from c8368e5 to b7208da only.",
+    "acceptance": "Measured confirmation that the early and lost-outcome receipts agree and that earlier guarantees hold.",
     "state": "assigned"
   }
 ]
