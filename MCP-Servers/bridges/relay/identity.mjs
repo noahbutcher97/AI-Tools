@@ -91,6 +91,7 @@ const IDENTITY_VARS = [
   ["CODEX_THREAD_ID", "codex"],
   ["CODEX_SESSION_ID", "codex"],
   ["CLAUDE_CODE_SESSION_ID", "claude"],
+  ["ANTIGRAVITY_CONVERSATION_ID", "antigravity"],
 ];
 
 function fromEnvironment(env) {

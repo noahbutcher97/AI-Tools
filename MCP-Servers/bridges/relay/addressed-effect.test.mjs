@@ -40,7 +40,7 @@ async function fixture(t) {
   await initializeReceipts(path.join(root, "peer", "receipts.sqlite"));
   const env = { ...process.env, HOME: root, USERPROFILE: root, RELAY_FIXTURE_ROOT: root };
   for (const key of Object.keys(env)) {
-    if (["CODEX_THREAD_ID", "CODEX_SESSION_ID", "CLAUDE_CODE_SESSION_ID"].includes(key.toUpperCase())) delete env[key];
+    if (["CODEX_THREAD_ID", "CODEX_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "ANTIGRAVITY_CONVERSATION_ID"].includes(key.toUpperCase())) delete env[key];
   }
   const cli = (...args) => {
     if (args[0] !== "watch") args.push("--json");

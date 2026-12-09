@@ -36,7 +36,7 @@ jobs:
         run: |
           npm ci --ignore-scripts
           npm test -- spool.test.mjs test-profile-runner.test.mjs
-          npm test -- client.test.mjs local-address.test.mjs bound-delivery.test.mjs bound-proof.test.mjs installed-delivery.test.mjs server.test.mjs
+          npm test -- client.test.mjs local-address.test.mjs bound-delivery.test.mjs bound-proof.test.mjs installed-delivery.test.mjs antigravity-adapter.test.mjs server.test.mjs
           npm test -- receive.test.mjs remote-delivery.test.mjs lookup-receiver.test.mjs resolve-address.test.mjs
       - name: Verify adapter delivery, watch grants and writer continuity
         working-directory: MCP-Servers/bridges/relay

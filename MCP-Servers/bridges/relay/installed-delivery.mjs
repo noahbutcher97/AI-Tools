@@ -2,6 +2,7 @@ import os from "node:os";
 import path from "node:path";
 import { createBoundDelivery } from "./bound-delivery.mjs";
 import { sendMessage } from "./client.mjs";
+import { installedReaders } from "./installed-readers.mjs";
 import { permitsLocalProof, resolveLocalAddress, resolveLocalAlias } from "./local-address.mjs";
 import { localPing, localStatus, pingBound as probe, receiptReserver, waitForReceipt } from "./local-ping.mjs";
 
@@ -32,7 +33,7 @@ function legacyGuard(resolve, resolveAlias, selector, initial) {
 // The installation chooses these functions. Public requests supply a selector
 // and message fields only. Status uses the same proof readers in a fresh process.
 export function createInstalledDelivery({ resolve = resolveLocalAddress, resolveAlias = resolve === resolveLocalAddress ? resolveLocalAlias : null,
-  checkProofBinding = permitsLocalProof, adapters = [],
+  checkProofBinding = permitsLocalProof, adapters = installedReaders,
   sendLegacy = sendMessage, pingLegacy = localPing, profile = os.homedir(), receiptWaitMs = 2000 } = {}) {
   const sendBound = createBoundDelivery({ resolve, adapters });
   const proofAdapters = new Map(adapters.filter(adapter => adapter.proof).map(adapter => [adapter.kind, adapter.proof]));

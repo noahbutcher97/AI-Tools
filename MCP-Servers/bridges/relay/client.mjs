@@ -883,7 +883,7 @@ function preparePosixSpool(file) {
   } catch (err) { if (err.code !== "EEXIST") throw err; }
 }
 
-async function appendPrivateSpool(file, block) {
+export async function preparePrivateFile(file) {
   if (!path.isAbsolute(file)) throw Error();
   file = path.normalize(file);
   const windows = process.platform === "win32";
@@ -900,11 +900,15 @@ async function appendPrivateSpool(file, block) {
   } else {
     preparePosixSpool(file);
   }
+  return { file, windows };
+}
 
-  const before = fs.lstatSync(file, { bigint: true });
+export async function appendPrivateFile(file, block) {
+  const { file: normalized, windows } = await preparePrivateFile(file);
+  const before = fs.lstatSync(normalized, { bigint: true });
   if (!before.isFile() || before.nlink !== 1n) throw Error();
   const { O_APPEND, O_RDWR, O_NOFOLLOW = 0, O_NONBLOCK = 0 } = fs.constants;
-  const fd = fs.openSync(file, O_RDWR | O_APPEND | O_NOFOLLOW | O_NONBLOCK);
+  const fd = fs.openSync(normalized, O_RDWR | O_APPEND | O_NOFOLLOW | O_NONBLOCK);
   let writeStarted = false;
   try {
     try {
@@ -921,6 +925,26 @@ async function appendPrivateSpool(file, block) {
     throw err;
   }
   return "saved";
+}
+
+// Writes one brand-new owner-only file (must be empty after preparation).
+export async function writeNewPrivateFile(file, content) {
+  const { file: normalized, windows } = await preparePrivateFile(file);
+  const before = fs.lstatSync(normalized, { bigint: true });
+  if (!before.isFile() || before.nlink !== 1n || before.size !== 0n) throw Error();
+  const { O_RDWR, O_NOFOLLOW = 0, O_NONBLOCK = 0 } = fs.constants;
+  const fd = fs.openSync(normalized, O_RDWR | O_NOFOLLOW | O_NONBLOCK);
+  try {
+    const stat = fs.fstatSync(fd, { bigint: true });
+    if (!stat.isFile() || stat.nlink !== 1n || stat.size !== 0n || stat.ino !== before.ino || stat.dev !== before.dev ||
+        (!windows && (stat.uid !== BigInt(process.getuid()) || (stat.mode & 0o777n) !== 0o600n))) throw Error();
+    fs.writeFileSync(fd, content);
+  } finally { fs.closeSync(fd); }
+  return "saved";
+}
+
+async function appendPrivateSpool(file, block) {
+  return appendPrivateFile(file, block);
 }
 
 async function spool(spoolPath, entry) {
@@ -1551,7 +1575,7 @@ export async function resolveCodexReference(id, re, {
 // Unit 1 knows one command. Unknown commands and flags are refused rather than
 // ignored: a mistyped --scope that silently fell back to the caller's own
 // workspace would report an empty machine and look like a broken relay.
-const COMMANDS = new Set(["list", "resolve", "send", "ping", "doctor", "run", "watch"]);
+const COMMANDS = new Set(["list", "resolve", "send", "ping", "doctor", "run", "watch", "pickup"]);
 const VALUE_FLAGS = new Set(["--scope", "--cwd", "--message", "--from", "--re", "--conversation", "--kind", "--in-reply-to"]);
 const BOOLEAN_FLAGS = new Set(["--json", "--dry-run", "--via-delegate"]);
 
@@ -1588,6 +1612,29 @@ function parseResolveArgs(args) {
   return { command: "resolve", selector, json };
 }
 
+function parsePickupArgs(args) {
+  const selector = {};
+  let json = false;
+  let peek = false;
+  while (args.length) {
+    const token = args.shift();
+    if (token === "--json") {
+      if (json) throw new Error("duplicate pickup option --json");
+      json = true;
+      continue;
+    }
+    if (token === "--peek") {
+      if (peek) throw new Error("duplicate pickup option --peek");
+      peek = true;
+      continue;
+    }
+    if (!readSelectorOption(token, args, selector) || Object.hasOwn(selector, "host")) {
+      throw new Error("unknown pickup option. See relay pickup --help.");
+    }
+  }
+  return { command: "pickup", id: selector.id, adapter: selector.adapter, peek, json };
+}
+
 export function parseArgs(argv = []) {
   const args = [...argv];
   let command = "list";
@@ -1599,6 +1646,7 @@ export function parseArgs(argv = []) {
   }
 
   if (command === "resolve") return parseResolveArgs(args);
+  if (command === "pickup") return parsePickupArgs(args);
   if (command === "run") {
     if (args.shift() !== "--" || !args[0]) throw new Error("Use relay run -- <executable> [args...].");
     return { command, argv: args };

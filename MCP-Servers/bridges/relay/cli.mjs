@@ -16,6 +16,7 @@
 // The CLI requires --via-delegate for Claude delivery.
 
 import { formatTargets, parseArgs } from "./client.mjs";
+import { pickupHeldMessages } from "./antigravity-adapter.mjs";
 import { listInstalledTargets } from "./local-address.mjs";
 import { resolveAddress } from "./resolve-address.mjs";
 import { pingTarget, sendAddressed, sendStatus } from "./addressed-send.mjs";
@@ -40,6 +41,7 @@ const help = `Usage: relay <command> [options]
   ping <target>                Wake the session once and check for delivery
   ping --id LITERAL            Probe an exact local or remote session (see ping --help)
   ping --status <receipt>      Check a send's or probe's receipt without waking the session again
+  pickup [--id LITERAL]        Drain held relay messages for an Antigravity conversation (--peek to inspect)
   doctor                       Check readiness; --all-hosts includes peers
   watch --notify <id> <condition-id>  Activate an approved watch
   run -- <command> [args...]   Run an approved job with completion notification
@@ -84,6 +86,11 @@ const pingHelp = `Usage: relay ping <target> | --id LITERAL [--adapter KEY] [--h
 
 ${literalTargetHelp}`;
 
+const pickupHelp = `Usage: relay pickup [--id UUID] [--adapter antigravity] [--peek] [--json]
+  Drains held messages queued for a live Antigravity conversation and records
+  arrival proof. Omit --id to use ANTIGRAVITY_CONVERSATION_ID from the shell
+  environment. Pass --peek to inspect waiting messages without consuming them.`;
+
 // node:sqlite is experimental and announces itself on every load. The warning
 // is noise here and would be noise in a bridge log, so it is filtered while
 // every other warning still prints.
@@ -102,7 +109,7 @@ async function main() {
     return;
   }
   const args = process.argv.slice(2);
-  const commandHelp = { resolve: resolveHelp, send: sendHelp, ping: pingHelp };
+  const commandHelp = { resolve: resolveHelp, send: sendHelp, ping: pingHelp, pickup: pickupHelp };
   if (args.length === 2 && Object.hasOwn(commandHelp, args[0]) && ["-h", "--help"].includes(args[1])) {
     console.log(commandHelp[args[0]]);
     return;
@@ -122,6 +129,25 @@ async function main() {
     return;
   }
 
+  if (options.command === "pickup") {
+    const id = options.id ?? process.env.ANTIGRAVITY_CONVERSATION_ID ?? null;
+    if (!id) {
+      console.error("relay: pickup needs --id <conversation-uuid> or ANTIGRAVITY_CONVERSATION_ID in the environment");
+      process.exitCode = 2;
+      return;
+    }
+    const result = await pickupHeldMessages({ id, adapter: options.adapter ?? "antigravity", peek: options.peek });
+    if (options.json) {
+      console.log(JSON.stringify(result, null, 2));
+    } else if (!result.ok) {
+      console.error(`relay: ${result.cause}`);
+      if (result.detail) console.error(`  ${result.detail}`);
+    } else if (result.messages.length) {
+      console.log(result.messages.map(m => m.text).join("\n\n---\n\n"));
+    }
+    process.exitCode = result.ok ? 0 : 1;
+    return;
+  }
   if (options.command === "resolve") {
     const result = await resolveAddress(options.selector);
     if (options.json) console.log(JSON.stringify(result, null, 2));

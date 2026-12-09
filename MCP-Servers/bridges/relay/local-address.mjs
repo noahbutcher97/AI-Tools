@@ -43,8 +43,9 @@ const resolutionDetails = {
 export function createLocalAddresses({ root = installationRoot, additionalAdapters = installedReaders,
   survey = (installed, selector, options) => installed.resolve(selector, options),
   // Listing-only readers never take part in resolution, so one that fails or
-  // misreads cannot block or misdirect a send.
-  listingReaders = [createAntigravityReader()], runningClients = runningUnreadClients } = {}) {
+  // misreads cannot block or misdirect a send. On Windows, Antigravity is in
+  // installedReaders; elsewhere it stays listing-only.
+  listingReaders = process.platform === "win32" ? [] : [createAntigravityReader()], runningClients = runningUnreadClients } = {}) {
   function readers(dir, extra = []) {
     const config = readOptional(dir, "inventory-adapters.json");
     if (config === undefined) return createLocalInventory([...additionalAdapters, ...extra]);

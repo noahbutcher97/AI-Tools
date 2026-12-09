@@ -1,4 +1,4 @@
-// Antigravity inventory (list only; relay has no delivery route into it).
+// Antigravity inventory reader (paired with antigravity-adapter.mjs for held-queue delivery).
 //
 // Each conversation gets <root>/presence/<conversationId>.lock. The files stay
 // behind after the process exits, so existence says nothing: a conversation is
@@ -9,13 +9,13 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const ROOTS = ["antigravity-cli", "antigravity"]; // CLI and desktop app
-const CONVERSATION = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.lock$/i;
+export const ROOTS = Object.freeze(["antigravity-cli", "antigravity"]); // CLI and desktop app
+const CONVERSATION = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.lock$/;
 // libuv's UV_FS_O_EXLOCK: open with no sharing. It fails while anyone else has
 // the file open and writes nothing.
 const NO_SHARING = 0x10000000;
 
-function isHeld(file) {
+export function isHeld(file) {
   try {
     fs.closeSync(fs.openSync(file, fs.constants.O_RDONLY | NO_SHARING));
     return false;
