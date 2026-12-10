@@ -33,8 +33,10 @@ const unsealCommand = `
 $ErrorActionPreference='Stop'
 try {
   Add-Type -AssemblyName System.Security
-  $binding=[Convert]::FromBase64String([Console]::ReadLine())
-  $sealed=[Convert]::FromBase64String([Console]::ReadLine())
+  $lines=[Console]::In.ReadToEnd().Split(@("\`r\`n","\`n"),[StringSplitOptions]::RemoveEmptyEntries)
+  if ($lines.Length -ne 2) { exit 1 }
+  $binding=[Convert]::FromBase64String($lines[0])
+  $sealed=[Convert]::FromBase64String($lines[1])
   if ($binding.Length -ne 32 -or $sealed.Length -lt 1 -or $sealed.Length -gt 8192) { exit 1 }
   $plain=[Security.Cryptography.ProtectedData]::Unprotect($sealed,$binding,'LocalMachine')
   try {
@@ -73,10 +75,22 @@ export function installedCredentialRecord(root, profile, grant) {
           createHash("sha256").update(bytes).digest("hex") !== entries[0].slice(65)) throw Error("branch observation unavailable");
       const system = path.join(profile.windows, "System32");
       const shell = path.join(system, "WindowsPowerShell", "v1.0", "powershell.exe");
+      const rootDrive = path.win32.parse(profile.windows).root || "C:\\";
+      const programData = path.win32.join(rootDrive, "ProgramData");
       return new Promise((resolve, reject) => {
-        const child = execFile(shell, ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", unsealCommand], {
+        const child = execFile(shell, ["-NoLogo", "-NoProfile", "-NonInteractive", "-InputFormat", "None", "-Command", unsealCommand], {
           windowsHide: true, cwd: profile.cwd, encoding: "buffer", maxBuffer: 8192, timeout: 15000,
-          env: { SystemRoot: profile.windows, PATH: system, PSModulePath: path.join(path.dirname(shell), "Modules") },
+          env: {
+            SystemRoot: profile.windows,
+            WINDIR: profile.windows,
+            SystemDrive: rootDrive.slice(0, 2),
+            ProgramData: programData,
+            ALLUSERSPROFILE: programData,
+            TEMP: profile.cwd,
+            TMP: profile.cwd,
+            PATH: system,
+            PSModulePath: path.join(path.dirname(shell), "Modules"),
+          },
         }, (error, stdout) => {
           if (error) { stdout.fill(0); reject(Error("branch observation unavailable")); }
           else resolve(stdout);

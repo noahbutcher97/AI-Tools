@@ -54,8 +54,27 @@ const icacls = (...args) => {
 };
 const USERS = "*S-1-5-32-545";
 // Denying Everyone and OWNER RIGHTS read-control makes an entry's rules
-// unreadable even to an elevated administrator account.
+// unreadable on a normal user account. Elevated built-in administrator tokens
+// (e.g. hosted Windows CI runners) can still read entries denied this way; we
+// probe once so non-elevated runs still execute all deny tests.
 const unreadable = entry => icacls(entry, "/deny", "*S-1-1-0:(RC)", "/deny", "*S-1-3-4:(RC)");
+const aclDenyBypassed = (() => {
+  if (skip) return false;
+  const probeDir = fs.mkdtempSync(path.join(os.tmpdir(), "guard-acl-probe-"));
+  const sub = path.join(probeDir, "sub");
+  fs.mkdirSync(sub);
+  try {
+    const denied = spawnSync("icacls", [sub, "/deny", "*S-1-1-0:(RC)", "/deny", "*S-1-3-4:(RC)"], { encoding: "utf8" });
+    if (denied.status !== 0) return false;
+    const check = spawnSync(powershell, ["-NoProfile", "-NonInteractive", "-Command",
+      "try { (Get-Item -LiteralPath $env:PROBE -Force).GetAccessControl('Access') | Out-Null; exit 0 } catch { exit 1 }"],
+      { encoding: "utf8", windowsHide: true, env: { ...process.env, PROBE: sub } });
+    return check.status === 0;
+  } finally {
+    fs.rmSync(probeDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  }
+})();
+const skipAclDeny = skip || (aclDenyBypassed && "elevated administrator account can still read entries denied to Everyone and OWNER RIGHTS");
 const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
 
 test("stopping undoes exactly the access rules added during the run", { skip }, t => {
@@ -106,7 +125,7 @@ test("stopping undoes exactly the access rules added during the run", { skip }, 
   }
 });
 
-test("an entry unreadable at the snapshot is recorded as unknown and never changed", { skip }, t => {
+test("an entry unreadable at the snapshot is recorded as unknown and never changed", { skip: skipAclDeny }, t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "guard-unknown-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const shared = path.join(root, "shared"), hidden = path.join(root, "hidden");
@@ -128,7 +147,7 @@ test("an entry unreadable at the snapshot is recorded as unknown and never chang
   assert.match(rules, /BUILTIN\\Users:\(OI\)\(CI\)\(R\)/);
 });
 
-test("an entry unreadable at the stop is reported and the rest are still restored", { skip }, t => {
+test("an entry unreadable at the stop is reported and the rest are still restored", { skip: skipAclDeny }, t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "guard-partial-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const first = path.join(root, "a"), second = path.join(root, "b");
@@ -412,7 +431,7 @@ const newThread = tail => { const hex = Date.now().toString(16).padStart(12, "0"
 
 // An error while reading whose a lock is never makes it someone else's, and
 // never ends Stop before it restores.
-test("a sessions folder that cannot be listed keeps unheld locks, fails on held ones and still restores", { skip }, t => {
+test("a sessions folder that cannot be listed keeps unheld locks, fails on held ones and still restores", { skip: skipAclDeny }, t => {
   const fx = codexFixture(t, {});
   writeState(fx, now());
   const loose = newThread("1"), kept = newThread("2");
@@ -563,7 +582,7 @@ test("a Claude stop after a start that recorded no session says so and fails", {
   assert.equal(invoke(["-Action", "Stop", "-WorkDir", work], fake.env).status, 0);
 });
 
-test("a stop that cannot restore a rule keeps the state, and a second stop finishes", { skip }, t => {
+test("a stop that cannot restore a rule keeps the state, and a second stop finishes", { skip: skipAclDeny }, t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "guard-retry-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const work = path.join(dir, "work"), root = path.join(dir, "root"), entry = path.join(root, "a");
