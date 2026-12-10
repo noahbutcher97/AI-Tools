@@ -10,27 +10,36 @@ Codex's Windows sandbox add an inheritable read grant to top-level profile
 entries, which broke the relay test runner. A recipient started here cannot
 leave such a change behind unreported.
 
-  Start    -Kind claude|codex -WorkDir DIR [-Name NAME] [-Mode MODE]
-  Stop     -WorkDir DIR [-ReportOnly]
-  Snapshot -Root DIR -State FILE     (records rules; used by Start and by tests)
-  Restore  -Root DIR -State FILE [-ReportOnly]
+  Start      -Kind claude|codex -WorkDir DIR [-Name NAME] [-Mode MODE]
+  Stop       -WorkDir DIR [-ReportOnly]
+  CheckTrust -Kind claude|codex -WorkDir DIR
+  Snapshot   -Root DIR -State FILE     (records rules; used by Start and by tests)
+  Restore    -Root DIR -State FILE [-ReportOnly]
 
 Run it with Windows PowerShell (powershell.exe), from a checkout: it uses the
 relay's private-file helper. For example:
 
   powershell.exe -NoProfile -ExecutionPolicy Bypass -File Disposable-Recipient.ps1 -Action Start -Kind claude -WorkDir D:\checks\one
   powershell.exe -NoProfile -ExecutionPolicy Bypass -File Disposable-Recipient.ps1 -Action Stop -WorkDir D:\checks\one
- WorkDir must be a new or empty folder that the
-recipient's tool already trusts. The recipient's state is kept outside it, in
-an owner-only folder under .cross-agent-relay in your profile, and Stop refuses
-state anyone else could have written. Stop stops only that recipient, removes
-added rules and prints a JSON report; it exits 1 if anything could not be
-stopped or restored, and keeps the state so Stop can be run again; on exit 0
-the state is removed and a new Start may use the folder. In the report,
+ WorkDir must be a new or empty folder that the recipient's tool already trusts
+(use -Action CheckTrust -Kind claude|codex -WorkDir DIR to check beforehand).
+The recipient's state is kept outside it, in an owner-only folder under
+.cross-agent-relay in your profile, and Stop refuses state anyone else could
+have written. Stop stops only that recipient, removes added rules and prints a
+JSON report; it exits 1 if anything could not be stopped or restored, and keeps
+the state so Stop can be run again (except notStarted and incomplete, which
+clear the state, and stateLeft, where stopping and restoring succeeded but the
+state could not be deleted); on exit 0 the state and Codex launch.cmd are
+removed and a new Start may reuse the folder once it is empty. In the report,
 stopped is the short ID Start printed for a Claude session, the first eight
 characters of its sessionId in claude agents --json, which then no longer
-lists it; for Codex it names the window's processes that were ended. The acl
-lists show which rules were removed, and empty lists mean nothing was added.
+lists it; for Codex it names the window's processes that were ended. Under acl:
+removed lists added rules that were removed, trustedKept lists pre-existing
+rules kept unchanged, restored lists pre-existing rules re-applied after being
+replaced, vanished lists entries absent at Stop, unknown lists entries
+unreadable at Start and left untouched, newEntries lists entries created during
+the run, and failed lists entries whose rules could not be read or written;
+empty removed and failed lists mean nothing was added or left broken.
 Starting twice in one WorkDir is refused until Stop has run. -ReportOnly
 leaves access rules as they are and keeps the state; Stop still stops the
 recipient. Snapshot and Restore also take only a state file in a folder only
@@ -59,7 +68,7 @@ rules on your profile's top-level entries yourself, for example with Get-Acl,
 and remove grants you did not make before deleting the state.
 #>
 param(
-    [Parameter(Mandatory)][ValidateSet('Start', 'Stop', 'Snapshot', 'Restore')][string]$Action,
+    [Parameter(Mandatory)][ValidateSet('Start', 'Stop', 'CheckTrust', 'Snapshot', 'Restore')][string]$Action,
     [ValidateSet('claude', 'codex')][string]$Kind,
     [string]$WorkDir,
     [string]$Name = 'relay-disposable',
@@ -293,6 +302,43 @@ function Get-LockOwner($Lock, [datetime]$SinceUtc) {
 }
 
 switch ($Action) {
+    'CheckTrust' {
+        if (-not $Kind -or -not $WorkDir) { throw 'CheckTrust needs -Kind and -WorkDir.' }
+        $WorkDir = Get-FullDir $WorkDir
+        $trusted = $false
+        if ($Kind -eq 'codex') {
+            $configPath = Join-Path (Get-CodexHome) 'config.toml'
+            if (Test-Path -LiteralPath $configPath -PathType Leaf) {
+                $raw = [IO.File]::ReadAllText($configPath)
+                $key = $WorkDir.ToLowerInvariant()
+                $escaped = [regex]::Escape($key)
+                $m = [regex]::Match($raw, "(?m)^\[projects\.(?:'$escaped'|`"$escaped`")\]\r?\n([\s\S]*?)(?=^\[|\z)")
+                if ($m.Success -and $m.Groups[1].Value -match '(?m)^\s*trust_level\s*=\s*[''"]trusted[''"]\s*$') {
+                    $trusted = $true
+                }
+            }
+        } else {
+            $configPath = Join-Path $env:USERPROFILE '.claude.json'
+            if (Test-Path -LiteralPath $configPath -PathType Leaf) {
+                try {
+                    $cfg = [IO.File]::ReadAllText($configPath) | ConvertFrom-Json
+                    if ($cfg -and $cfg.projects) {
+                        $normTarget = $WorkDir.Replace('\', '/').TrimEnd('/').ToLowerInvariant()
+                        foreach ($prop in $cfg.projects.PSObject.Properties) {
+                            $normKey = $prop.Name.Replace('\', '/').TrimEnd('/').ToLowerInvariant()
+                            if ($normKey -eq $normTarget -and $prop.Value.hasTrustDialogAccepted -eq $true) {
+                                $trusted = $true
+                                break
+                            }
+                        }
+                    }
+                } catch {}
+            }
+        }
+        [ordered]@{ kind = $Kind; workDir = $WorkDir; trusted = $trusted; configPath = $configPath } | ConvertTo-Json -Depth 3
+        if (-not $trusted) { exit 1 }
+        exit 0
+    }
     'Snapshot' {
         $State = [IO.Path]::GetFullPath($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($State))
         Assert-PrivateFile $State
@@ -368,7 +414,7 @@ switch ($Action) {
         $stateFile = Get-StateFile $WorkDir
         if (-not (Test-Path -LiteralPath $stateFile -PathType Leaf)) {
             if (Test-Path -LiteralPath "$stateFile.next" -PathType Leaf) {
-                throw "Start was interrupted while saving its state; the record should be in $stateFile.next. Rename it to $(Split-Path -Leaf $stateFile), then run Stop again; if Stop then refuses it as not a record Start wrote, nothing was launched and both can be deleted. Nothing was stopped or changed."
+                throw "Start was interrupted or failed while saving its state; the record should be in $stateFile.next. Rename it to $(Split-Path -Leaf $stateFile), then run Stop again; if Stop then refuses it as not a record Start wrote, nothing was launched and both can be deleted. Nothing was stopped or changed."
             }
             throw 'No recipient was started in this WorkDir, as spelled; use the spelling Start was given. Nothing was stopped or changed.'
         }
@@ -380,7 +426,8 @@ switch ($Action) {
         try { $text = [IO.File]::ReadAllText($stateFile) }
         catch { throw "The state could not be read, so nothing was stopped or changed; run Stop again once nothing else has it open. $($_.Exception.Message)" }
         if (-not $text.Trim()) {
-            Remove-Item -LiteralPath $stateFile, "$stateFile.next" -Force -ErrorAction SilentlyContinue
+            if (Test-Path -LiteralPath "$stateFile.next") { Remove-Item -LiteralPath "$stateFile.next" -Force -ErrorAction SilentlyContinue }
+            if (-not (Test-Path -LiteralPath "$stateFile.next")) { Remove-Item -LiteralPath $stateFile -Force -ErrorAction SilentlyContinue }
             $gone = -not (Test-Path -LiteralPath $stateFile) -and -not (Test-Path -LiteralPath "$stateFile.next")
             [ordered]@{ incomplete = 'Start was cut off before it launched anything; ' + $(if ($gone) { 'its state was removed.' } else { 'its state could not be removed; run Stop again.' }) } | ConvertTo-Json
             exit 1
@@ -477,9 +524,15 @@ switch ($Action) {
         # stop, so Stop can finish later. A recipient that never reported a session
         # cannot be stopped from here; its state goes, and the report says so.
         if (-not $retry -and -not $ReportOnly) {
+            if ($record.kind -eq 'codex') {
+                $launchFile = Join-Path $WorkDir 'launch.cmd'
+                if (Test-Path -LiteralPath $launchFile -PathType Leaf) {
+                    try { Remove-Item -LiteralPath $launchFile -Force; $result.launchRemoved = $true } catch {}
+                }
+            }
             try {
-                Remove-Item -LiteralPath $stateFile -Force
                 if (Test-Path -LiteralPath "$stateFile.next") { Remove-Item -LiteralPath "$stateFile.next" -Force }
+                Remove-Item -LiteralPath $stateFile -Force
             }
             catch { $result.stateLeft = "Done, but the state could not be removed: $($_.Exception.Message)"; $exit = 1 }
         }

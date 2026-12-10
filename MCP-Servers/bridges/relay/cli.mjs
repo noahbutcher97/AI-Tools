@@ -17,6 +17,8 @@
 
 import { formatTargets, parseArgs } from "./client.mjs";
 import { pickupHeldMessages } from "./antigravity-adapter.mjs";
+import { ackOutboundHeld, collectAllPeers, collectFromPeer, listOutboundHeld } from "./peer-collect.mjs";
+import { sendLocal } from "./installed-delivery.mjs";
 import { listInstalledTargets } from "./local-address.mjs";
 import { resolveAddress } from "./resolve-address.mjs";
 import { pingTarget, sendAddressed, sendStatus } from "./addressed-send.mjs";
@@ -26,7 +28,7 @@ import { checkReadiness, fleetReadiness, loadedBuild, readReadiness } from "./re
 import { resolveCallerIdentity, resolveWatchCaller } from "./identity.mjs";
 import { receive } from "./receive.mjs";
 import { inventory, queryFleet } from "./fleet.mjs";
-import { activePeers, formatPeerListing, listPeers } from "./ssh-peers.mjs";
+import { activePeers, formatPeerListing, listPeers, peerCollectCall } from "./ssh-peers.mjs";
 
 const help = `Usage: relay <command> [options]
 
@@ -42,6 +44,7 @@ const help = `Usage: relay <command> [options]
   ping --id LITERAL            Probe an exact local or remote session (see ping --help)
   ping --status <receipt>      Check a send's or probe's receipt without waking the session again
   pickup [--id LITERAL]        Drain held relay messages for an Antigravity conversation (--peek to inspect)
+  collect [--host PEER]        Pull held replies from SSH peers and deliver locally (--watch polls every 60s)
   doctor                       Check readiness; --all-hosts includes peers
   watch --notify <id> <condition-id>  Activate an approved watch
   run -- <command> [args...]   Run an approved job with completion notification
@@ -100,6 +103,11 @@ process.on("warning", (warning) => {
   console.error(`${warning.name}: ${warning.message}`);
 });
 
+const collectHelp = `Usage: relay collect [--host PEER] [--watch] [--interval SEC] [--json]
+  Fetches held messages addressed to this machine from configured SSH peers
+  and delivers them locally through the ordinary route. Peers never connect
+  back. Use --watch to poll every --interval seconds (default 60).`;
+
 async function main() {
   if (process.argv[2] === "receive") {
     const result = await receive(process.argv.slice(3), process.env.SSH_ORIGINAL_COMMAND, process.stdin, 3000, inventory, dispatchRemote,
@@ -109,7 +117,7 @@ async function main() {
     return;
   }
   const args = process.argv.slice(2);
-  const commandHelp = { resolve: resolveHelp, send: sendHelp, ping: pingHelp, pickup: pickupHelp };
+  const commandHelp = { resolve: resolveHelp, send: sendHelp, ping: pingHelp, pickup: pickupHelp, collect: collectHelp };
   if (args.length === 2 && Object.hasOwn(commandHelp, args[0]) && ["-h", "--help"].includes(args[1])) {
     console.log(commandHelp[args[0]]);
     return;
@@ -129,6 +137,48 @@ async function main() {
     return;
   }
 
+  if (options.command === "collect") {
+    if (options.serveFor) {
+      const result = await listOutboundHeld(options.serveFor);
+      console.log(JSON.stringify(result));
+      process.exitCode = result.ok ? 0 : 1;
+      return;
+    }
+    if (options.ack) {
+      const result = await ackOutboundHeld(options.ackFor, options.ack, options.digest);
+      console.log(JSON.stringify(result));
+      process.exitCode = result.ok ? 0 : 1;
+      return;
+    }
+    const peers = activePeers();
+    if (!peers) {
+      const out = { ok: false, cause: "peers_unavailable", detail: "No ~/.cross-agent-relay/peers.json configured." };
+      console.log(options.json ? JSON.stringify(out, null, 2) : out.detail);
+      process.exitCode = 1;
+      return;
+    }
+    const runOnce = () => collectAllPeers(peers, { host: options.host, callPeer: peerCollectCall, deliver: sendLocal });
+    if (options.watch) {
+      const tick = async () => {
+        const res = await runOnce();
+        if (options.json) console.log(JSON.stringify(res));
+        else if (res.delivered || res.failed) {
+          console.log(`collect: delivered=${res.delivered} failed=${res.failed} skipped=${res.skipped}`);
+        }
+      };
+      await tick();
+      const timer = setInterval(() => { void tick(); }, options.interval * 1000);
+      const stop = () => { clearInterval(timer); process.exit(0); };
+      process.on("SIGINT", stop);
+      process.on("SIGTERM", stop);
+      return;
+    }
+    const result = await runOnce();
+    if (options.json) console.log(JSON.stringify(result, null, 2));
+    else console.log(`collect: collected=${result.collected} delivered=${result.delivered} skipped=${result.skipped} failed=${result.failed}`);
+    process.exitCode = result.ok ? 0 : 1;
+    return;
+  }
   if (options.command === "pickup") {
     const id = options.id ?? process.env.ANTIGRAVITY_CONVERSATION_ID ?? null;
     if (!id) {
@@ -209,6 +259,7 @@ async function main() {
   if (peers) {
     const result = await listPeers(peers, {
       localList: () => listInstalledTargets({ scope: options.explicitScope || "all", cwd: options.cwd || process.cwd() }),
+      onCollect: peer => collectFromPeer(peers, peer, { callPeer: peerCollectCall, deliver: sendLocal }),
     });
     console.log(options.json ? JSON.stringify(result, null, 2) : formatPeerListing(result));
     process.exitCode = result.complete ? 0 : 3;

@@ -53,8 +53,28 @@ const icacls = (...args) => {
   assert.equal(r.status, 0, r.stdout + r.stderr);
 };
 const USERS = "*S-1-5-32-545";
-// Denying OWNER RIGHTS read-control makes an entry's rules unreadable to its owner.
-const unreadable = entry => icacls(entry, "/deny", "*S-1-3-4:(RC)");
+// Denying Everyone and OWNER RIGHTS read-control makes an entry's rules
+// unreadable on a normal user account. Elevated built-in administrator tokens
+// (e.g. hosted Windows CI runners) can still read entries denied this way; we
+// probe once so non-elevated runs still execute all deny tests.
+const unreadable = entry => icacls(entry, "/deny", "*S-1-1-0:(RC)", "/deny", "*S-1-3-4:(RC)");
+const aclDenyBypassed = (() => {
+  if (skip) return false;
+  const probeDir = fs.mkdtempSync(path.join(os.tmpdir(), "guard-acl-probe-"));
+  const sub = path.join(probeDir, "sub");
+  fs.mkdirSync(sub);
+  try {
+    const denied = spawnSync("icacls", [sub, "/deny", "*S-1-1-0:(RC)", "/deny", "*S-1-3-4:(RC)"], { encoding: "utf8" });
+    if (denied.status !== 0) return false;
+    const check = spawnSync(powershell, ["-NoProfile", "-NonInteractive", "-Command",
+      "try { (Get-Item -LiteralPath $env:PROBE -Force).GetAccessControl('Access') | Out-Null; exit 0 } catch { exit 1 }"],
+      { encoding: "utf8", windowsHide: true, env: { ...process.env, PROBE: sub } });
+    return check.status === 0;
+  } finally {
+    fs.rmSync(probeDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  }
+})();
+const skipAclDeny = skip || (aclDenyBypassed && "elevated administrator account can still read entries denied to Everyone and OWNER RIGHTS");
 const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
 
 test("stopping undoes exactly the access rules added during the run", { skip }, t => {
@@ -105,7 +125,7 @@ test("stopping undoes exactly the access rules added during the run", { skip }, 
   }
 });
 
-test("an entry unreadable at the snapshot is recorded as unknown and never changed", { skip }, t => {
+test("an entry unreadable at the snapshot is recorded as unknown and never changed", { skip: skipAclDeny }, t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "guard-unknown-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const shared = path.join(root, "shared"), hidden = path.join(root, "hidden");
@@ -127,7 +147,7 @@ test("an entry unreadable at the snapshot is recorded as unknown and never chang
   assert.match(rules, /BUILTIN\\Users:\(OI\)\(CI\)\(R\)/);
 });
 
-test("an entry unreadable at the stop is reported and the rest are still restored", { skip }, t => {
+test("an entry unreadable at the stop is reported and the rest are still restored", { skip: skipAclDeny }, t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "guard-partial-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const first = path.join(root, "a"), second = path.join(root, "b");
@@ -411,16 +431,15 @@ const newThread = tail => { const hex = Date.now().toString(16).padStart(12, "0"
 
 // An error while reading whose a lock is never makes it someone else's, and
 // never ends Stop before it restores.
-test("a sessions folder that cannot be listed keeps unheld locks, fails on held ones and still restores", { skip }, t => {
+test("a sessions folder that cannot be listed keeps unheld locks, fails on held ones and still restores", { skip: skipAclDeny }, t => {
   const fx = codexFixture(t, {});
   writeState(fx, now());
   const loose = newThread("1"), kept = newThread("2");
   for (const id of [loose, kept]) fs.writeFileSync(path.join(fx.locks, `${id}.lock`), "");
   let held = fs.openSync(path.join(fx.locks, `${kept}.lock`), "r");
-  const me = spawnSync(powershell, ["-NoProfile", "-Command", "[Security.Principal.WindowsIdentity]::GetCurrent().User.Value"], { encoding: "utf8" }).stdout.trim();
   const closed = path.join(fx.codexHome, "sessions", "2025");
   fs.mkdirSync(closed);
-  assert.equal(spawnSync("icacls", [closed, "/deny", `*${me}:(RD)`]).status, 0);
+  assert.equal(spawnSync("icacls", [closed, "/deny", "*S-1-1-0:(RD)"]).status, 0);
   let r, released;
   try {
     r = codexStop(fx);
@@ -428,7 +447,7 @@ test("a sessions folder that cannot be listed keeps unheld locks, fails on held 
     held = null;
     released = codexStop(fx);
   } finally {
-    spawnSync("icacls", [closed, "/remove:d", `*${me}`]);
+    spawnSync("icacls", [closed, "/remove:d", "*S-1-1-0"]);
     if (held !== null) fs.closeSync(held);
   }
   // Once nothing is held, Stop finishes and still removes no lock it cannot place.
@@ -498,14 +517,15 @@ test("a Codex recipient started in a folder with a space is found and stopped", 
 });
 
 test("a state path with non-ASCII characters reaches the helper unchanged", { skip }, t => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "guard-\u00e9\u00df-"));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), "guard-unicode-"));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const dir = path.join(base, "guard-\u00e9\u00df");
+  fs.mkdirSync(dir);
   const root = path.join(dir, "root"), state = path.join(dir, "\u00e9tat.json");
   fs.mkdirSync(root);
-  const before = fs.readdirSync(os.tmpdir());
   guard("-Action", "Snapshot", "-Root", root, "-State", state);
   assert.deepEqual(fs.readdirSync(dir).sort(), ["root", "\u00e9tat.json"]);
-  assert.deepEqual(fs.readdirSync(os.tmpdir()).filter(name => !before.includes(name)), [], "no folder under another spelling");
+  assert.deepEqual(fs.readdirSync(base), ["guard-\u00e9\u00df"], "no folder under another spelling");
   assert.equal(typeof JSON.parse(fs.readFileSync(state, "utf8")), "object");
 });
 
@@ -563,7 +583,7 @@ test("a Claude stop after a start that recorded no session says so and fails", {
   assert.equal(invoke(["-Action", "Stop", "-WorkDir", work], fake.env).status, 0);
 });
 
-test("a stop that cannot restore a rule keeps the state, and a second stop finishes", { skip }, t => {
+test("a stop that cannot restore a rule keeps the state, and a second stop finishes", { skip: skipAclDeny }, t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "guard-retry-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const work = path.join(dir, "work"), root = path.join(dir, "root"), entry = path.join(root, "a");
@@ -707,4 +727,63 @@ test("a root missing at the stop is reported and the state is kept", { skip }, t
   fs.renameSync(root + "-away", root);
   assert.equal(invoke(["-Action", "Stop", "-WorkDir", work], fake.env).status, 0);
   assert.equal(fs.existsSync(stateFor(work)), false);
+});
+
+test("a finished Codex stop removes its launch.cmd so WorkDir can be reused", { skip }, t => {
+  const fx = codexFixture(t, {});
+  writeState(fx, now());
+  fs.writeFileSync(path.join(fx.work, "launch.cmd"), "@echo off\r\n");
+  const r = codexStop(fx);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.equal(JSON.parse(r.stdout).launchRemoved, true);
+  assert.equal(fs.existsSync(path.join(fx.work, "launch.cmd")), false);
+  assert.deepEqual(fs.readdirSync(fx.work), []);
+});
+
+test("a locked .next at stop keeps the state file intact instead of leaving only .next", { skip }, t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "guard-nextlock-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const work = path.join(dir, "work"), root = path.join(dir, "root"), fake = fakeClaude(dir), state = stateFor(work);
+  fs.mkdirSync(root);
+  assert.equal(invoke(["-Action", "Start", "-Kind", "claude", "-WorkDir", work, "-Root", root], fake.env).status, 0);
+  // A non-empty folder at .next makes Remove-Item -Force (without -Recurse) fail,
+  // matching a .next that cannot be deleted at Stop.
+  fs.mkdirSync(state + ".next");
+  fs.writeFileSync(path.join(state + ".next", "hold"), "x");
+  t.after(() => fs.rmSync(state + ".next", { recursive: true, force: true }));
+  const r = invoke(["-Action", "Stop", "-WorkDir", work], fake.env);
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(JSON.parse(r.stdout).stateLeft, /could not be removed/);
+  assert.equal(fs.existsSync(state), true, "state stays while .next cannot be removed");
+  assert.equal(fs.existsSync(state + ".next"), true);
+  fs.rmSync(state + ".next", { recursive: true, force: true });
+  const second = invoke(["-Action", "Stop", "-WorkDir", work], fake.env);
+  assert.equal(second.status, 0, second.stdout + second.stderr);
+  assert.equal(fs.existsSync(state), false);
+  assert.equal(fs.existsSync(state + ".next"), false);
+});
+
+test("CheckTrust verifies whether WorkDir is trusted for codex and claude", { skip }, t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "guard-trust-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const work = path.join(dir, "work"), codexHome = path.join(dir, "codex");
+  fs.mkdirSync(work); fs.mkdirSync(codexHome);
+  const env = { ...process.env, CODEX_HOME: codexHome };
+  const beforeCodex = invoke(["-Action", "CheckTrust", "-Kind", "codex", "-WorkDir", work], env);
+  assert.equal(beforeCodex.status, 1);
+  assert.equal(JSON.parse(beforeCodex.stdout).trusted, false);
+  fs.writeFileSync(path.join(codexHome, "config.toml"), `[projects.'${work.toLowerCase()}']\ntrust_level = "trusted"\n`);
+  const afterCodex = invoke(["-Action", "CheckTrust", "-Kind", "codex", "-WorkDir", work], env);
+  assert.equal(afterCodex.status, 0, afterCodex.stdout + afterCodex.stderr);
+  assert.equal(JSON.parse(afterCodex.stdout).trusted, true);
+
+  const claudeJson = path.join(process.env.USERPROFILE, ".claude.json");
+  t.after(() => fs.rmSync(claudeJson, { force: true }));
+  const beforeClaude = invoke(["-Action", "CheckTrust", "-Kind", "claude", "-WorkDir", work], env);
+  assert.equal(beforeClaude.status, 1);
+  assert.equal(JSON.parse(beforeClaude.stdout).trusted, false);
+  fs.writeFileSync(claudeJson, JSON.stringify({ projects: { [work.replaceAll("\\", "/")]: { hasTrustDialogAccepted: true } } }));
+  const afterClaude = invoke(["-Action", "CheckTrust", "-Kind", "claude", "-WorkDir", work], env);
+  assert.equal(afterClaude.status, 0, afterClaude.stdout + afterClaude.stderr);
+  assert.equal(JSON.parse(afterClaude.stdout).trusted, true);
 });

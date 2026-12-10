@@ -150,7 +150,7 @@ test("removed machine approval or a replaced HTTPS transport prevents a Git laun
 test("Windows branch reader limits file access and decrypts only the bytes opened for its binding", {
   skip: process.platform !== "win32",
 }, async t => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "relay-sealed-ref-"));
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "relay-sealed-ref-")));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const id = randomUUID();
   const binding = branchCredentialBinding(id, endpoint, ref);
@@ -166,7 +166,7 @@ test("Windows branch reader limits file access and decrypts only the bytes opene
     $sealed=[Security.Cryptography.ProtectedData]::Protect($marker,$binding,'LocalMachine')
     [Console]::OpenStandardOutput().Write($sealed,0,$sealed.Length)`;
   const blob = execFileSync(path.join(process.env.SystemRoot, "System32/WindowsPowerShell/v1.0/powershell.exe"),
-    ["-NoProfile", "-NonInteractive", "-Command", seal], { windowsHide: true, timeout: 5000,
+    ["-NoProfile", "-NonInteractive", "-Command", seal], { windowsHide: true, timeout: 15000,
       input: Buffer.from(binding, "hex").toString("base64") + "\n" + marker + "\n" });
   const hash = createHash("sha256").update(blob).digest("hex");
   const member = binding + "-" + hash;

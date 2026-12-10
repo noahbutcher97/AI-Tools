@@ -1,10 +1,11 @@
 import { localReceiptStatus, pingLocal, sendLocal } from "./installed-delivery.mjs";
 import { boundRemoteStatus } from "./addressed-effect.mjs";
 import { activePeers, peerEffect } from "./ssh-peers.mjs";
+import { heldOutboundStatus, holdOutbound, isPeerHeldHandle } from "./peer-collect.mjs";
 import { INVENTORY_SURVEY_MS, loadDirectory, requestHost } from "./fleet.mjs";
 import { digest, exactKeys, matches, newRequestId, parseAddress, UUID, validDeliveryFrame } from "./delivery-protocol.mjs";
 
-const states = new Set(["eligible", "queued", "unknown", "missing", "unresolved", "unaddressable", "restricted_route",
+const states = new Set(["eligible", "queued", "held", "unknown", "missing", "unresolved", "unaddressable", "restricted_route",
   "receive_denied", "provider_unavailable", "reference_unresolved", "request_conflict", "receipts_full",
   "message_too_large", "request_expired", "unavailable", "pending", "delivered", "proof_unavailable"]);
 
@@ -31,17 +32,36 @@ async function exchange(entry, local, frame, query) {
 }
 
 export async function sendAddressed(options, { directory = loadDirectory, query = requestHost, local = sendLocal,
-  onHandle = () => {}, peers = activePeers, viaPeer = peerEffect } = {}) {
+  onHandle = () => {}, peers = activePeers, viaPeer = peerEffect, hold = holdOutbound } = {}) {
   // An SSH peer's session is named as it is on that machine, so a name with
   // spaces works remotely exactly as it does locally.
   const split = typeof options.to === "string" ? options.to.indexOf(":") : -1;
-  if (split > 0 && options.requestId === undefined) {
+  if (split > 0) {
     let config = null;
     try { config = peers(); } catch {}
     const host = options.to.slice(0, split);
     const to = options.to.slice(split + 1);
-    if (config && host === config.local) return local({ ...options, to, onHandle });
-    if (config?.peers.some(peer => peer.host === host)) return viaPeer(config, "send", { host, to }, { ...options, onHandle });
+    const peerEntry = config?.peers.find(peer => peer.host === host);
+    if (peerEntry?.collectOnly) {
+      const res = await hold({
+        destHost: host,
+        to,
+        message: options.message,
+        kind: options.kind ?? "notice",
+        from: options.identity?.id ?? options.origin ?? null,
+        conversation: options.conversation ?? null,
+        inReplyTo: options.inReplyTo ?? null,
+        re: options.re ?? null,
+        requestId: options.requestId,
+        dryRun: options.dryRun,
+      });
+      if (res.handle) onHandle(res.handle);
+      return res;
+    }
+    if (options.requestId === undefined) {
+      if (config && host === config.local) return local({ ...options, to, onHandle });
+      if (peerEntry) return viaPeer(config, "send", { host, to }, { ...options, onHandle });
+    }
   }
   let address;
   try { address = parseAddress(options.to); } catch { return failed("invalid_address"); }
@@ -101,9 +121,10 @@ const unsent = result => result?.state === "pending" && result.kind === "send" &
   !result.detail.includes("may have sent nothing") ? { ...result, detail: result.detail + ". " + SEND_PENDING } : result;
 
 export async function sendStatus(handle, { directory = loadDirectory, query = requestHost,
-  peers = activePeers, viaPeer = peerEffect } = {}) {
+  peers = activePeers, viaPeer = peerEffect, heldStatus = heldOutboundStatus } = {}) {
+  if (isPeerHeldHandle(handle)) return heldStatus(handle);
   const peer = peerAddress(handle, peers);
-  if (peer && !peer.local && peer.rest.startsWith("local-proof.")) {
+  if (peer && !peer.local && (peer.rest.startsWith("local-proof.") || isPeerHeldHandle(peer.rest))) {
     return unsent(qualify(peer.host, await viaPeer(peer.config, "status", { host: peer.host }, { handle: peer.rest })));
   }
   if (typeof handle === "string" && handle.startsWith("local-proof.")) return unsent(await localReceiptStatus(handle));

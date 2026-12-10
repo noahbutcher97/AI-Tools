@@ -1,6 +1,5 @@
 import path from "node:path";
 import fs from "node:fs";
-import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { runProvider } from "./provider-process.mjs";
 import { matches, UUID } from "./delivery-protocol.mjs";
@@ -32,17 +31,21 @@ export function branchCredentialBinding(id, endpoint, ref) {
 const unsealCommand = `
 $ErrorActionPreference='Stop'
 try {
-  Add-Type -AssemblyName System.Security
-  $binding=[Convert]::FromBase64String([Console]::ReadLine())
-  $sealed=[Convert]::FromBase64String([Console]::ReadLine())
+  [void][Reflection.Assembly]::Load('System.Security, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a')
+  $raw=[Console]::In.ReadToEnd()
+  $lines=$raw.Split(@("\`r\`n","\`n"),[StringSplitOptions]::RemoveEmptyEntries)
+  if ($lines.Length -ne 2) { exit 1 }
+  $binding=[Convert]::FromBase64String($lines[0])
+  $sealed=[Convert]::FromBase64String($lines[1])
   if ($binding.Length -ne 32 -or $sealed.Length -lt 1 -or $sealed.Length -gt 8192) { exit 1 }
   $plain=[Security.Cryptography.ProtectedData]::Unprotect($sealed,$binding,'LocalMachine')
   try {
     if (!$plain.Length -or $plain.Length -gt 4096) { exit 1 }
-    [Console]::OpenStandardOutput().Write($plain,0,$plain.Length)
+    [Console]::Out.Write([Convert]::ToBase64String($plain))
   } finally { [Array]::Clear($plain,0,$plain.Length) }
 } catch { exit 1 }
 `;
+const unsealEncoded = Buffer.from(unsealCommand, "utf16le").toString("base64");
 
 export function installedCredentialRecord(root, profile, grant) {
   if (process.platform !== "win32" || !Array.isArray(profile?.credentialBindings)) return;
@@ -73,16 +76,17 @@ export function installedCredentialRecord(root, profile, grant) {
           createHash("sha256").update(bytes).digest("hex") !== entries[0].slice(65)) throw Error("branch observation unavailable");
       const system = path.join(profile.windows, "System32");
       const shell = path.join(system, "WindowsPowerShell", "v1.0", "powershell.exe");
-      return new Promise((resolve, reject) => {
-        const child = execFile(shell, ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", unsealCommand], {
-          windowsHide: true, cwd: profile.cwd, encoding: "buffer", maxBuffer: 8192, timeout: 5000,
-          env: { SystemRoot: profile.windows, PATH: system, PSModulePath: path.join(path.dirname(shell), "Modules") },
-        }, (error, stdout) => {
-          if (error) { stdout.fill(0); reject(Error("branch observation unavailable")); }
-          else resolve(stdout);
-        });
-        child.stdin.on("error", () => {});
-        child.stdin.end(Buffer.from(binding, "hex").toString("base64") + "\n" + bytes.toString("base64") + "\n");
+      const stdin = Buffer.from(binding, "hex").toString("base64") + "\n" + bytes.toString("base64") + "\n";
+      return runProvider(shell, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", unsealEncoded], {
+        stdin, cwd: profile.cwd, timeoutMs: 15000, maxBytes: 8192,
+        env: { SystemRoot: profile.windows, PSModulePath: path.join(path.dirname(shell), "Modules") },
+      }).then(result => {
+        if (result.code !== 0 || !result.stdout || !/^[A-Za-z0-9+/=]+$/.test(result.stdout)) {
+          throw Error("branch observation unavailable");
+        }
+        return Buffer.from(result.stdout, "base64");
+      }, () => {
+        throw Error("branch observation unavailable");
       });
     },
   };
