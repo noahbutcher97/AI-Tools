@@ -1,6 +1,6 @@
 import path from "node:path";
 import fs from "node:fs";
-import { execFile } from "node:child_process";
+import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { runProvider } from "./provider-process.mjs";
 import { matches, UUID } from "./delivery-protocol.mjs";
@@ -33,10 +33,11 @@ const unsealCommand = `
 $ErrorActionPreference='Stop'
 try {
   Add-Type -AssemblyName System.Security
-  $lines=[Console]::In.ReadToEnd().Split(@("\`r\`n","\`n"),[StringSplitOptions]::RemoveEmptyEntries)
-  if ($lines.Length -ne 2) { exit 1 }
-  $binding=[Convert]::FromBase64String($lines[0])
-  $sealed=[Convert]::FromBase64String($lines[1])
+  $b64b=$env:RELAY_UNSEAL_BINDING; $b64s=$env:RELAY_UNSEAL_SEALED
+  $env:RELAY_UNSEAL_BINDING=$null; $env:RELAY_UNSEAL_SEALED=$null
+  if (!$b64b -or !$b64s) { exit 1 }
+  $binding=[Convert]::FromBase64String($b64b)
+  $sealed=[Convert]::FromBase64String($b64s)
   if ($binding.Length -ne 32 -or $sealed.Length -lt 1 -or $sealed.Length -gt 8192) { exit 1 }
   $plain=[Security.Cryptography.ProtectedData]::Unprotect($sealed,$binding,'LocalMachine')
   try {
@@ -78,25 +79,53 @@ export function installedCredentialRecord(root, profile, grant) {
       const rootDrive = path.win32.parse(profile.windows).root || "C:\\";
       const programData = path.win32.join(rootDrive, "ProgramData");
       return new Promise((resolve, reject) => {
-        const child = execFile(shell, ["-NoLogo", "-NoProfile", "-NonInteractive", "-InputFormat", "None", "-Command", unsealCommand], {
-          windowsHide: true, cwd: profile.cwd, encoding: "buffer", maxBuffer: 8192, timeout: 15000,
+        const child = spawn(shell, ["-NoLogo", "-NoProfile", "-NonInteractive", "-InputFormat", "None", "-Command", unsealCommand], {
+          windowsHide: true, cwd: profile.cwd, stdio: ["ignore", "pipe", "ignore"],
           env: {
             SystemRoot: profile.windows,
             WINDIR: profile.windows,
             SystemDrive: rootDrive.slice(0, 2),
             ProgramData: programData,
             ALLUSERSPROFILE: programData,
+            USERPROFILE: profile.cwd,
+            LOCALAPPDATA: profile.cwd,
+            APPDATA: profile.cwd,
             TEMP: profile.cwd,
             TMP: profile.cwd,
             PATH: system,
             PSModulePath: path.join(path.dirname(shell), "Modules"),
+            RELAY_UNSEAL_BINDING: Buffer.from(binding, "hex").toString("base64"),
+            RELAY_UNSEAL_SEALED: bytes.toString("base64"),
           },
-        }, (error, stdout) => {
-          if (error) { stdout.fill(0); reject(Error("branch observation unavailable")); }
-          else resolve(stdout);
         });
-        child.stdin.on("error", () => {});
-        child.stdin.end(Buffer.from(binding, "hex").toString("base64") + "\n" + bytes.toString("base64") + "\n");
+        const chunks = [];
+        let size = 0;
+        let failed = false;
+        const fail = () => {
+          if (failed) return;
+          failed = true;
+          clearTimeout(timer);
+          for (const c of chunks) c.fill(0);
+          try { child.kill(); } catch {}
+          reject(Error("branch observation unavailable"));
+        };
+        const timer = setTimeout(fail, 15000);
+        child.stdout.on("data", chunk => {
+          size += chunk.length;
+          if (size > 8192) fail();
+          else chunks.push(chunk);
+        });
+        child.on("error", fail);
+        child.on("close", code => {
+          clearTimeout(timer);
+          if (failed) return;
+          if (code !== 0) {
+            for (const c of chunks) c.fill(0);
+            reject(Error("branch observation unavailable"));
+            return;
+          }
+          resolve(Buffer.concat(chunks, size));
+        });
       });
     },
   };

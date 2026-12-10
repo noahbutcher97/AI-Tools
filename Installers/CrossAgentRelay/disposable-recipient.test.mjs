@@ -517,14 +517,15 @@ test("a Codex recipient started in a folder with a space is found and stopped", 
 });
 
 test("a state path with non-ASCII characters reaches the helper unchanged", { skip }, t => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "guard-\u00e9\u00df-"));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), "guard-unicode-"));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const dir = path.join(base, "guard-\u00e9\u00df");
+  fs.mkdirSync(dir);
   const root = path.join(dir, "root"), state = path.join(dir, "\u00e9tat.json");
   fs.mkdirSync(root);
-  const before = fs.readdirSync(os.tmpdir());
   guard("-Action", "Snapshot", "-Root", root, "-State", state);
   assert.deepEqual(fs.readdirSync(dir).sort(), ["root", "\u00e9tat.json"]);
-  assert.deepEqual(fs.readdirSync(os.tmpdir()).filter(name => !before.includes(name)), [], "no folder under another spelling");
+  assert.deepEqual(fs.readdirSync(base), ["guard-\u00e9\u00df"], "no folder under another spelling");
   assert.equal(typeof JSON.parse(fs.readFileSync(state, "utf8")), "object");
 });
 
