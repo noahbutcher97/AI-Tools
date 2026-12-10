@@ -42,7 +42,9 @@ try {
   $plain=[Security.Cryptography.ProtectedData]::Unprotect($sealed,$binding,'LocalMachine')
   try {
     if (!$plain.Length -or $plain.Length -gt 4096) { exit 1 }
-    [Console]::OpenStandardOutput().Write($plain,0,$plain.Length)
+    $out=[Console]::OpenStandardOutput()
+    $out.Write($plain,0,$plain.Length)
+    $out.Flush()
   } finally { [Array]::Clear($plain,0,$plain.Length) }
 } catch { exit 1 }
 `;
@@ -80,11 +82,15 @@ export function installedCredentialRecord(root, profile, grant) {
       const programData = path.win32.join(rootDrive, "ProgramData");
       return new Promise((resolve, reject) => {
         const child = spawn(shell, ["-NoLogo", "-NoProfile", "-NonInteractive", "-InputFormat", "None", "-Command", unsealCommand], {
-          windowsHide: true, cwd: profile.cwd, stdio: ["ignore", "pipe", "ignore"],
+          windowsHide: true, cwd: profile.cwd, stdio: ["ignore", "overlapped", "ignore"],
           env: {
             SystemRoot: profile.windows,
             WINDIR: profile.windows,
             SystemDrive: rootDrive.slice(0, 2),
+            ComSpec: path.join(system, "cmd.exe"),
+            OS: "Windows_NT",
+            PATHEXT: ".COM;.EXE;.BAT;.CMD",
+            PROCESSOR_ARCHITECTURE: process.env.PROCESSOR_ARCHITECTURE || "AMD64",
             ProgramData: programData,
             ALLUSERSPROFILE: programData,
             USERPROFILE: profile.cwd,
@@ -100,14 +106,30 @@ export function installedCredentialRecord(root, profile, grant) {
         });
         const chunks = [];
         let size = 0;
-        let failed = false;
+        let settled = false;
+        let exited = false;
+        let exitCode = null;
+        let stdoutEnded = false;
+        let drainTimer = null;
+        const cleanupTimers = () => { clearTimeout(timer); if (drainTimer) clearTimeout(drainTimer); };
         const fail = () => {
-          if (failed) return;
-          failed = true;
-          clearTimeout(timer);
+          if (settled) return;
+          settled = true;
+          cleanupTimers();
           for (const c of chunks) c.fill(0);
           try { child.kill(); } catch {}
           reject(Error("branch observation unavailable"));
+        };
+        const finish = () => {
+          if (settled) return;
+          settled = true;
+          cleanupTimers();
+          if (exitCode !== 0) {
+            for (const c of chunks) c.fill(0);
+            reject(Error("branch observation unavailable"));
+            return;
+          }
+          resolve(Buffer.concat(chunks, size));
         };
         const timer = setTimeout(fail, 15000);
         child.stdout.on("data", chunk => {
@@ -115,16 +137,23 @@ export function installedCredentialRecord(root, profile, grant) {
           if (size > 8192) fail();
           else chunks.push(chunk);
         });
+        child.stdout.on("end", () => {
+          stdoutEnded = true;
+          if (exited) finish();
+        });
         child.on("error", fail);
+        child.on("exit", code => {
+          exited = true;
+          exitCode = code;
+          if (stdoutEnded) finish();
+          else drainTimer = setTimeout(() => {
+            child.stdout.destroy();
+            finish();
+          }, 500);
+        });
         child.on("close", code => {
-          clearTimeout(timer);
-          if (failed) return;
-          if (code !== 0) {
-            for (const c of chunks) c.fill(0);
-            reject(Error("branch observation unavailable"));
-            return;
-          }
-          resolve(Buffer.concat(chunks, size));
+          exitCode = code;
+          finish();
         });
       });
     },
