@@ -1,6 +1,5 @@
 import path from "node:path";
 import fs from "node:fs";
-import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { runProvider } from "./provider-process.mjs";
 import { matches, UUID } from "./delivery-protocol.mjs";
@@ -33,21 +32,20 @@ const unsealCommand = `
 $ErrorActionPreference='Stop'
 try {
   Add-Type -AssemblyName System.Security
-  $b64b=$env:RELAY_UNSEAL_BINDING; $b64s=$env:RELAY_UNSEAL_SEALED
-  $env:RELAY_UNSEAL_BINDING=$null; $env:RELAY_UNSEAL_SEALED=$null
-  if (!$b64b -or !$b64s) { exit 1 }
-  $binding=[Convert]::FromBase64String($b64b)
-  $sealed=[Convert]::FromBase64String($b64s)
+  $raw=[Console]::In.ReadToEnd()
+  $lines=$raw.Split(@("\`r\`n","\`n"),[StringSplitOptions]::RemoveEmptyEntries)
+  if ($lines.Length -ne 2) { exit 1 }
+  $binding=[Convert]::FromBase64String($lines[0])
+  $sealed=[Convert]::FromBase64String($lines[1])
   if ($binding.Length -ne 32 -or $sealed.Length -lt 1 -or $sealed.Length -gt 8192) { exit 1 }
   $plain=[Security.Cryptography.ProtectedData]::Unprotect($sealed,$binding,'LocalMachine')
   try {
     if (!$plain.Length -or $plain.Length -gt 4096) { exit 1 }
-    $out=[Console]::OpenStandardOutput()
-    $out.Write($plain,0,$plain.Length)
-    $out.Flush()
+    [Console]::Out.Write([Convert]::ToBase64String($plain))
   } finally { [Array]::Clear($plain,0,$plain.Length) }
 } catch { exit 1 }
 `;
+const unsealEncoded = Buffer.from(unsealCommand, "utf16le").toString("base64");
 
 export function installedCredentialRecord(root, profile, grant) {
   if (process.platform !== "win32" || !Array.isArray(profile?.credentialBindings)) return;
@@ -78,83 +76,17 @@ export function installedCredentialRecord(root, profile, grant) {
           createHash("sha256").update(bytes).digest("hex") !== entries[0].slice(65)) throw Error("branch observation unavailable");
       const system = path.join(profile.windows, "System32");
       const shell = path.join(system, "WindowsPowerShell", "v1.0", "powershell.exe");
-      const rootDrive = path.win32.parse(profile.windows).root || "C:\\";
-      const programData = path.win32.join(rootDrive, "ProgramData");
-      return new Promise((resolve, reject) => {
-        const child = spawn(shell, ["-NoLogo", "-NoProfile", "-NonInteractive", "-InputFormat", "None", "-Command", unsealCommand], {
-          windowsHide: true, cwd: profile.cwd, stdio: ["ignore", "overlapped", "ignore"],
-          env: {
-            SystemRoot: profile.windows,
-            WINDIR: profile.windows,
-            SystemDrive: rootDrive.slice(0, 2),
-            ComSpec: path.join(system, "cmd.exe"),
-            OS: "Windows_NT",
-            PATHEXT: ".COM;.EXE;.BAT;.CMD",
-            PROCESSOR_ARCHITECTURE: process.env.PROCESSOR_ARCHITECTURE || "AMD64",
-            ProgramData: programData,
-            ALLUSERSPROFILE: programData,
-            USERPROFILE: profile.cwd,
-            LOCALAPPDATA: profile.cwd,
-            APPDATA: profile.cwd,
-            TEMP: profile.cwd,
-            TMP: profile.cwd,
-            PATH: system,
-            PSModulePath: path.join(path.dirname(shell), "Modules"),
-            RELAY_UNSEAL_BINDING: Buffer.from(binding, "hex").toString("base64"),
-            RELAY_UNSEAL_SEALED: bytes.toString("base64"),
-          },
-        });
-        const chunks = [];
-        let size = 0;
-        let settled = false;
-        let exited = false;
-        let exitCode = null;
-        let stdoutEnded = false;
-        let drainTimer = null;
-        const cleanupTimers = () => { clearTimeout(timer); if (drainTimer) clearTimeout(drainTimer); };
-        const fail = () => {
-          if (settled) return;
-          settled = true;
-          cleanupTimers();
-          for (const c of chunks) c.fill(0);
-          try { child.kill(); } catch {}
-          reject(Error("branch observation unavailable"));
-        };
-        const finish = () => {
-          if (settled) return;
-          settled = true;
-          cleanupTimers();
-          if (exitCode !== 0) {
-            for (const c of chunks) c.fill(0);
-            reject(Error("branch observation unavailable"));
-            return;
-          }
-          resolve(Buffer.concat(chunks, size));
-        };
-        const timer = setTimeout(fail, 15000);
-        child.stdout.on("data", chunk => {
-          size += chunk.length;
-          if (size > 8192) fail();
-          else chunks.push(chunk);
-        });
-        child.stdout.on("end", () => {
-          stdoutEnded = true;
-          if (exited) finish();
-        });
-        child.on("error", fail);
-        child.on("exit", code => {
-          exited = true;
-          exitCode = code;
-          if (stdoutEnded) finish();
-          else drainTimer = setTimeout(() => {
-            child.stdout.destroy();
-            finish();
-          }, 500);
-        });
-        child.on("close", code => {
-          exitCode = code;
-          finish();
-        });
+      const stdin = Buffer.from(binding, "hex").toString("base64") + "\n" + bytes.toString("base64") + "\n";
+      return runProvider(shell, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", unsealEncoded], {
+        stdin, cwd: profile.cwd, timeoutMs: 15000, maxBytes: 8192,
+        env: { SystemRoot: profile.windows, PATH: system, PSModulePath: path.join(path.dirname(shell), "Modules") },
+      }).then(result => {
+        if (result.code !== 0 || !result.stdout || !/^[A-Za-z0-9+/=]+$/.test(result.stdout)) {
+          throw Error("branch observation unavailable");
+        }
+        return Buffer.from(result.stdout, "base64");
+      }, () => {
+        throw Error("branch observation unavailable");
       });
     },
   };
