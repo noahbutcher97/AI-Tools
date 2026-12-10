@@ -75,7 +75,7 @@ export function installedCredentialRecord(root, profile, grant) {
       const shell = path.join(system, "WindowsPowerShell", "v1.0", "powershell.exe");
       return new Promise((resolve, reject) => {
         const child = execFile(shell, ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", unsealCommand], {
-          windowsHide: true, cwd: profile.cwd, encoding: "buffer", maxBuffer: 8192, timeout: 5000,
+          windowsHide: true, cwd: profile.cwd, encoding: "buffer", maxBuffer: 8192, timeout: 15000,
           env: { SystemRoot: profile.windows, PATH: system, PSModulePath: path.join(path.dirname(shell), "Modules") },
         }, (error, stdout) => {
           if (error) { stdout.fill(0); reject(Error("branch observation unavailable")); }

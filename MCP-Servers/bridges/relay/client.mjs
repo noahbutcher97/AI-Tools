@@ -1575,7 +1575,7 @@ export async function resolveCodexReference(id, re, {
 // Unit 1 knows one command. Unknown commands and flags are refused rather than
 // ignored: a mistyped --scope that silently fell back to the caller's own
 // workspace would report an empty machine and look like a broken relay.
-const COMMANDS = new Set(["list", "resolve", "send", "ping", "doctor", "run", "watch", "pickup"]);
+const COMMANDS = new Set(["list", "resolve", "send", "ping", "doctor", "run", "watch", "pickup", "collect"]);
 const VALUE_FLAGS = new Set(["--scope", "--cwd", "--message", "--from", "--re", "--conversation", "--kind", "--in-reply-to"]);
 const BOOLEAN_FLAGS = new Set(["--json", "--dry-run", "--via-delegate"]);
 
@@ -1635,6 +1635,35 @@ function parsePickupArgs(args) {
   return { command: "pickup", id: selector.id, adapter: selector.adapter, peek, json };
 }
 
+function parseCollectArgs(args) {
+  let host;
+  let watch = false;
+  let interval = 60;
+  let json = false;
+  let serveFor;
+  let ack;
+  let ackFor;
+  let digest;
+  while (args.length) {
+    const token = args.shift();
+    if (token === "--json") { json = true; continue; }
+    if (token === "--watch") { watch = true; continue; }
+    if (token === "--host" && args[0] && !args[0].startsWith("--")) { host = args.shift(); continue; }
+    if (token === "--interval" && args[0] && !args[0].startsWith("--")) {
+      const n = Number(args.shift());
+      if (!Number.isInteger(n) || n < 5 || n > 3600) throw new Error("--interval must be an integer between 5 and 3600 seconds");
+      interval = n;
+      continue;
+    }
+    if (token === "--serve-for" && args[0] && !args[0].startsWith("--")) { serveFor = args.shift(); continue; }
+    if (token === "--ack" && args[0] && !args[0].startsWith("--")) { ack = args.shift(); continue; }
+    if (token === "--for" && args[0] && !args[0].startsWith("--")) { ackFor = args.shift(); continue; }
+    if (token === "--digest" && args[0] && !args[0].startsWith("--")) { digest = args.shift(); continue; }
+    throw new Error("unknown collect option. See relay collect --help.");
+  }
+  return { command: "collect", host, watch, interval, json, serveFor, ack, ackFor, digest };
+}
+
 export function parseArgs(argv = []) {
   const args = [...argv];
   let command = "list";
@@ -1647,6 +1676,7 @@ export function parseArgs(argv = []) {
 
   if (command === "resolve") return parseResolveArgs(args);
   if (command === "pickup") return parsePickupArgs(args);
+  if (command === "collect") return parseCollectArgs(args);
   if (command === "run") {
     if (args.shift() !== "--" || !args[0]) throw new Error("Use relay run -- <executable> [args...].");
     return { command, argv: args };

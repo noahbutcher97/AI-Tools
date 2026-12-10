@@ -86,6 +86,23 @@ export async function openReceipts(file) {
           .run(state, peer, id, hash);
         if (result.changes !== 1) throw new Error("reservation unavailable");
       },
+      markDelivered(peer, id, hash) {
+        db.exec("BEGIN IMMEDIATE");
+        try {
+          const prior = lookup.get(peer, id);
+          if (!prior || prior.digest !== hash) return "missing";
+          if (prior.state === "delivered") {
+            db.exec("COMMIT");
+            return "delivered";
+          }
+          if (prior.state !== "held") return prior.state;
+          const result = db.prepare("UPDATE receipts SET state='delivered' WHERE peer=? AND id=? AND digest=? AND state='held'")
+            .run(peer, id, hash);
+          if (result.changes !== 1) throw new Error("reservation unavailable");
+          db.exec("COMMIT");
+          return "delivered";
+        } finally { if (db.isTransaction) db.exec("ROLLBACK"); }
+      },
     };
   } catch (error) { db.close(); throw error; }
 }

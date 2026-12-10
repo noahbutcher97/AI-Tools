@@ -34,8 +34,14 @@ export function loadPeers(file = peersFile()) {
   try {
     const config = JSON.parse(text.replace(/^\uFEFF/, ""));
     if (LABEL.test(config.local) && Array.isArray(config.peers) && config.peers.length &&
-        config.peers.every(p => LABEL.test(p.host) && ALIAS.test(p.ssh) && CLI_PATH.test(p.cli) &&
-          (p.identity === undefined || KEY_PATH.test(p.identity)) && (p.sync === undefined || typeof p.sync === "boolean"))) {
+        config.peers.every(p => LABEL.test(p.host) && (
+          p.collectOnly === true || (
+            ALIAS.test(p.ssh) && CLI_PATH.test(p.cli) &&
+            (p.identity === undefined || KEY_PATH.test(p.identity)) &&
+            (p.sync === undefined || typeof p.sync === "boolean") &&
+            (p.collect === undefined || typeof p.collect === "boolean")
+          )
+        ))) {
       return config;
     }
   } catch {}
@@ -174,7 +180,10 @@ export async function peerEffect(config, action, selector, options = {}, { run =
   // Checking it runs the peer's status command, which never wakes anyone.
   if (action === "status") {
     const handle = options.handle;
-    if (typeof handle !== "string" || !/^local-proof\.[A-Za-z0-9_-]{1,8192}$/.test(handle)) {
+    if (typeof handle !== "string" || !(
+      /^local-proof\.[A-Za-z0-9_-]{1,8192}$/.test(handle) ||
+      /^peer-held\.[A-Za-z0-9][A-Za-z0-9-]{0,62}\.[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(handle)
+    )) {
       return { ok: false, cause: "invalid_handle", target: { host: peer.host }, detail: "Not a receipt from that machine." };
     }
     selector = { host: peer.host };
@@ -269,7 +278,29 @@ export async function peerEffect(config, action, selector, options = {}, { run =
     target: to !== undefined ? target : { ...target, adapter: clean(result.target?.adapter) || adapter } };
 }
 
-export async function listPeers(config, { localList, run = runSsh, bundle } = {}) {
+export async function peerCollectCall(peer, argv, { run = runSsh, bundle } = {}) {
+  if (!peer || peer.collectOnly) return { ok: false, cause: "collect_only" };
+  if (peer.sync) bundle ??= relayBundle();
+  const payload = JSON.stringify({ argv, input: "" });
+  const call = () => run(sshCommand(), [...sshArgs(peer, true),
+    bootstrap({ dir: peerDir(peer), version: peer.sync ? bundle.version : null, mode: "run" })], payload, 25000);
+  let reply = await call();
+  if (parse(reply.stdout)?.needsSync) {
+    const failure = await install(run, peer, bundle);
+    if (failure) {
+      return { ok: false, cause: "sync_failed", detail: clean(String(failure.stderr ?? "").trim().split("\n").at(-1)) ?? "" };
+    }
+    reply = await call();
+  }
+  const result = parse(reply.stdout);
+  if (!result || typeof result !== "object" || reply.timedOut) {
+    const said = clean(String(reply.stderr ?? "").trim().split("\n").at(-1).trim());
+    return { ok: false, cause: reply.timedOut ? "timeout" : "peer_unavailable", ...(said && { detail: said }) };
+  }
+  return result;
+}
+
+export async function listPeers(config, { localList, run = runSsh, bundle, onCollect } = {}) {
   const command = sshCommand();
   const local = async () => {
     try {
@@ -278,7 +309,7 @@ export async function listPeers(config, { localList, run = runSsh, bundle } = {}
       return failed(config.local, "unavailable");
     }
   };
-  if (config.peers.some(peer => peer.sync)) bundle ??= relayBundle();
+  if (config.peers.some(peer => peer.sync && !peer.collectOnly)) bundle ??= relayBundle();
   const listReply = (peer, reply) => {
     if (reply.timedOut) return failed(peer.host, "timeout");
     if (reply.code !== 0) return failed(peer.host, reply.code === 255 ? "unreachable" : "relay_failed", reply.stderr);
@@ -291,16 +322,30 @@ export async function listPeers(config, { localList, run = runSsh, bundle } = {}
     }
   };
   const remote = async (peer) => {
-    if (!peer.sync) return listReply(peer, await run(command, [...sshArgs(peer), `node "${peer.cli}" list --scope all --json`]));
-    const args = { dir: peerDir(peer), version: bundle.version };
-    const first = await run(command, [...sshArgs(peer), bootstrap({ ...args, mode: "list" })]);
-    let state;
-    try { state = JSON.parse(first.stdout); } catch {}
-    if (!state?.needsSync) return listReply(peer, first);
-    const failure = await install(run, peer, bundle);
-    if (failure) return failed(peer.host, "sync_failed", failure.stderr);
-    const result = listReply(peer, await run(command, [...sshArgs(peer), bootstrap({ ...args, mode: "list" })]));
-    return result.status === "ready" ? { ...result, synced: bundle.version } : result;
+    if (peer.collectOnly) {
+      return { host: peer.host, status: "collect_only", targets: [], warnings: ["replies to this host are held locally for collection"], complete: true };
+    }
+    let out;
+    if (!peer.sync) out = listReply(peer, await run(command, [...sshArgs(peer), `node "${peer.cli}" list --scope all --json`]));
+    else {
+      const args = { dir: peerDir(peer), version: bundle.version };
+      const first = await run(command, [...sshArgs(peer), bootstrap({ ...args, mode: "list" })]);
+      let state;
+      try { state = JSON.parse(first.stdout); } catch {}
+      if (!state?.needsSync) out = listReply(peer, first);
+      else {
+        const failure = await install(run, peer, bundle);
+        if (failure) out = failed(peer.host, "sync_failed", failure.stderr);
+        else {
+          const result = listReply(peer, await run(command, [...sshArgs(peer), bootstrap({ ...args, mode: "list" })]));
+          out = result.status === "ready" ? { ...result, synced: bundle.version } : result;
+        }
+      }
+    }
+    if (peer.collect && typeof onCollect === "function" && out.status === "ready") {
+      try { await onCollect(peer); } catch {}
+    }
+    return out;
   };
   const hosts = await Promise.all([local(), ...config.peers.map(remote)]);
   return { hosts, complete: hosts.every(host => host.complete) };

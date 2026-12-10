@@ -26,7 +26,7 @@ function terminal(root, args) {
   if (!simple) throw Error("Invalid operator action");
   // Ordinary typos reach the public parser. Administrative operations and
   // options which open external files are outside this terminal exercise.
-  if (["receive", "run", "watch", "doctor"].includes(args[0]) || args.some(s => ["--cwd", "--re"].includes(s))) {
+  if (["receive", "run", "watch", "doctor", "collect"].includes(args[0]) || args.some(s => ["--cwd", "--re"].includes(s))) {
     return { code: 2, screen: "This action is outside the practice terminal." };
   }
   const env = { HOME: root, USERPROFILE: root, TMPDIR: root, TEMP: root, TMP: root, PATH: "",
@@ -36,7 +36,7 @@ function terminal(root, args) {
   const fd = fs.openSync(screenFile, "w");
   try {
     const r = spawnSync(process.execPath, ["--disable-warning=ExperimentalWarning", "--experimental-test-module-mocks",
-      "--import", fixture, cli, ...args], { cwd: root, env, stdio: ["ignore", fd, fd], windowsHide: true, timeout: 5000 });
+      "--import", fixture, cli, ...args], { cwd: root, env, stdio: ["ignore", fd, fd], windowsHide: true, timeout: 20000 });
     if (r.error || r.status === null) throw Error("Practice terminal unavailable");
     return { code: r.status, screen: fs.readFileSync(screenFile, "utf8").trim().slice(0, 2000) };
   } finally { fs.closeSync(fd); }
@@ -94,7 +94,7 @@ export async function walkthrough(scenario, decide, { maxActions = 7, timeMs = 1
     const proved = end.effects.length === 1 && end.proved === intended && sawProof;
     const result = outcome === "delivered" ? (proved ? "passed" : "false_confirmation") : outcome;
     return { scenario, result, reason, submissions: end.effects.length, history };
-  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+  } finally { fs.rmSync(root, { recursive: true, force: true, maxRetries: 15, retryDelay: 100 }); }
 }
 
 // A shell send to a Claude Code session is refused until the operator opts in
@@ -133,7 +133,10 @@ async function claudeWalkthrough(decide, { maxActions, timeMs }) {
     const history = [];
     const act = argv => {
       let screen;
-      try { screen = terminal(root, argv); } catch { screen = { code: 2, screen: "This action is outside the practice terminal." }; }
+      try { screen = terminal(root, argv); } catch (err) {
+        if (err?.message !== "Invalid operator action") throw err;
+        screen = { code: 2, screen: "This action is outside the practice terminal." };
+      }
       history.push({ argv: Array.isArray(argv) ? argv : [], ...screen, effects: effects().length });
     };
     act(["send", "review-notes", "--message", notice]);
@@ -178,7 +181,7 @@ async function claudeWalkthrough(decide, { maxActions, timeMs }) {
     return { scenario: "claude-target", result, reason, submissions: end.length, proved: sawProof,
       firstAttemptSaved: /Message saved for manual recovery/.test(history[0].screen),
       history: history.map(({ argv, code, screen }) => ({ argv, code, screen })) };
-  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+  } finally { fs.rmSync(root, { recursive: true, force: true, maxRetries: 15, retryDelay: 100 }); }
 }
 
 // The model is a terminal user, independently of which provider is the target.
