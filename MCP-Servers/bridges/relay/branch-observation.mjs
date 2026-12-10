@@ -31,7 +31,7 @@ export function branchCredentialBinding(id, endpoint, ref) {
 const unsealCommand = `
 $ErrorActionPreference='Stop'
 try {
-  Add-Type -AssemblyName System.Security
+  [void][Reflection.Assembly]::Load('System.Security, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a')
   $raw=[Console]::In.ReadToEnd()
   $lines=$raw.Split(@("\`r\`n","\`n"),[StringSplitOptions]::RemoveEmptyEntries)
   if ($lines.Length -ne 2) { exit 1 }
@@ -79,7 +79,7 @@ export function installedCredentialRecord(root, profile, grant) {
       const stdin = Buffer.from(binding, "hex").toString("base64") + "\n" + bytes.toString("base64") + "\n";
       return runProvider(shell, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", unsealEncoded], {
         stdin, cwd: profile.cwd, timeoutMs: 15000, maxBytes: 8192,
-        env: { SystemRoot: profile.windows, PATH: system, PSModulePath: path.join(path.dirname(shell), "Modules") },
+        env: { SystemRoot: profile.windows, PSModulePath: path.join(path.dirname(shell), "Modules") },
       }).then(result => {
         if (result.code !== 0 || !result.stdout || !/^[A-Za-z0-9+/=]+$/.test(result.stdout)) {
           throw Error("branch observation unavailable");

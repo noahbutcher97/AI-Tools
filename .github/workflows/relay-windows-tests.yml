@@ -27,21 +27,3 @@ jobs:
         run: |
           files=$(git ls-files 'Installers/CrossAgentRelay/*.test.mjs' 'MCP-Servers/bridges/relay/*.test.mjs')
           node MCP-Servers/bridges/relay/fixtures/run-with-test-profile.mjs -- node --test $files
-      - name: Diagnose branch-observation on failure
-        if: failure()
-        shell: bash
-        run: |
-          node -e '
-            const { spawnSync } = require("node:child_process");
-            const path = require("node:path");
-            const ps = path.join(process.env.SystemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
-            const mod = path.join(path.dirname(ps), "Modules");
-            for (const [label, env] of [
-              ["full", process.env],
-              ["stripped", { SystemRoot: process.env.SystemRoot, PATH: path.join(process.env.SystemRoot, "System32"), PSModulePath: mod }],
-            ]) {
-              const t0 = Date.now();
-              const r = spawnSync(ps, ["-NoProfile", "-NonInteractive", "-Command", "Add-Type -AssemblyName System.Security; Write-Output OK"], { encoding: "utf8", timeout: 8000, env });
-              console.log(label, { ms: Date.now() - t0, status: r.status, err: r.error?.code, out: r.stdout?.trim(), stderr: r.stderr?.trim() });
-            }
-          '
