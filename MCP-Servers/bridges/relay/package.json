@@ -1,7 +1,7 @@
 {
   "name": "mcp-bridge-relay",
   "version": "0.1.0",
-  "description": "Cross-agent relay \u2014 discover and address Claude Code and Codex sessions on this machine",
+  "description": "Cross-agent relay \u2014 discover and address agent sessions on any provider, on this machine or a paired one",
   "type": "module",
   "main": "server.mjs",
   "scripts": {

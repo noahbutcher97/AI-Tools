@@ -2,7 +2,7 @@
   "schemaVersion": "1.0",
   "name": "relay",
   "displayName": "Cross-Agent Relay",
-  "description": "Discover and message the other Claude Code and Codex sessions running on this machine.",
+  "description": "Discover and message other agent sessions, on any provider, on this machine or a paired one.",
   "version": "0.1.0",
   "main": "server.mjs",
   "package": "package.json",
