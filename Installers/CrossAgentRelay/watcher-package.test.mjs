@@ -146,7 +146,7 @@ test("watcher package contains a complete protected import closure and an empty 
   const stagedModule = name => import(pathToFileURL(path.join(out, "relay", name + ".mjs")).href);
   const { builtinAdapters } = await stagedModule("builtin-adapters");
   assert.deepEqual(builtinAdapters.map(adapter => adapter.kind), ["codex", "claude"]);
-  for (const optional of ["held-queue", "installed-readers", "antigravity-reader", "antigravity-adapter", "unlisted-clients"]) {
+  for (const optional of ["held-queue", "mcp-pull", "installed-readers", "antigravity-reader", "antigravity-adapter", "unlisted-clients"]) {
     assert.ok(!packageFiles.includes("relay/" + optional + ".mjs"));
   }
   const { startCompletionBroker } = await stagedModule("completion-broker");

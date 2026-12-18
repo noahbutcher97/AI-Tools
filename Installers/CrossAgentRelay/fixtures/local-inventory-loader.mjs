@@ -1,23 +1,25 @@
 const bridge = new URL("../../../MCP-Servers/bridges/relay/", import.meta.url);
-const publicFaces = [new URL("cli.mjs", bridge).href, new URL("server.mjs", bridge).href];
+const callers = (...names) => names.map(name => new URL(name + ".mjs", bridge).href);
+const publicFaces = callers("cli", "server");
 const fixture = new URL("./local-inventory-install.mjs", import.meta.url).href;
 const deliveryFixture = new URL("./local-delivery-install.mjs", import.meta.url).href;
-const deliveryCallers = [...publicFaces, new URL("addressed-send.mjs", bridge).href];
-const lookupCaller = new URL("resolve-address.mjs", bridge).href;
-const effectCaller = new URL("addressed-effect.mjs", bridge).href;
+const deliveryCallers = [...publicFaces, ...callers("addressed-send", "addressed-effect")];
+const inventoryCallers = [...publicFaces, ...callers("resolve-address", "addressed-effect", "mcp-pull")];
+const fleetCallers = [...inventoryCallers, ...callers("addressed-send", "ssh-peers")];
 
 export function resolve(specifier, context, nextResolve) {
   if (context.parentURL === new URL("watch-client.mjs", bridge).href &&
       ["./fleet.mjs", "./completion-broker.mjs"].includes(specifier)) {
     return nextResolve(new URL("./watch-install.mjs", import.meta.url).href, context);
   }
-  if (specifier === "./local-address.mjs" && (publicFaces.includes(context.parentURL) || [lookupCaller, effectCaller].includes(context.parentURL))) {
+  if ((specifier === "./installed-readers.mjs" && publicFaces.includes(context.parentURL)) ||
+      (specifier === "./local-address.mjs" && inventoryCallers.includes(context.parentURL))) {
     return nextResolve(fixture, context);
   }
-  if (specifier === "./fleet.mjs" && [lookupCaller, effectCaller].includes(context.parentURL)) {
+  if (specifier === "./fleet.mjs" && fleetCallers.includes(context.parentURL)) {
     return nextResolve(new URL("./lookup-fleet.mjs", import.meta.url).href, context);
   }
-  if (specifier === "./installed-delivery.mjs" && (deliveryCallers.includes(context.parentURL) || context.parentURL === effectCaller)) {
+  if (specifier === "./installed-delivery.mjs" && deliveryCallers.includes(context.parentURL)) {
     return nextResolve(deliveryFixture, context);
   }
   return nextResolve(specifier, context);

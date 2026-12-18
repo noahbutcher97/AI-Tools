@@ -9,13 +9,14 @@ import { openReceipts } from "../../../MCP-Servers/bridges/relay/receipts.mjs";
 import { dispatchRemote } from "../../../MCP-Servers/bridges/relay/remote-delivery.mjs";
 import { effectAllowed } from "../../../MCP-Servers/bridges/relay/remote-effect.mjs";
 import { createRemoteLookup } from "../../../MCP-Servers/bridges/relay/remote-lookup-receiver.mjs";
+import { createPullAdapters } from "./pull-adapters.mjs";
 
 const dir = path.join(process.env.RELAY_FIXTURE_ROOT, "peer");
 const config = JSON.parse(fs.readFileSync(path.join(process.env.RELAY_FIXTURE_ROOT, "fixture-effects.json"), "utf8"));
 const log = path.join(dir, "submitted.jsonl");
 const inbox = path.join(dir, "inbound.json");
 const inbound = () => fs.existsSync(inbox) ? JSON.parse(fs.readFileSync(inbox, "utf8")) : [];
-const adapters = ["sample", "other"].map(kind => ({
+const adapters = config.pullId ? createPullAdapters(config.pullId) : ["sample", "other"].map(kind => ({
   kind, validId: () => true, ready: () => true,
   enumerate: () => ({ complete: true, targets: config[kind].map(id => ({ id })) }),
   submit(binding, text) {
