@@ -77,6 +77,9 @@ export function createInstalledDelivery({ resolve = resolveLocalAddress, resolve
     if (submitted && !/[.!?]$/.test(submitted)) submitted += ".";
     // The reserved cursor was readable a moment ago, so an unreadable transcript
     // now is more likely passing than permanent.
+    if (arrival === "delivered" && !proof.proofVerified) {
+      return { ...result, handle, arrival, proofVerified: false, detail: `${submitted} ${proof.detail}`.trim() };
+    }
     const said = arrival === "delivered" ? "Arrival proved in the recipient's transcript."
       : arrival === "pending" ? "Arrival not confirmed yet." : "Arrival could not be checked just now.";
     return { ...result, handle, arrival, detail: `${submitted} ${said}`.trim() };

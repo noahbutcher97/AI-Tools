@@ -37,10 +37,11 @@ function stripComments(source) {
     while (i < source.length) {
       const ch = source[i], next = source[i + 1];
       if (/\s/.test(ch)) { i++; continue; }
-      if (ch === "/" && (next === "/" || next === "*")) {
+      const hashbang = i === 0 && source.startsWith("#!");
+      if (hashbang || (ch === "/" && (next === "/" || next === "*"))) {
         const start = i;
         i += 2;
-        if (next === "/") {
+        if (hashbang || next === "/") {
           while (i < source.length && !/[\r\n\u2028\u2029]/.test(source[i])) i++;
         } else {
           const end = source.indexOf("*/", i);
@@ -94,7 +95,8 @@ test("real comments are removed inside and outside interpolations", () => {
   assert.doesNotMatch(result, launcher);
   assert.match(stripComments("`${ 1 /* Claude */ + 'Cursor' }`"), launcher);
   assert.match(stripComments("'cursor-agent'"), launcher);
-  assert.doesNotMatch("cursor.kind", launcher);
+  assert.doesNotMatch(stripComments("cursor.kind"), launcher);
+  assert.doesNotMatch(stripComments("#!Codex\ncursor.kind"), provider);
 });
 
 test("relay core has no provider literals outside comments", () => {

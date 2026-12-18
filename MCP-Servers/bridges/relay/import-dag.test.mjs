@@ -45,6 +45,7 @@ test("leaves depend only on their approved primitives and have no provider liter
     ["host-meta.mjs", []],
     ["relay-leaf.mjs", ["./delivery-protocol.mjs", "./host-meta.mjs"]],
     ["private-file.mjs", ["./provider-process.mjs"]],
+    ["held-queue.mjs", ["./delivery-protocol.mjs", "./relay-leaf.mjs", "./private-file.mjs"]],
   ]) {
     for (const specifier of graph.get(file)) {
       assert.ok(specifier.startsWith("node:") || allowed.includes(specifier), file + " imports " + specifier);

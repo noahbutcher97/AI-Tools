@@ -291,6 +291,8 @@ export function hasLocalDeliveryRoute(adapter) {
   return Boolean(adapter) && ["validId", "ready", "submit"].every(key => typeof adapter[key] === "function");
 }
 
+export const SELF_DECLARED_PROOF = "Pickup receipt proof (self-declared MCP caller)";
+
 export function normalizeCapabilities(adapter = {}) {
   const raw = adapter?.capabilities ?? {};
   return Object.freeze({
@@ -306,13 +308,13 @@ export function normalizeCapabilities(adapter = {}) {
     fleetV1Inventory: Boolean(raw.fleetV1Inventory),
     remoteLegacySend: Boolean(raw.remoteLegacySend),
     legacyReceivePolicyKey: raw.legacyReceivePolicyKey ?? null,
-    remoteBoundEffect: raw.remoteBoundEffect ?? Boolean(adapter?.proof),
+    remoteBoundEffect: raw.unverifiedMcpPull ? false : raw.remoteBoundEffect ?? Boolean(adapter?.proof),
     watchGrant: Boolean(raw.watchGrant),
     pull: Boolean(raw.pull),
     unverifiedMcpPull: Boolean(raw.unverifiedMcpPull),
     defaultCliPickup: Boolean(raw.defaultCliPickup),
     legacyHeldSubdir: raw.legacyHeldSubdir ?? null,
-    proofDetail: raw.proofDetail ?? "Transcript proof",
+    proofDetail: raw.unverifiedMcpPull ? SELF_DECLARED_PROOF : raw.proofDetail ?? (raw.pull ? "Pickup proof" : "Transcript proof"),
     proof: raw.proof ?? (adapter?.proof ? "custom" : null),
     readinessAuthRequired: Boolean(raw.readinessAuthRequired),
     packagedProviderBinary: raw.packagedProviderBinary ?? null,
