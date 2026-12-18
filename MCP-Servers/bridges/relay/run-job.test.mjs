@@ -33,6 +33,8 @@ test("run preserves literal arguments and refuses an absent or oversized grant",
   const cli = fileURLToPath(new URL("./cli.mjs", import.meta.url));
   const env = { ...process.env, CLAUDE_CODE_SESSION_ID: session };
   delete env.CODEX_SESSION_ID;
+  delete env.ANTIGRAVITY_CONVERSATION_ID;
+  delete env.RELAY_SHARED_GATEWAY;
   delete env.CODEX_THREAD_ID;
   const r = spawnSync(process.execPath, [cli, "run", "--", "fixture"], { env, input: "{}", encoding: "utf8" });
   assert.equal(r.status, 1);

@@ -1,4 +1,4 @@
-import { CODEX_META_KEY } from "./codex-adapter.mjs";
+import { builtinAdapters } from "./builtin-adapters.mjs";
 import { isObject } from "./host-meta.mjs";
 export * from "./host-meta.mjs";
 
@@ -16,74 +16,46 @@ export * from "./host-meta.mjs";
 // the identity from the caller's arguments, not that no adversary could have
 // produced it (spec 4.4a, and the risk register in section 7).
 
-// The namespace key is ALLOW-LISTED even though the fields inside it are not.
-// A host inventing a different key gets no trust and yields no origin, which is
-// the safe default and what makes the deny-list inside acceptable (spec 4.4b).
-export { CODEX_META_KEY };
-
-export function detectRequestOrigin(extra) {
+function requestOrigin(extra, adapters, watch = false) {
   if (!isObject(extra) || !isObject(extra._meta)) return null;
-  const meta = extra._meta;
-  const turn = isObject(meta[CODEX_META_KEY]) ? meta[CODEX_META_KEY] : null;
-
-  // The namespaced field is authoritative; the top-level one is a fallback.
-  // Both carried the same value when measured 2026-08-26.
-  const id =
-    (turn && typeof turn.thread_id === "string" && turn.thread_id) ||
-    (typeof meta.threadId === "string" && meta.threadId) ||
-    null;
-  if (!id) return null;
-
-  return { id, provider: "codex", channel: "request-metadata", host: turn || {} };
-}
-
-// An explicit allow-list, never a prefix scan: CLAUDE_CODE_MESSAGING_TOKEN sits
-// in this same namespace and is pipe-secret material (safety discipline 4).
-const IDENTITY_VARS = [
-  ["CODEX_THREAD_ID", "codex"],
-  ["CODEX_SESSION_ID", "codex"],
-  ["CLAUDE_CODE_SESSION_ID", "claude"],
-  ["ANTIGRAVITY_CONVERSATION_ID", "antigravity"],
-];
-
-function fromEnvironment(env) {
-  for (const [name, provider] of IDENTITY_VARS) {
-    const value = env ? env[name] : undefined;
-    if (value) return { id: value, provider, channel: "environment", host: {} };
+  let origin = null;
+  for (const adapter of adapters) {
+    const match = adapter.requestOrigin?.(extra._meta, watch);
+    if (!match) continue;
+    if (origin) return { conflict: true };
+    origin = { ...match, provider: adapter.kind, channel: "request-metadata" };
   }
-  return null;
+  return origin;
 }
 
-// Returns null rather than a null-filled object, matching the optional-chaining
-// idiom at both call sites.
-export function resolveCallerIdentity({ env = process.env, extra = null } = {}) {
-  const fromRequest = detectRequestOrigin(extra);
-  const fromEnv = fromEnvironment(env);
-
-  // The two are not expected to co-occur: a Codex-spawned server has no
-  // identity in its environment, a Claude-spawned one receives no Codex turn
-  // metadata. Agreement reports the per-call channel, being the one that cannot
-  // go stale. DISAGREEMENT claims nothing at all: two channels that should
-  // never both speak, contradicting each other, is a condition this design did
-  // not anticipate, and an unanticipated condition is the worst moment to stamp
-  // VERIFIED on whichever value a tiebreak happens to select (spec 4.4a).
-  if (fromRequest && fromEnv && fromRequest.id !== fromEnv.id) return null;
-  return fromRequest || fromEnv;
+export function detectRequestOrigin(extra, { adapters = builtinAdapters } = {}) {
+  const origin = requestOrigin(extra, adapters);
+  return origin?.conflict ? null : origin;
 }
 
-// A watch activates an issued grant. Require the provider-specific evidence
-// for this entry point, and agreement across all populated identity fields.
-export function resolveWatchCaller(channel, { env = process.env, extra } = {}) {
-  const identity = channel === "cli" ? fromEnvironment(env) : detectRequestOrigin(extra);
-  if (!identity) return null;
-  if (channel === "mcp") {
-    const meta = extra?._meta;
-    if (meta?.[CODEX_META_KEY]?.thread_id !== identity.id ||
-        (meta.threadId !== undefined && meta.threadId !== identity.id)) return null;
-  } else if (channel !== "cli") return null;
-  for (const [name, provider] of IDENTITY_VARS) {
-    const id = env?.[name];
-    if (id && (id !== identity.id || provider !== identity.provider)) return null;
+// Read only explicitly recognized identity fields. A shared server's launch
+// environment cannot identify an individual request.
+function resolve({ env = process.env, extra, adapters = builtinAdapters }, channel) {
+  if (!env || env.RELAY_SHARED_GATEWAY === "1") env = {};
+  let identity = null;
+  for (const adapter of adapters) {
+    const match = adapter.identify?.(env);
+    if (match?.conflict) return null;
+    if (!match?.id) continue;
+    if (identity) return null;
+    identity = { id: match.id, provider: adapter.kind, channel: "environment", host: {} };
   }
-  return identity;
+  if (channel === "cli") return identity;
+  const origin = requestOrigin(extra, adapters, channel === "mcp");
+  if (origin?.conflict || (origin && identity &&
+      (origin.id !== identity.id || origin.provider !== identity.provider))) return null;
+  return channel === "mcp" ? origin : origin ?? identity;
+}
+
+export function resolveCallerIdentity(options = {}) {
+  return resolve(options);
+}
+
+export function resolveWatchCaller(channel, options = {}) {
+  return channel === "cli" || channel === "mcp" ? resolve(options, channel) : null;
 }

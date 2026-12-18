@@ -42,7 +42,7 @@ test("a look-alike path or a shell that only mentions a client is not that clien
   ]);
   assert.deepEqual(scan.noReader, []);
   assert.deepEqual(scan.otherAccounts, []);
-  assert.equal(scan.codexRunning, false);
+  assert.equal(scan.runningReaders.includes("codex"), false);
 });
 
 test("agents under another Windows account are named, including when Windows will not say whose they are", () => {
@@ -53,12 +53,12 @@ test("agents under another Windows account are named, including when Windows wil
     { name: "agy.exe", mine: true },
   ]);
   assert.deepEqual(scan.otherAccounts, ["Claude Code", "Codex"]);
-  assert.equal(scan.codexRunning, false);
+  assert.equal(scan.runningReaders.includes("codex"), false);
 });
 
 test("Codex counts as running only for this account", () => {
-  assert.equal(scanClients([{ name: "codex.exe", mine: true }]).codexRunning, true);
-  assert.equal(scanClients([{ name: "codex.exe", mine: false }]).codexRunning, false);
+  assert.equal(scanClients([{ name: "codex.exe", mine: true }]).runningReaders.includes("codex"), true);
+  assert.equal(scanClients([{ name: "codex.exe", mine: false }]).runningReaders.includes("codex"), false);
 });
 
 const reader = (kind, targets, complete = true) => ({ kind, enumerate: async () => ({ targets, warnings: [], complete }) });
@@ -70,7 +70,7 @@ function addresses(t, scan, { listing = [], adapters = [reader("sample", [{ id: 
   return createLocalAddresses({ root: () => root, additionalAdapters: adapters, listingReaders: listing, runningClients: scan });
 }
 
-const none = { noReader: [], otherAccounts: [], codexRunning: false };
+const none = { noReader: [], otherAccounts: [], runningReaders: [] };
 
 test("a listing is not reported complete while an unread client is running", async (t) => {
   const result = await addresses(t, async () => ({ ...none, noReader: ["Hermes"] })).list({ scope: "all" });
@@ -88,7 +88,7 @@ test("agents under another account make the listing incomplete", async (t) => {
 });
 
 test("Codex running with no listed Codex session anywhere is reported", async (t) => {
-  const result = await addresses(t, async () => ({ ...none, codexRunning: true })).list({ scope: "all" });
+  const result = await addresses(t, async () => ({ ...none, runningReaders: ["codex"] })).list({ scope: "all" });
   assert.equal(result.complete, false);
   assert.deepEqual(result.unread, ["Codex idle threads"]);
 });
@@ -102,7 +102,7 @@ test("a listed Codex session outside the workspace still counts as Codex being l
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   fs.writeFileSync(path.join(root, "inventory-adapters.json"), JSON.stringify({ enabled: ["codex"] }));
   const local = createLocalAddresses({ root: () => root, additionalAdapters: [], listingReaders: [],
-    runningClients: async () => ({ ...none, codexRunning: true }) });
+    runningClients: async () => ({ ...none, runningReaders: ["codex"] }) });
   const result = await local.list({ scope: "cwd", cwd: "D:\\elsewhere", codexHome });
   assert.deepEqual(result.targets, []);
   assert.deepEqual(result.unread, []);

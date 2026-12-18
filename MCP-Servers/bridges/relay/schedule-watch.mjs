@@ -3,13 +3,14 @@ import { digest, exactKeys, matches, UUID } from "./delivery-protocol.mjs";
 import { publishRunHandoff } from "./run-handoff.mjs";
 import { changeNotice, scheduleNotice } from "./completion-protocol.mjs";
 import { validBranchResource } from "./branch-observation.mjs";
+import { watchGrantAdapters } from "./builtin-adapters.mjs";
 
 const fields = ["condition", "target", "provider", "scope", "startsAt", "intervalSeconds", "expiresAt"];
 const date = s => typeof s === "string" && /^\d{4}-/.test(s) && Number.isFinite(Date.parse(s)) && new Date(s).toISOString() === s;
 
 export function validSchedule(g) {
   return exactKeys(g, fields) && matches(UUID, g.condition) && matches(UUID, g.target) &&
-    g.provider === "codex" && g.scope === "thread-schedule" && date(g.startsAt) && date(g.expiresAt) &&
+    watchGrantAdapters.has(g.provider) && g.scope === "thread-schedule" && date(g.startsAt) && date(g.expiresAt) &&
     g.expiresAt > g.startsAt && Number.isSafeInteger(g.intervalSeconds) && g.intervalSeconds >= 60 && g.intervalSeconds <= 86400;
 }
 
@@ -24,7 +25,7 @@ const isChange = g => fileScope(g) || branchScope(g);
 const branchFields = ["condition","target","provider","scope","endpoint","ref","credential","expiresAt"];
 export function validBranchWatch(g, credentialed = false) {
   return exactKeys(g, branchFields) && matches(UUID, g.condition) && matches(UUID, g.target) &&
-    g.provider === "codex" && branchScope(g) && (g.credential === null || credentialed === true && matches(UUID, g.credential)) &&
+    watchGrantAdapters.has(g.provider) && branchScope(g) && (g.credential === null || credentialed === true && matches(UUID, g.credential)) &&
     validBranchResource(g.endpoint, g.ref) && date(g.expiresAt);
 }
 function relativeName(name) {
@@ -35,7 +36,7 @@ function relativeName(name) {
 }
 export function validFileWatch(g) {
   return exactKeys(g, fileFields) && matches(UUID, g.condition) && matches(UUID, g.target) &&
-    g.provider === "codex" && fileScope(g) && matches(/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/, g.volume) &&
+    watchGrantAdapters.has(g.provider) && fileScope(g) && matches(/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/, g.volume) &&
     matches(/^[a-f0-9]{48}$/, g.rootId) && relativeName(g.directory) && relativeName(g.file) && date(g.expiresAt);
 }
 export function fileBinding(target, condition) {
@@ -178,7 +179,8 @@ export function scheduleWatches(db, transaction, { policy, now, root, send, stat
       return true;
     }
     function checkTarget(t) {
-      if (t.id !== target || t.kind !== "codex" || t.addressable !== true || t.pid !== null || t.startedAt !== null) throw new Error("schedule target changed");
+      if (t.id !== target || !members.every(({ g }) => g.provider === t.kind) ||
+          !watchGrantAdapters.get(t.kind)?.isWatchTargetEligible(t)) throw new Error("schedule target changed");
       recheck("dispatching");
     }
     const change = isChange(members[0].g);

@@ -4,10 +4,11 @@ import path from "node:path";
 import { matches, UUID } from "./delivery-protocol.mjs";
 import { runProvider } from "./provider-process.mjs";
 import { formatDuration, GENERIC_SEND_CAUSES as SEND_CAUSES, isThreadId, normalizeCapabilities, reserveReceipt } from "./relay-leaf.mjs";
-import { codexProof, defaultCodexHome, defaultOpenDb, readCodexTargets, resolveCodexReference } from "./codex-reader.mjs";
+import { codexProof, defaultCodexHome, defaultOpenDb, readCodexTargets, resolveCodexReference, threadIsInStore } from "./codex-reader.mjs";
 
 export const CODEX_META_KEY = "x-codex-turn-metadata";
 const capabilities = normalizeCapabilities({ capabilities: {
+  identify: true,
   metaKeys: [CODEX_META_KEY, "threadId"],
   processSignatures: {
     executables: ["codex"], label: "Codex",
@@ -309,9 +310,63 @@ export function createCodexAdapter() {
     kind: "codex",
     capabilities,
     proof: codexProof,
+    // Worst-case Windows argument quoting plus image path and fixed arguments.
+    maxEnvelopeChars: Math.floor((32767 - 1024) / 2),
+    remoteRoute({ available, check, reference, run, capture, verify }) {
+      return {
+        legacyV2Ping: true,
+        requireLateEligibility: capabilities.lateEligibilitySample,
+        maxEnvelopeChars: this.maxEnvelopeChars,
+        reference,
+        proof: { validateId: codexProof.validateId, capture: binding => capture({ kind: this.kind, id: binding.id }), verify },
+        preflight(binding) {
+          if (!codexProof.validateId(binding.id)) return "unaddressable";
+          try { available(); } catch { return "provider_unavailable"; }
+          return null;
+        },
+        async readiness(binding, selection) {
+          let refusal = "unresolved";
+          const blocked = await check(binding.id, { checkBinding: async () => { refusal = await selection(); return refusal; } });
+          return refusal ?? (blocked ? "unaddressable" : null);
+        },
+        submit: async (binding, text) => await run(binding.id, text) === "queued",
+      };
+    },
+    checkQueueBlock: codexQueueBlock,
+    runRemoteQueue,
+    resolveReference: resolveCodexReference,
+    wasRecentlyPresent(id, { codexHome = defaultCodexHome(), openDb = defaultOpenDb }) {
+      return isThreadId(id) && threadIsInStore(codexHome, id, openDb);
+    },
+    identify(env) {
+      const id = env.CODEX_THREAD_ID;
+      const alias = env.CODEX_SESSION_ID;
+      return id && alias && id !== alias ? { conflict: true } : { id: id || alias };
+    },
+    requestOrigin(meta, watch) {
+      const value = meta[CODEX_META_KEY];
+      const turn = value && typeof value === "object" && !Array.isArray(value) ? value : null;
+      const id = (typeof turn?.thread_id === "string" && turn.thread_id) ||
+        (typeof meta.threadId === "string" && meta.threadId);
+      if (!id || (watch && (turn?.thread_id !== id || (meta.threadId !== undefined && meta.threadId !== id)))) return null;
+      return { id, host: turn ?? {} };
+    },
+    isWatchTargetEligible(target) {
+      return target.addressable === true && target.pid === null && target.startedAt === null;
+    },
+    async checkAuth({ resolve, run, auth }) {
+      const launcher = resolve ? resolve(this.kind) : resolveCodexCommand();
+      if (!launcher?.command) return auth("unavailable");
+      const out = await run(launcher, ["login", "status"]);
+      const text = [out.stdout, out.stderr].join("\n");
+      if (/^not logged in\b/im.test(text)) return auth("signed_out");
+      return auth(out.code === 0 && /^logged in\b/im.test(text) ? "signed_in" : "check_failed");
+    },
     deliverLegacy,
     enumerate({ codexHome = defaultCodexHome(), now, openDb = defaultOpenDb }) {
       return readCodexTargets(codexHome, now, openDb);
     },
   });
 }
+
+export { resolveCodexReference } from "./codex-reader.mjs";

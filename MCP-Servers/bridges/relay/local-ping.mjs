@@ -60,7 +60,7 @@ function seal(record, profile) {
   return PREFIX + Buffer.concat([iv, cipher.getAuthTag(), text]).toString("base64url");
 }
 
-export async function localStatus(handle, { profile = os.homedir(), verify = prove, proofAdapters, checkProofBinding } = {}) {
+export async function localStatus(handle, { profile = os.homedir(), verify = prove, proofAdapters, checkProofBinding, proofDetail } = {}) {
   let record;
   try {
     if (typeof handle !== "string" || !handle.startsWith(PREFIX) || handle.length > MAX_HANDLE) throw new Error();
@@ -77,17 +77,19 @@ export async function localStatus(handle, { profile = os.homedir(), verify = pro
     const send = record.kind === "send";
     const kind = send ? ["kind"] : [];
     let state;
+    let label = "Transcript proof";
     if (exactKeys(record, ["cursor", "expected", ...kind])) {
       state = await verify(record.cursor, record.expected, { profile });
     } else {
       if (record.v !== 2 || !exactKeys(record, ["v", "binding", "cursor", "expected", ...kind])) return unavailable();
       const reader = await proofReader(record.binding, proofAdapters, checkProofBinding);
+      label = builtinAdapter(record.binding.adapter)?.capabilities.proofDetail ?? proofDetail?.(record.binding.adapter) ?? label;
       if (!matchesCursor(record.binding, record.cursor)) return unavailable();
       state = await reader.verify(record.cursor, record.expected, { profile, binding: record.binding });
     }
     if (!["pending", "delivered", "proof_unavailable"].includes(state)) state = "proof_unavailable";
     return { ok: state === "delivered", state, handle, to: record.cursor.id, ...(send && { kind: "send" }), ...(record.v === 2 && { binding: record.binding }),
-      checkedAt: new Date().toISOString(), detail: "Transcript proof: " + state };
+      proofVerified: state === "delivered", checkedAt: new Date().toISOString(), detail: label + ": " + state };
   } catch { return unavailable(); }
 }
 
@@ -143,7 +145,7 @@ async function pollStatus(handle, options, waitMs) {
 
 // The installation supplies the same bound sender and proof readers used by
 // its public send path. The broker package needs only the native proof path.
-export async function pingBound(selector, { sendBound: send, proofAdapters, expectedBinding,
+export async function pingBound(selector, { sendBound: send, proofAdapters, proofDetail, expectedBinding,
   checkProofBinding, profile = os.homedir(), waitMs = 2000, onHandle = () => {} } = {}) {
   let handle, captureFailed = false, result;
   try {
@@ -168,7 +170,7 @@ export async function pingBound(selector, { sendBound: send, proofAdapters, expe
   if (result?.dispatch === "not_submitted") return { ...result, state: "dispatch_failed" };
   if (!handle) return { ok: false, state: "dispatch_failed", dispatch: "not_submitted", cause: "proof_unavailable",
     detail: "Could not prepare the delivery probe." };
-  const status = await pollStatus(handle, { profile, proofAdapters, checkProofBinding }, waitMs);
+  const status = await pollStatus(handle, { profile, proofAdapters, checkProofBinding, proofDetail }, waitMs);
   return { ...status, handle, dispatch: result?.ok ? "accepted" : "unknown" };
 }
 
@@ -183,7 +185,7 @@ export async function sendProvedNotice(to, message, { allowDelegate = false, pro
   const result = await send({
     to, exactId: true, scope: "all", allowDelegate, kind: "notice", message, runQueue, checkLocalBinding,
     // The delegate's mode is read from the same transcripts that proof uses.
-    claudeProjectsDir: path.join(profile, ".claude", "projects"),
+    profile,
     beforeSubmit: async (target, text) => {
       if (target.id !== to) throw new Error("target changed");
       await checkTarget(target);
@@ -192,7 +194,7 @@ export async function sendProvedNotice(to, message, { allowDelegate = false, pro
       await onHandle(reserved, target);
       handle = reserved;
     },
-    profile, runDelegate, fastDelegate: true, signal,
+    ...(runDelegate === undefined ? { fastDelegate: true, signal } : { runDelegate }),
   });
   if (result.dispatch === "not_submitted") return { ...result, state: "dispatch_failed" };
   if (!handle) return { ok: false, state: "dispatch_failed", cause: result.cause ?? "proof_unavailable",

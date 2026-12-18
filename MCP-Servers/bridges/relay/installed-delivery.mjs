@@ -1,5 +1,5 @@
 import os from "node:os";
-import path from "node:path";
+import { builtinAdapter } from "./builtin-adapters.mjs";
 import { createBoundDelivery } from "./bound-delivery.mjs";
 import { sendMessage } from "./client.mjs";
 import { installedReaders } from "./installed-readers.mjs";
@@ -14,13 +14,15 @@ function sameTarget(left, right) {
   return left.host === right.host && left.adapter === right.adapter && left.id === right.id;
 }
 
-// Legacy Claude sends accept a display name and still enforce their original
+const usesDelegate = kind => builtinAdapter(kind)?.capabilities.deliver === "delegate";
+
+// Legacy delegate sends accept a display name and still enforce their original
 // opt-in, unique delivery name and live instance checks in sendMessage.
 function legacyGuard(resolve, resolveAlias, selector, initial) {
   let pinned = initial.target;
   const changed = { cause: "binding_changed", detail: "Local session binding changed. Resolve the address again." };
   return async target => {
-    if (!initial.ok && (target.kind !== "claude" || target.name !== selector.id || !resolveAlias)) return changed;
+    if (!initial.ok && (!usesDelegate(target.kind) || target.name !== selector.id || !resolveAlias)) return changed;
     const current = initial.ok ? await resolve(selector) : await resolveAlias(selector, target.id);
     if (!current.ok) return { cause: current.state, detail: current.detail };
     const binding = current.target;
@@ -37,8 +39,10 @@ export function createInstalledDelivery({ resolve = resolveLocalAddress, resolve
   sendLegacy = sendMessage, pingLegacy = localPing, profile = os.homedir(), receiptWaitMs = 2000 } = {}) {
   const sendBound = createBoundDelivery({ resolve, adapters });
   const proofAdapters = new Map(adapters.filter(adapter => adapter.proof).map(adapter => [adapter.kind, adapter.proof]));
-  const pingBound = (selector, options = {}) => probe(selector, { ...options, profile, sendBound, proofAdapters, checkProofBinding });
-  const status = handle => localStatus(handle, { profile, proofAdapters, checkProofBinding });
+  const proofDetail = kind => adapters.find(adapter => adapter.kind === kind)?.capabilities?.proofDetail;
+  const proofOptions = { profile, proofAdapters, checkProofBinding, proofDetail };
+  const pingBound = (selector, options = {}) => probe(selector, { ...options, ...proofOptions, sendBound });
+  const status = handle => localStatus(handle, proofOptions);
 
   // Every local send, by name or by exact ID, reserves its own receipt.
   async function withReceipt({ onHandle, dryRun }, submit) {
@@ -51,9 +55,9 @@ export function createInstalledDelivery({ resolve = resolveLocalAddress, resolve
     const selector = { id: options.to, ...(host && { host }) };
     const initial = await resolve(selector);
     if (!initial.ok && initial.state !== "missing") return refused(initial);
-    return withReceipt({ onHandle, dryRun: options.dryRun }, onReceipt => initial.ok && initial.target.adapter !== "claude"
+    return withReceipt({ onHandle, dryRun: options.dryRun }, onReceipt => initial.ok && !usesDelegate(initial.target.adapter)
       ? sendBound(selector, { ...options, onReceipt, expectedBinding: initial.target })
-      : sendLegacy({ ...options, onReceipt, claudeProjectsDir: path.join(profile, ".claude", "projects"),
+      : sendLegacy({ ...options, onReceipt, profile,
         checkLocalBinding: legacyGuard(resolve, resolveAlias, selector, initial) }));
   }
 
@@ -67,7 +71,7 @@ export function createInstalledDelivery({ resolve = resolveLocalAddress, resolve
   async function withArrival(result, handle) {
     if (!handle || result.dispatch === "not_submitted") return result;
     if (!result.ok) return { ...result, handle };
-    const proof = await waitForReceipt(handle, { profile, proofAdapters, checkProofBinding }, receiptWaitMs);
+    const proof = await waitForReceipt(handle, proofOptions, receiptWaitMs);
     const arrival = ["delivered", "pending"].includes(proof.state) ? proof.state : "proof_unavailable";
     let submitted = String(result.detail ?? "").replace(/ Arrival is not confirmed\.$/, "").trim();
     if (submitted && !/[.!?]$/.test(submitted)) submitted += ".";
@@ -82,7 +86,7 @@ export function createInstalledDelivery({ resolve = resolveLocalAddress, resolve
     const selector = { id, ...(host && { host }) };
     const initial = await resolve(selector);
     if (!initial.ok) return refused(initial);
-    if (initial.target.adapter === "claude") {
+    if (usesDelegate(initial.target.adapter)) {
       return pingLegacy(id, { ...options, profile, checkLocalBinding: legacyGuard(resolve, resolveAlias, selector, initial) });
     }
     return pingBound(selector, { ...options, expectedBinding: initial.target });

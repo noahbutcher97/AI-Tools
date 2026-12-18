@@ -2,10 +2,11 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { GENERIC_SEND_CAUSES as SEND_CAUSES, hasLocalDeliveryRoute } from "./relay-leaf.mjs";
-import { digest, exactKeys, HOST, matches, remoteEnvelope, requestDigest, UUID } from "./delivery-protocol.mjs";
+import { GENERIC_SEND_CAUSES as SEND_CAUSES, hasLocalDeliveryRoute, normalizeCapabilities } from "./relay-leaf.mjs";
+import { digest, exactKeys, HOST, matches, remoteEnvelope, requestDigest } from "./delivery-protocol.mjs";
 import { validBoundEffectFrame } from "./effect-protocol.mjs";
 import { installationRoot } from "./fleet.mjs";
+import { builtinAdapters } from "./builtin-adapters.mjs";
 import { installedReaders } from "./installed-readers.mjs";
 import { permitsLocalProof } from "./local-address.mjs";
 import { validLookupId } from "./lookup-protocol.mjs";
@@ -35,20 +36,36 @@ function validCursor(cursor, binding) {
     (!Object.hasOwn(cursor, "adapter") || cursor.adapter === binding.adapter);
 }
 
+function effectRoute(kind, adapters, options) {
+  const matches = [...builtinAdapters, ...adapters].filter(adapter => adapter.kind === kind);
+  if (matches.length !== 1) return null;
+  const [adapter] = matches;
+  const capabilities = normalizeCapabilities(adapter);
+  if (!capabilities.remoteBoundEffect) return null;
+  if (builtinAdapters.includes(adapter)) return adapter.remoteRoute(options);
+  // A cold status check needs only the installed proof reader.
+  return {
+    proof: adapter.proof,
+    requireLateEligibility: capabilities.lateEligibilitySample,
+    preflight: binding => hasLocalDeliveryRoute(adapter) && adapter.validId(binding.id) === true ? null : "restricted_route",
+    async readiness(binding, selection) {
+      if (await adapter.ready(binding) !== true) return "unaddressable";
+      return selection();
+    },
+    submit: async (binding, text) => (await adapter.submit(binding, text))?.ok === true,
+  };
+}
+
 export async function dispatchBoundRemote(request, peer, options) {
   if (!validBoundEffectFrame(request) || !matches(HOST, peer) || request.host === peer) return "receive_denied";
-  const { resolve, check, reference, available, run, receipts, now, capture, verify,
+  const { resolve, receipts, now,
     adapters = installedReaders, permit = effectAllowed, permitsProof = permitsLocalProof } = options;
   const binding = Object.freeze({ host: request.host, adapter: request.adapter, id: request.to });
   const action = request.op === "resolve" ? request.action : request.op;
   const permitted = () => permit(peer, binding, action) === true;
   if (!permitted()) return "receive_denied";
-  const native = binding.adapter === "codex";
-  const matchesKind = adapters.filter(reader => reader.kind === binding.adapter);
-  const route = !native && binding.adapter !== "claude" && matchesKind.length === 1 ? matchesKind[0] : null;
-  const proof = native ? {
-    validateId: id => matches(UUID, id), capture: () => capture({ kind: "codex", id: binding.id }), verify,
-  } : route?.proof;
+  const route = effectRoute(binding.adapter, adapters, options);
+  const proof = route?.proof;
   let store, reserved = false;
   const hash = requestDigest(request);
   const key = request.requestId;
@@ -78,7 +95,7 @@ export async function dispatchBoundRemote(request, peer, options) {
       // A legacy probe has a recomputable digest and a pinned cursor. A
       // legacy ordinary send has no independently checkable recipient.
       const legacy = { v: 2, op: "ping", host: binding.host, to: binding.id };
-      if (row.binding !== null || !native || row.digest !== requestDigest(legacy) ||
+      if (row.binding !== null || !route?.legacyV2Ping || row.digest !== requestDigest(legacy) ||
           !validCursor(store.proof(peer, key)?.cursor, binding)) return "missing";
     }
     return checkedState(row.state);
@@ -86,7 +103,7 @@ export async function dispatchBoundRemote(request, peer, options) {
 
   async function selection() {
     if (!permitted()) return "receive_denied";
-    const current = await resolve(binding, { requireLateEligibility: native });
+    const current = await resolve(binding, { requireLateEligibility: route.requireLateEligibility });
     if (!permitted()) return "receive_denied";
     if (!current?.ok) return current?.state === SEND_CAUSES.NOT_ADDRESSABLE ? "unaddressable" : "unresolved";
     return current.target?.host === binding.host && current.target.id === binding.id &&
@@ -95,13 +112,7 @@ export async function dispatchBoundRemote(request, peer, options) {
 
   async function readiness() {
     if (!permitted()) return "receive_denied";
-    if (native) {
-      let refusal = "unresolved";
-      const blocked = await check(binding.id, { checkBinding: async () => { refusal = await selection(); return refusal; } });
-      return refusal ?? (blocked ? "unaddressable" : null);
-    }
-    if (await route.ready(binding) !== true) return "unaddressable";
-    return selection();
+    return route.readiness(binding, selection);
   }
 
   function finish(state) {
@@ -125,12 +136,9 @@ export async function dispatchBoundRemote(request, peer, options) {
       if (state !== "reserved") return state;
       reserved = true;
     }
-    if (native) {
-      if (!matches(UUID, binding.id)) return finish("unaddressable");
-      try { available(); } catch { return finish("provider_unavailable"); }
-    } else if (!route || !hasLocalDeliveryRoute(route) || route.validId(binding.id) !== true) {
-      return finish("restricted_route");
-    }
+    if (!route) return finish("restricted_route");
+    const refusal = route.preflight(binding);
+    if (refusal) return finish(refusal);
     const ping = action === "ping";
     if (ping && !canCapture()) return finish("proof_unavailable");
     const selected = await selection();
@@ -140,14 +148,14 @@ export async function dispatchBoundRemote(request, peer, options) {
     if (request.op === "resolve") return ping && !canCapture() ? "proof_unavailable" : "eligible";
     let quote;
     if (request.re) {
-      if (!native) return finish("reference_unresolved");
-      quote = await reference(binding.id, request.re);
+      if (!route.reference) return finish("reference_unresolved");
+      quote = await route.reference(binding.id, request.re);
       if (quote?.ok !== true) return finish("reference_unresolved");
     }
     const payload = ping ? { ...request, kind: "notice", from: null, inReplyTo: null,
       message: "Delivery probe " + randomUUID() + ". No reply is needed." } : request;
     const text = remoteEnvelope(payload, peer, quote);
-    if (native && text.length * 2 + 1024 > 32767) return finish("message_too_large");
+    if (route.maxEnvelopeChars != null && text.length > route.maxEnvelopeChars) return finish("message_too_large");
     if (ping) {
       let cursor;
       try {
@@ -164,7 +172,7 @@ export async function dispatchBoundRemote(request, peer, options) {
     const last = await readiness();
     if (last || !permitted()) return finish(last ?? "receive_denied");
     if (ping && !proofReady()) return finish("proof_unavailable");
-    const accepted = native ? await run(binding.id, text) === "queued" : (await route.submit(binding, text))?.ok === true;
+    const accepted = await route.submit(binding, text);
     if (!accepted) return finish("unknown");
     return ping ? await checkedState(finish("pending")) : finish("queued");
   } catch { return permitted() ? (reserved ? "unknown" : "unavailable") : "receive_denied"; }

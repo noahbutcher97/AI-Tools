@@ -992,3 +992,16 @@ test("an unknown kind is refused where the caller can still fix it", () => {
     /must be "request", "reply" or "notice"/,
   );
 });
+
+test("additional readers retain their late eligibility requirement", async () => {
+  const calls = [];
+  const inventory = createLocalInventory(["late", "early"].map(kind => ({
+    kind, capabilities: { lateEligibilitySample: kind === "late" },
+    enumerate() {
+      calls.push(kind);
+      return { complete: true, targets: kind === "late" ? [{ id: "sample" }] : [] };
+    },
+  })), ["late", "early"]);
+  assert.equal((await inventory.resolve({ id: "sample" }, { requireLateEligibility: true })).state, "target_not_addressable");
+  assert.deepEqual(calls, ["early", "late"]);
+});

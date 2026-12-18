@@ -85,7 +85,7 @@ export function readClaudeTargets(dir, now, readFile, warnings, purpose = "legac
   return targets;
 }
 
-function projectsDir(options) {
+function projectsDir(options = {}) {
   return options.claudeProjectsDir ?? path.join(options.profile ?? os.homedir(), ".claude", "projects");
 }
 

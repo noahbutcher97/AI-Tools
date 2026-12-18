@@ -13,6 +13,7 @@ const delegateTransport = Object.freeze({
 });
 
 const capabilities = normalizeCapabilities({ capabilities: {
+  identify: true,
   metaKeys: [],
   processSignatures: { executables: ["claude"], label: "Claude Code" },
   enumerate: true,
@@ -296,6 +297,26 @@ export function createClaudeAdapter() {
     kind: "claude",
     capabilities,
     proof: claudeProof,
+    identify(env) {
+      return { id: env.CLAUDE_CODE_SESSION_ID };
+    },
+    resolveReference(_id, re, options, target) {
+      const { excerptLimit = 280 } = options;
+      return resolveClaudeReference(target, options, re, Math.max(0, Math.min(280, excerptLimit)));
+    },
+    async checkAuth({ resolve, run, auth, now }) {
+      const launcher = resolve ? resolve(this.kind) : { command: resolveClaudeCommand(), prefix: [] };
+      if (!launcher?.command) return auth("unavailable");
+      const out = await run(launcher, ["auth", "status", "--json"]);
+      const data = JSON.parse(out.stdout);
+      if (data.loggedIn === false) return auth("signed_out");
+      if (data.loggedIn !== true || out.code !== 0) return auth("check_failed");
+      let expiry = null;
+      if (typeof data.loginExpiresAt === "string" && Number.isFinite(Date.parse(data.loginExpiresAt))) {
+        expiry = new Date(Date.parse(data.loginExpiresAt)).toISOString();
+      }
+      return auth(expiry && Date.parse(expiry) <= now ? "expired" : "signed_in", expiry);
+    },
     deliverLegacy,
     enumerate({ claudeSessionsDir = defaultClaudeSessionsDir(), now, readFile = fs.readFileSync }, purpose) {
       const warnings = [];
@@ -304,3 +325,5 @@ export function createClaudeAdapter() {
     },
   });
 }
+
+export { encodeProjectDir, permissionClassOf, readClaudePermissionClass } from "./claude-reader.mjs";

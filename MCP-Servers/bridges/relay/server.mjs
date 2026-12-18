@@ -8,6 +8,7 @@ import { listInstalledTargets } from "./local-address.mjs";
 import { resolveAddress } from "./resolve-address.mjs";
 import { pingTarget, sendAddressed, sendStatus } from "./addressed-send.mjs";
 import { addressedEffect } from "./addressed-effect.mjs";
+import { allInstalledAdapters } from "./installed-readers.mjs";
 import { resolveCallerIdentity, resolveWatchCaller } from "./identity.mjs";
 import { inventory, queryFleet } from "./fleet.mjs";
 import { activePeers, formatPeerListing, listPeers } from "./ssh-peers.mjs";
@@ -38,12 +39,12 @@ const server = new McpServer({ name: "relay-bridge", version: "0.1.0" });
 
 server.tool(
   "relay_watch",
-  "Activate an owner-granted schedule, file or branch watch for the calling Codex thread.",
+  "Activate an owner-granted schedule, file or branch watch for the calling session.",
   { target: z.string().uuid(), condition: z.string().uuid() },
   { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   async ({ target, condition }, extra) => {
     const { subscribeWatch } = await import("./watch-client.mjs");
-    return toolJsonResult(await subscribeWatch(target, condition, resolveWatchCaller("mcp", { extra })));
+    return toolJsonResult(await subscribeWatch(target, condition, resolveWatchCaller("mcp", { extra, adapters: allInstalledAdapters })));
   },
 );
 
@@ -86,7 +87,7 @@ server.tool(
     const result = await listInstalledTargets({ scope, cwd: cwd || process.cwd() });
     // Resolved per call like the send path, so a caller asking who it is gets
     // the same answer relay would stamp on its next message.
-    const identity = resolveCallerIdentity({ extra });
+    const identity = resolveCallerIdentity({ extra, adapters: allInstalledAdapters });
     return toolJsonResult({
       targets: result.targets,
       warnings: result.warnings,
@@ -134,7 +135,7 @@ server.registerTool("relay_send", {
   inputSchema: z.object({
     ...selectorFields,
     id: selectorFields.id.optional(),
-    to: z.string().min(1).optional().describe("Local session ID or Claude name, or host:id on a configured machine. Use this or id."),
+    to: z.string().min(1).optional().describe("Local session ID or session name, or host:id on a configured machine. Use this or id."),
     request_id: z.string().optional().describe("A UUIDv7 for a retryable cross-host send."),
     re: z.string().optional().describe("Quote a bounded excerpt from this turn in the target session."),
     message: z.string().min(1).describe("Message body. Multi-line prose is preserved."),
@@ -182,7 +183,7 @@ server.registerTool("relay_send", {
     // Resolved per call, from the request rather than the arguments. `extra`
     // carries the metadata the host attached; the arguments object is never
     // consulted, and a caller passing a counterfeit `_meta` there is ignored.
-    identity: resolveCallerIdentity({ extra }),
+    identity: resolveCallerIdentity({ extra, adapters: allInstalledAdapters }),
     conversation,
     kind,
     inReplyTo: in_reply_to,

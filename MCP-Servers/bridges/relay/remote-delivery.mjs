@@ -3,8 +3,7 @@ import { captureCursor, prove } from "./proof.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { SEND_CAUSES } from "./client.mjs";
-import { codexQueueBlock, runRemoteQueue } from "./codex-adapter.mjs";
-import { resolveCodexReference } from "./codex-reader.mjs";
+import { builtinAdapters } from "./builtin-adapters.mjs";
 import { installationRoot, surveyRemoteSelection } from "./fleet.mjs";
 import { createLocalAddresses } from "./local-address.mjs";
 import { digest, UUID, matches, remoteEnvelope, requestDigest } from "./delivery-protocol.mjs";
@@ -12,23 +11,28 @@ import { readEnabledReceivePolicy } from "./receive-policy.mjs";
 import { openReceipts } from "./receipts.mjs";
 import { dispatchBoundRemote } from "./remote-effect.mjs";
 
+const remoteAdapter = builtinAdapters.find(a => a.capabilities.remoteLegacySend);
 const resolveRemoteRecipient = createLocalAddresses({ survey: surveyRemoteSelection }).resolve;
 
 function policyAllows(peer, id) {
   const policy = readEnabledReceivePolicy();
-  return policy?.codex.some(row => row.peer === peer && (id === null || row.ids === "all" || row.ids.includes(id))) ?? false;
+  const grants = policy?.[remoteAdapter.capabilities.legacyReceivePolicyKey];
+  return grants?.some(row => row.peer === peer && (id === null || row.ids === "all" || row.ids.includes(id))) ?? false;
 }
 
 function providerPath() {
-  const binary = path.join(installationRoot(), "provider", process.platform === "win32" ? "codex.exe" : "codex");
+  const image = remoteAdapter.capabilities.packagedProviderBinary;
+  const binary = path.join(installationRoot(), "provider", process.platform === "win32" ? image + ".exe" : image);
   const resolved = fs.realpathSync.native(binary);
   if (path.relative(binary, resolved) !== "" || !fs.statSync(binary).isFile()) throw new Error("provider_unavailable");
   fs.accessSync(binary, fs.constants.X_OK);
   return binary;
 }
 
-const defaults = { allowed: policyAllows, resolve: resolveRemoteRecipient, check: codexQueueBlock, reference: resolveCodexReference,
-  available: providerPath, run: (id, text) => runRemoteQueue(id, text, providerPath()),
+const defaults = { allowed: policyAllows, resolve: resolveRemoteRecipient,
+  check: (id, opts) => remoteAdapter.checkQueueBlock(id, opts),
+  reference: (id, re) => remoteAdapter.resolveReference(id, re),
+  available: providerPath, run: (id, text) => remoteAdapter.runRemoteQueue(id, text, providerPath()),
   receipts: () => openReceipts(path.join(installationRoot(), "receipts.sqlite")),
   now: Date.now, capture: captureCursor, verify: prove };
 
@@ -46,6 +50,8 @@ export async function dispatchRemote(request, peer, overrides = {}) {
       if (state !== "pending" && state !== "unknown") return state;
       const proof = store.proof(peer, request.requestId);
       if (!proof) return state;
+      if (proof.cursor?.kind !== remoteAdapter.kind || !remoteAdapter.proof.validateId(proof.cursor.id) ||
+          (id !== null && id !== proof.cursor.id)) return "proof_unavailable";
       if (allowed(peer, proof.cursor.id) !== true) return "receive_denied";
       return verify(proof.cursor, proof.expected);
     }
@@ -71,7 +77,7 @@ export async function dispatchRemote(request, peer, overrides = {}) {
       const result = await resolve({ host: request.host, id }, { requireLateEligibility: true });
       if (!result?.ok) return result?.state === SEND_CAUSES.NOT_ADDRESSABLE ? "unaddressable" : "unresolved";
       if (result.target?.host !== request.host || result.target?.id !== id) return "unresolved";
-      if (result.target.adapter !== "codex") return "restricted_route";
+      if (result.target.adapter !== remoteAdapter.kind) return "restricted_route";
       return matches(UUID, id) ? null : "unaddressable";
     }
     const first = await selectionRefusal();
@@ -103,11 +109,11 @@ export async function dispatchRemote(request, peer, overrides = {}) {
       message: "Delivery probe " + randomUUID() + ". No reply is needed." } : request;
     const text = remoteEnvelope(payload, peer, quote);
     // Windows quoting can double every character in the worst case. Leave room for the image path and fixed argv.
-    if (text.length * 2 + 1024 > 32767) return finish("message_too_large");
+    if (text.length > remoteAdapter.maxEnvelopeChars) return finish("message_too_large");
     if (ping) {
       let cursor;
-      try { cursor = await capture({ kind: "codex", id }); } catch { return finish("proof_unavailable"); }
-      if (cursor?.kind !== "codex" || cursor.id !== id) return finish("proof_unavailable");
+      try { cursor = await capture({ kind: remoteAdapter.kind, id }); } catch { return finish("proof_unavailable"); }
+      if (cursor?.kind !== remoteAdapter.kind || cursor.id !== id) return finish("proof_unavailable");
       store.saveProof(peer, request.requestId, cursor, digest(text));
     }
     const blocked = await queueRefusal();

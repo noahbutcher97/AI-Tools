@@ -220,6 +220,14 @@ export function createAntigravityAdapter({
 
   return {
     kind: "antigravity",
+    capabilities: {
+      processSignatures: { executables: ["agy"], label: "Antigravity CLI" },
+      defaultCliPickup: true,
+      proofDetail: "Pickup proof",
+    },
+    identify(env) {
+      return { id: env.ANTIGRAVITY_CONVERSATION_ID };
+    },
     async enumerate() {
       const reader = createAntigravityReader({ geminiHome: getGeminiHome(), platform, ...(openDb && { openDb }) });
       return reader.enumerate();

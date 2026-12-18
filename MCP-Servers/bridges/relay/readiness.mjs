@@ -3,14 +3,16 @@ import os from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { resolveClaudeCommand } from "./claude-adapter.mjs";
-import { resolveCodexCommand } from "./codex-adapter.mjs";
+import { builtinAdapter, builtinAdapters } from "./builtin-adapters.mjs";
 import { digest, exactKeys, matches, UUID } from "./delivery-protocol.mjs";
 import { installationRoot, inventory, loadDirectory, requestHost } from "./fleet.mjs";
 import { localPing, localStatus } from "./local-ping.mjs";
 import { runProvider } from "./provider-process.mjs";
 import { readWatcher, validWatcherObservation } from "./watcher-health.mjs";
 
+const authKinds = builtinAdapters.filter(a => a.capabilities.readinessAuthRequired).map(a => a.kind).sort();
+const smokeKind = builtinAdapters.find(a => a.capabilities.designatedSmokeTarget).kind;
+const image = builtinAdapters.find(a => a.capabilities.packagedProviderBinary).capabilities.packagedProviderBinary;
 const FRESH_MS = 5 * 60_000;
 const SMOKE_MS = 24 * 60 * 60_000;
 const hash = /^[0-9a-f]{64}$/;
@@ -30,7 +32,7 @@ export const loadedBuild = buildFingerprint();
 const setupFields = ["hostPins", "relayKey", "receivePolicy", "providerImage", "receiptStore"];
 function inspectSetup(profile) {
   const root = installationRoot();
-  const files = ["known_hosts", null, "receive-policy.json", path.join("provider", process.platform === "win32" ? "codex.exe" : "codex"), "receipts.sqlite"];
+  const files = ["known_hosts", null, "receive-policy.json", path.join("provider", process.platform === "win32" ? image + ".exe" : image), "receipts.sqlite"];
   return Object.fromEntries(setupFields.map((name, i) => {
     const file = files[i] ? path.join(root, files[i]) : path.join(profile, ".cross-agent-relay", "ssh", "identity");
     try { return [name, fs.lstatSync(file).isFile() ? "present" : "unavailable"]; }
@@ -75,23 +77,12 @@ function auth(state, expiresAt = null) {
 
 export async function providerAuth(kind, { run = runProvider, resolve, now = Date.now() } = {}) {
   try {
-    const launcher = resolve ? resolve(kind) : kind === "codex" ? resolveCodexCommand() : { command: resolveClaudeCommand(), prefix: [] };
-    if (!launcher?.command) return auth("unavailable");
-    const args = kind === "codex" ? ["login", "status"] : ["auth", "status", "--json"];
-    const out = await run(launcher.command, [...launcher.prefix, ...args], { cwd: os.homedir(), timeoutMs: 4500, maxBytes: 32768 });
-    if (kind === "codex") {
-      const text = [out.stdout, out.stderr].join("\n");
-      if (/^not logged in\b/im.test(text)) return auth("signed_out");
-      return auth(out.code === 0 && /^logged in\b/im.test(text) ? "signed_in" : "check_failed");
-    }
-    const data = JSON.parse(out.stdout);
-    if (data.loggedIn === false) return auth("signed_out");
-    if (data.loggedIn !== true || out.code !== 0) return auth("check_failed");
-    let expiry = null;
-    if (typeof data.loginExpiresAt === "string" && Number.isFinite(Date.parse(data.loginExpiresAt))) {
-      expiry = stamp(Date.parse(data.loginExpiresAt));
-    }
-    return auth(expiry && Date.parse(expiry) <= now ? "expired" : "signed_in", expiry);
+    const adapter = builtinAdapter(kind);
+    if (!adapter?.capabilities.readinessAuthRequired) return auth("unavailable");
+    return await adapter.checkAuth({ resolve, now, auth,
+      run: (launcher, args) => run(launcher.command, [...launcher.prefix, ...args],
+        { cwd: os.homedir(), timeoutMs: 4500, maxBytes: 32768 }),
+    });
   } catch { return auth("check_failed"); }
 }
 
@@ -108,8 +99,8 @@ export function validRecord(r) {
     (r.v === 1 || validWatcherObservation(r.watcher, Date.parse(r.checkedAt))) &&
     Date.parse(r.validUntil) - Date.parse(r.checkedAt) === FRESH_MS && matches(hash, r.build) &&
     (r.directoryRevision === null || matches(hash, r.directoryRevision)) &&
-    ["available","partial","unavailable"].includes(r.inventory) && exactKeys(r.providers, ["claude","codex"]) &&
-    validAuth(r.providers.claude) && validAuth(r.providers.codex) && exactKeys(r.delegate, ["state","checkedAt"]) &&
+    ["available","partial","unavailable"].includes(r.inventory) && exactKeys(r.providers, authKinds) &&
+    authKinds.every(kind => validAuth(r.providers[kind])) && exactKeys(r.delegate, ["state","checkedAt"]) &&
     ["not_checked","pending","delivered","proof_unavailable","dispatch_failed","stale"].includes(r.delegate.state) &&
     (r.delegate.checkedAt === null ? r.delegate.state === "not_checked" : date(r.delegate.checkedAt)) &&
     exactKeys(r.setup, setupFields) && setupFields.every(k => ["present","unavailable"].includes(r.setup[k])) &&
@@ -126,7 +117,7 @@ export function readReadiness(profile = os.homedir()) {
 function designatedTarget() {
   const f = path.join(installationRoot(), "doctor-target.json");
   const data = JSON.parse(fs.readFileSync(f, "utf8"));
-  return exactKeys(data, ["claude"]) && matches(UUID, data.claude) ? data.claude : null;
+  return exactKeys(data, [smokeKind]) && matches(UUID, data[smokeKind]) ? data[smokeKind] : null;
 }
 
 async function delegateSmoke(profile, target, now, { ping, status, designated, list }) {
@@ -135,7 +126,7 @@ async function delegateSmoke(profile, target, now, { ping, status, designated, l
     if (!matches(UUID, target) || designated() !== target) throw new Error("probe target is not designated");
     const snapshot = await list();
     const rows = snapshot.targets.filter(t => t.id === target);
-    if (rows.length !== 1 || rows[0].kind !== "claude" || !rows[0].addressable) throw new Error("designated target unavailable");
+    if (rows.length !== 1 || rows[0].kind !== smokeKind || !rows[0].addressable) throw new Error("designated target unavailable");
     const result = await ping(target, { allowDelegate: true, profile });
     evidence = { checkedAt: stamp(now), state: result.state ?? "dispatch_failed", handle: result.handle ?? null };
     writeState(profile, "delegate-proof.json", evidence);
@@ -158,15 +149,18 @@ export async function checkReadiness({ profile = os.homedir(), now = Date.now(),
     const rows = directory().hosts.map(row => [row.host, row.endpoint, row.user, row.port]).sort((a,b) => a[0].localeCompare(b[0], "en"));
     directoryRevision = digest(JSON.stringify(rows));
   } catch { /* Local provider checks remain available without a fleet directory. */ }
-  const [claude, codex, inventoryState, delegate] = await Promise.all([
-    check("claude", { now }), check("codex", { now }), list().then(r => r.partial ? "partial" : "available").catch(() => "unavailable"),
+  const [entries, inventoryState, delegate] = await Promise.all([
+    Promise.all(authKinds.map(async kind => [kind, await check(kind, { now })])),
+    list().then(r => r.partial ? "partial" : "available").catch(() => "unavailable"),
     delegateSmoke(profile, target, now, { ping, status, designated, list }),
   ]);
+  const providers = Object.fromEntries(entries);
   const setup = inspectSetup(profile);
-  const ready = Object.values(setup).every(x => x === "present") && directoryRevision && inventoryState === "available" && claude.state === "signed_in" && codex.state === "signed_in" &&
+  const ready = Object.values(setup).every(x => x === "present") && directoryRevision && inventoryState === "available" &&
+    authKinds.every(kind => providers[kind].state === "signed_in") &&
     delegate.state === "delivered" && watcher.state === "watching";
   const record = { v: 2, checkedAt: stamp(now), validUntil: stamp(now + FRESH_MS), build: loadedBuild, protocol: 2,
-    directoryRevision, inventory: inventoryState, providers: { claude, codex }, delegate, setup, watcher, status: ready ? "ready" : "degraded" };
+    directoryRevision, inventory: inventoryState, providers, delegate, setup, watcher, status: ready ? "ready" : "degraded" };
   if (!validRecord(record)) throw new Error("invalid readiness record");
   writeState(profile, "readiness.json", record);
   return record;

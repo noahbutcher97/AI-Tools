@@ -178,10 +178,9 @@ test("a codex host's thread id is detected as the verified origin", async () => 
   assert.equal(detectVerifiedOrigin({ CODEX_THREAD_ID: "01a034fa-7e07-7e40-b790-1e67154440a1" }).id, "01a034fa-7e07-7e40-b790-1e67154440a1");
 });
 
-test("codex thread id wins over session id when both are present", async () => {
-  // Measured: Codex sets both, equal for a root thread. THREAD_ID is the one
-  // that stays correct for a forked or resumed thread.
-  assert.equal(detectVerifiedOrigin({ CODEX_THREAD_ID: "thread-1", CODEX_SESSION_ID: "session-1" }).id, "thread-1");
+test("matching thread and session IDs identify the caller, conflicting aliases do not", () => {
+  assert.equal(detectVerifiedOrigin({ CODEX_THREAD_ID: "same", CODEX_SESSION_ID: "same" }).id, "same");
+  assert.equal(detectVerifiedOrigin({ CODEX_THREAD_ID: "thread-1", CODEX_SESSION_ID: "session-1" }), null);
 });
 
 test("no host identity yields null rather than a guess", async () => {

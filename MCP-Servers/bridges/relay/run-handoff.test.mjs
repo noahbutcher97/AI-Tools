@@ -319,6 +319,8 @@ test("installed-port CLI smoke uses a synthetic profile and an empty input strea
   const env = { ...process.env, CLAUDE_CODE_SESSION_ID: session, USERPROFILE: profile, HOME: profile };
   delete env.CODEX_THREAD_ID;
   delete env.CODEX_SESSION_ID;
+  delete env.ANTIGRAVITY_CONVERSATION_ID;
+  delete env.RELAY_SHARED_GATEWAY;
   const cli = fileURLToPath(new URL("./cli.mjs", import.meta.url));
   const outcomes = [];
   const server = await listenForJobReports(frame => {

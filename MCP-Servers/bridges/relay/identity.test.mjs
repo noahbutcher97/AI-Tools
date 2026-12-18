@@ -7,7 +7,7 @@ import {
   buildHostMetadata,
   detectRequestOrigin,
   newHostKeys,
-  resolveCallerIdentity,
+  resolveCallerIdentity, resolveWatchCaller,
 } from "./identity.mjs";
 
 // A capture from a real Codex tool call, 2026-08-26. Point-in-time: it cannot
@@ -227,4 +227,25 @@ test("keys measured on 2026-08-26 are known and never reported", () => {
 test("a null or empty blob reports nothing rather than throwing", () => {
   assert.deepEqual(newHostKeys(null), []);
   assert.deepEqual(newHostKeys({}), []);
+});
+
+test("conflicting environment aliases or multiple adapters invalidate both channels", () => {
+  for (const env of [
+    { CODEX_THREAD_ID: "codex-1", CODEX_SESSION_ID: "other" },
+    { CODEX_THREAD_ID: "codex-1", CLAUDE_CODE_SESSION_ID: "codex-1" },
+  ]) {
+    assert.equal(resolveCallerIdentity({ env, extra: CODEX_EXTRA }), null);
+    assert.equal(resolveWatchCaller("cli", { env }), null);
+    assert.equal(resolveWatchCaller("mcp", { env, extra: CODEX_EXTRA }), null);
+  }
+  assert.equal(resolveCallerIdentity({ env: { CLAUDE_CODE_SESSION_ID: "codex-1" }, extra: CODEX_EXTRA }), null);
+});
+
+test("shared gateway ignores launch identity and retains per-request evidence only on explicit opt-in", () => {
+  const env = { RELAY_SHARED_GATEWAY: "1", CODEX_THREAD_ID: "other" };
+  assert.equal(resolveCallerIdentity({ env }), null);
+  assert.equal(resolveWatchCaller("cli", { env }), null);
+  assert.equal(resolveCallerIdentity({ env, extra: CODEX_EXTRA }).id, "codex-1");
+  assert.equal(resolveWatchCaller("mcp", { env, extra: CODEX_EXTRA }).id, "codex-1");
+  assert.equal(resolveCallerIdentity({ env: { ...env, RELAY_SHARED_GATEWAY: "0" } }).id, "other");
 });

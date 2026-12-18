@@ -6,7 +6,9 @@ import os from "node:os";
 import path from "node:path";
 import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
 import { discoverTargets } from "./client.mjs";
+import { builtinAdapter, builtinAdapters } from "./builtin-adapters.mjs";
 
+const v1FleetKinds = new Set(builtinAdapters.filter(a => a.capabilities.fleetV1Inventory).map(a => a.kind));
 const LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 const SESSION = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/;
 const MAX_HOSTS = 32;
@@ -87,7 +89,7 @@ export async function inventory(options = {}) {
     }
     rows.push({
       id: row.id, kind: row.kind, status: row.status === "idle" && row.idleFor == null ? "unknown" : row.status,
-      addressable: row.addressable && (row.kind !== "claude" || Boolean(row.name)),
+      addressable: row.addressable && (!builtinAdapter(row.kind)?.capabilities.addressableRequiresName || Boolean(row.name)),
     });
   }
   return { targets: rows, partial };
@@ -171,7 +173,7 @@ export function requestHost(entry, request, timeoutMs = 3000, spawnProcess = spa
 function validInventory(reply) {
   return typeof reply.partial === "boolean" && Array.isArray(reply.targets) && reply.targets.length <= MAX_TARGETS &&
     reply.targets.every((t) => exactKeys(t, ["id", "kind", "status", "addressable"]) &&
-      typeof t.id === "string" && SESSION.test(t.id) && ["claude", "codex"].includes(t.kind) &&
+      typeof t.id === "string" && SESSION.test(t.id) && v1FleetKinds.has(t.kind) &&
       ["idle", "busy", "unknown"].includes(t.status) && typeof t.addressable === "boolean");
 }
 

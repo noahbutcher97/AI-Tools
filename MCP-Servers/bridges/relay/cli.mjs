@@ -15,8 +15,8 @@
 //
 // The CLI requires --via-delegate for Claude delivery.
 
-import { formatTargets, parseArgs } from "./client.mjs";
-import { pickupHeldMessages } from "./antigravity-adapter.mjs";
+import { formatTargets, parseArgs, SEND_CAUSES } from "./client.mjs";
+import { allInstalledAdapters, pickupHeldMessages } from "./installed-readers.mjs";
 import { ackOutboundHeld, collectAllPeers, collectFromPeer, listOutboundHeld } from "./peer-collect.mjs";
 import { sendLocal } from "./installed-delivery.mjs";
 import { listInstalledTargets } from "./local-address.mjs";
@@ -43,7 +43,7 @@ const help = `Usage: relay <command> [options]
   ping <target>                Wake the session once and check for delivery
   ping --id LITERAL            Probe an exact local or remote session (see ping --help)
   ping --status <receipt>      Check a send's or probe's receipt without waking the session again
-  pickup [--id LITERAL]        Drain held relay messages for an Antigravity conversation (--peek to inspect)
+  pickup [--id LITERAL]        Drain held relay messages for a live conversation (--peek to inspect)
   collect [--host PEER]        Pull held replies from SSH peers and deliver locally (--watch polls every 60s)
   doctor                       Check readiness; --all-hosts includes peers
   watch --notify <id> <condition-id>  Activate an approved watch
@@ -68,7 +68,7 @@ const literalTargetHelp = `Copy the case-sensitive id from relay list --scope al
 double dash use --id=VALUE. If multiple adapters match, pass the row's kind as
 --adapter KEY. With a remote --host LABEL, select the adapter explicitly or
 allow a read-only lookup to resolve the ID. Remote effects require version 4
-and permission for the exact operation and recipient. The legacy Claude
+and permission for the exact operation and recipient. The legacy named
 target form uses --via-delegate.`;
 
 const sendHelp = `Usage: relay send <target> | --id LITERAL [--adapter KEY] [--host LABEL]
@@ -91,10 +91,10 @@ const pingHelp = `Usage: relay ping <target> | --id LITERAL [--adapter KEY] [--h
 
 ${literalTargetHelp}`;
 
-const pickupHelp = `Usage: relay pickup [--id UUID] [--adapter antigravity] [--peek] [--json]
-  Drains held messages queued for a live Antigravity conversation and records
-  arrival proof. Omit --id to use ANTIGRAVITY_CONVERSATION_ID from the shell
-  environment. Pass --peek to inspect waiting messages without consuming them.`;
+const pickupHelp = `Usage: relay pickup [--id UUID] [--adapter KEY] [--peek] [--json]
+  Drains held messages for a live conversation and records arrival proof.
+  Omit --id only when the shell identifies one session for the selected
+  adapter. Pass --peek to inspect waiting messages without consuming them.`;
 
 // node:sqlite is experimental and announces itself on every load. The warning
 // is noise here and would be noise in a bridge log, so it is filtered while
@@ -182,13 +182,16 @@ async function main() {
     return;
   }
   if (options.command === "pickup") {
-    const id = options.id ?? process.env.ANTIGRAVITY_CONVERSATION_ID ?? null;
+    const defaultPickupKind = allInstalledAdapters.find(a => a.capabilities?.defaultCliPickup)?.kind;
+    const selectedAdapter = options.adapter ?? defaultPickupKind;
+    const identity = resolveCallerIdentity({ env: process.env, adapters: allInstalledAdapters });
+    const id = options.id ?? (identity?.provider === selectedAdapter ? identity?.id : null);
     if (!id) {
-      console.error("relay: pickup needs --id <conversation-uuid> or ANTIGRAVITY_CONVERSATION_ID in the environment");
+      console.error("relay: pickup needs --id <conversation-uuid> or an unambiguous shell identity for the selected adapter");
       process.exitCode = 2;
       return;
     }
-    const result = await pickupHeldMessages({ id, adapter: options.adapter ?? "antigravity", peek: options.peek });
+    const result = await pickupHeldMessages({ id, adapter: selectedAdapter, peek: options.peek });
     if (options.json) {
       console.log(JSON.stringify(result, null, 2));
     } else if (!result.ok) {
@@ -213,7 +216,7 @@ async function main() {
   }
   if (options.command === "watch") {
     const { subscribeWatch } = await import("./watch-client.mjs");
-    const result = await subscribeWatch(options.to, options.condition, resolveWatchCaller("cli"));
+    const result = await subscribeWatch(options.to, options.condition, resolveWatchCaller("cli", { adapters: allInstalledAdapters }));
     console.log(JSON.stringify(result));
     process.exitCode = result.ok ? 0 : 1;
     return;
@@ -221,7 +224,7 @@ async function main() {
   if (options.command === "run") {
     const { startRun, RunInputError } = await import("./run-job.mjs");
     try {
-      const result = await startRun(options.argv, resolveCallerIdentity(), process.stdin);
+      const result = await startRun(options.argv, resolveCallerIdentity({ adapters: allInstalledAdapters }), process.stdin);
       console.log(JSON.stringify(result));
       process.exitCode = result.state === "started" ? 0 : 1;
     } catch (error) {
@@ -304,7 +307,7 @@ async function runSend(options) {
   // shelling out identifies itself exactly as a Codex MCP call does.
   // The CLI inherits its host session's environment, so this face reads the
   // environment channel. It never sees request metadata, having no request.
-  const hostIdentity = resolveCallerIdentity();
+  const hostIdentity = resolveCallerIdentity({ adapters: allInstalledAdapters });
   let message = options.message;
   if (message === undefined) {
     if (process.stdin.isTTY) {
@@ -350,10 +353,9 @@ async function runSend(options) {
   } else {
     console.error(`relay: ${result.cause ?? result.state}`);
     if (result.detail) console.error(`  ${result.detail}`);
-    if (result.cause === "claude_target_needs_delegate") {
-      console.error("  To deliver to a Claude Code session, repeat this command with --via-delegate.");
-      console.error("  A confined Claude helper then submits it (one model call). Inside a Claude Code");
-      console.error("  session, its SendMessage tool reaches the session directly.");
+    if (result.cause === SEND_CAUSES.WRONG_KIND) {
+      const hint = allInstalledAdapters.find(a => a.capabilities?.legacyRefusalCause === result.cause)?.capabilities.legacyCliHint;
+      if (hint) console.error(hint);
     }
     if (result.adapters?.length) console.error(`  Adapters: ${JSON.stringify(result.adapters)}`);
     if (result.handle && !result.detail?.includes("ping --status")) console.error("  Check the receipt: relay ping --status " + result.handle);

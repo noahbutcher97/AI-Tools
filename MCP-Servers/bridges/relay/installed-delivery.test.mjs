@@ -149,7 +149,7 @@ for (const [scenario, expected] of [
   let surveyingNativeId = false;
   let finalSurveys = 0;
   let submits = 0;
-  const addresses = createLocalAddresses({ listingReaders: [], runningClients: async () => ({ noReader: [], otherAccounts: [], codexRunning: false }), root: () => profile, additionalAdapters: [{
+  const addresses = createLocalAddresses({ listingReaders: [], runningClients: async () => ({ noReader: [], otherAccounts: [], runningReaders: [] }), root: () => profile, additionalAdapters: [{
     kind: "sample", enumerate() {
       if (final) finalSurveys++;
       const lastNative = final && surveyingNativeId;

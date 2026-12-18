@@ -1,11 +1,15 @@
-// The trusted distribution can statically import additional inventory readers
-// here. Both local lookup and the bounded receiver worker load this module.
-// Antigravity lock-sharing liveness is Windows-only; on other platforms it stays
-// listing-only in local-address.mjs so it cannot mark unqualified lookups incomplete.
+import { builtinAdapters } from "./builtin-adapters.mjs";
 import { createAntigravityAdapter } from "./antigravity-adapter.mjs";
+import { createAntigravityReader } from "./antigravity-reader.mjs";
 
-// Built-ins register separately so the watcher has no optional dependencies.
-export const installedReaders = Object.freeze(process.platform === "win32" ? [{
-  ...createAntigravityAdapter(),
-  capabilities: { processSignatures: { executables: ["agy"], label: "Antigravity CLI" } },
-}] : []);
+export { pickupHeldMessages } from "./antigravity-adapter.mjs";
+
+// Identity and pickup are independent of Windows lock-sharing liveness.
+// Elsewhere list the reader without enabling exact lookup or delivery.
+const optional = createAntigravityAdapter();
+export const allInstalledAdapters = Object.freeze([...builtinAdapters, optional]);
+export const installedReaders = Object.freeze(process.platform === "win32" ? [optional] : []);
+export const installedListingReaders = Object.freeze(process.platform === "win32" ? [] : [{
+  ...createAntigravityReader(),
+  capabilities: { processSignatures: optional.capabilities.processSignatures },
+}]);
