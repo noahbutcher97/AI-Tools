@@ -1,10 +1,10 @@
-import { runProvider } from "./provider-process.mjs";
 import { randomUUID } from "node:crypto";
 import { captureCursor, prove } from "./proof.mjs";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
-import { codexQueueBlock, resolveCodexReference, SEND_CAUSES } from "./client.mjs";
+import { SEND_CAUSES } from "./client.mjs";
+import { codexQueueBlock, runRemoteQueue } from "./codex-adapter.mjs";
+import { resolveCodexReference } from "./codex-reader.mjs";
 import { installationRoot, surveyRemoteSelection } from "./fleet.mjs";
 import { createLocalAddresses } from "./local-address.mjs";
 import { digest, UUID, matches, remoteEnvelope, requestDigest } from "./delivery-protocol.mjs";
@@ -27,22 +27,9 @@ function providerPath() {
   return binary;
 }
 
-async function queue(id, text) {
-  const binary = providerPath();
-  const windows = process.platform === "win32";
-  const profile = os.homedir();
-  const env = { HOME: profile, CODEX_HOME: path.join(profile, ".codex") };
-  if (windows) Object.assign(env, { USERPROFILE: profile, SystemRoot: process.env.SystemRoot,
-    PATH: path.join(process.env.SystemRoot, "System32") });
-  const output = await runProvider(binary, ["queue", "--thread", id, "--message", text], {
-    cwd: path.dirname(binary), env, maxBytes: 8192,
-  });
-  const receipt = /^Queued message ([a-f0-9-]{36}) for thread ([a-f0-9-]{36})\.?$/i.exec(output.stdout.trim());
-  return output.code === 0 && receipt && matches(UUID, receipt[1]) && receipt[2] === id ? "queued" : "unknown";
-}
-
 const defaults = { allowed: policyAllows, resolve: resolveRemoteRecipient, check: codexQueueBlock, reference: resolveCodexReference,
-  available: providerPath, run: queue, receipts: () => openReceipts(path.join(installationRoot(), "receipts.sqlite")),
+  available: providerPath, run: (id, text) => runRemoteQueue(id, text, providerPath()),
+  receipts: () => openReceipts(path.join(installationRoot(), "receipts.sqlite")),
   now: Date.now, capture: captureCursor, verify: prove };
 
 export async function dispatchRemote(request, peer, overrides = {}) {
@@ -81,7 +68,7 @@ export async function dispatchRemote(request, peer, overrides = {}) {
     // receive() matched request.host to the forced receiver's host label.
     // Version 2 has no adapter field, so every lookup must remain unqualified.
     async function selectionRefusal() {
-      const result = await resolve({ host: request.host, id }, { requireCodexEligibility: true });
+      const result = await resolve({ host: request.host, id }, { requireLateEligibility: true });
       if (!result?.ok) return result?.state === SEND_CAUSES.NOT_ADDRESSABLE ? "unaddressable" : "unresolved";
       if (result.target?.host !== request.host || result.target?.id !== id) return "unresolved";
       if (result.target.adapter !== "codex") return "restricted_route";

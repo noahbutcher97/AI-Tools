@@ -282,6 +282,11 @@ export function formatDuration(ms) {
     .join(" ");
 }
 
+export function inventoryText(value, maxLength) {
+  return typeof value === "string" && value.length > 0 && value.length <= maxLength &&
+    !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(value);
+}
+
 export function hasLocalDeliveryRoute(adapter) {
   return Boolean(adapter) && ["validId", "ready", "submit"].every(key => typeof adapter[key] === "function");
 }

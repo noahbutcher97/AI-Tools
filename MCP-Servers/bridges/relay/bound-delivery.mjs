@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { buildMetaLine, hasLocalDeliveryRoute, mintConversationId } from "./relay-leaf.mjs";
+import { builtinAdapter } from "./builtin-adapters.mjs";
 import { sendMessage } from "./client.mjs";
 import { HOST, matches, UUID } from "./delivery-protocol.mjs";
 import { resolveLocalAddress } from "./local-address.mjs";
@@ -54,7 +55,7 @@ export function createBoundDelivery({ resolve = resolveLocalAddress, adapters = 
   const routes = new Map();
   for (const adapter of adapters) {
     const { kind } = adapter;
-    if (!matches(HOST, kind) || kind === "claude" || kind === "codex" || routes.has(kind)) {
+    if (!matches(HOST, kind) || builtinAdapter(kind) || routes.has(kind)) {
       throw new Error("Invalid or duplicate local delivery adapter.");
     }
     routes.set(kind, hasLocalDeliveryRoute(adapter) ? { validId: adapter.validId.bind(adapter), ready: adapter.ready.bind(adapter),
@@ -70,9 +71,9 @@ export function createBoundDelivery({ resolve = resolveLocalAddress, adapters = 
     if (typeof message !== "string" || !message.trim() || !["notice", "reply", "request"].includes(kind) ||
         typeof dryRun !== "boolean") return refused("invalid_send_fields", "Check the message, kind and dry-run options.");
 
-    async function lookup(requireCodexEligibility = false) {
+    async function lookup(requireLateEligibility = false) {
       let result;
-      try { result = await resolve(selector, { requireCodexEligibility }); }
+      try { result = await resolve(selector, { requireLateEligibility }); }
       catch { return refused("inventory_unavailable", "Local inventory could not be read."); }
       if (!result?.ok) return refused(result?.state ?? "unresolved", result?.detail ?? "The exact local selector could not be resolved.");
       const target = result.target;
@@ -90,13 +91,14 @@ export function createBoundDelivery({ resolve = resolveLocalAddress, adapters = 
     const { binding } = first;
     const changed = () => refused("binding_changed", "The selected session binding changed. Resolve the intended target again.");
     if (expected && !sameBinding(expected, binding)) return changed();
+    const capabilities = builtinAdapter(binding.adapter)?.capabilities;
     async function recheck() {
-      const current = await lookup(binding.adapter === "codex");
+      const current = await lookup(capabilities?.lateEligibilitySample);
       if (!current.ok) return current;
       return sameBinding(current.binding, binding) ? null : changed();
     }
 
-    if (binding.adapter === "codex") {
+    if (capabilities?.nativeBoundSend) {
       if (!matches(UUID, binding.id.toLowerCase())) return refused("invalid_target", "Codex requires a native thread UUID.");
       const result = await sendMessage({
         ...nativeOptions, to: binding.id, exactId: true, allowDelegate: false, kind, message, origin, identity,
@@ -109,9 +111,8 @@ export function createBoundDelivery({ resolve = resolveLocalAddress, adapters = 
     }
 
     const route = routes.get(binding.adapter);
-    if (!route) return refused("unsupported_route", binding.adapter === "claude"
-      ? "The local Claude delegate cannot enforce an exact recipient at its tool call. Address the session by its name instead: relay send NAME --via-delegate, with HOST:NAME for a session on another machine, or relay_send with to. A session without a name cannot take relay messages."
-      : "This installed reader has no exact delivery operation.");
+    if (!route) return refused("unsupported_route", capabilities?.exactIdUnsupportedDetail ??
+      "This installed reader has no exact delivery operation.");
     if (re != null) return refused("reference_unavailable", "This delivery adapter has no exact turn-reference reader.");
     const thread = conversation ?? mintConversationId(identity?.id ?? null);
     const messageId = "m-" + randomUUID().replaceAll("-", "").slice(0, 8);

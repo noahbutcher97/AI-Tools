@@ -10,6 +10,7 @@ import { initializeCompletionJobs } from "../../MCP-Servers/bridges/relay/comple
 // These modules form the broker and desktop worker's installed import closure.
 // The setup snapshot includes only named inputs; provider profiles stay private.
 const modules = [
+  "builtin-adapters", "claude-adapter", "claude-reader", "codex-adapter", "codex-reader",
   "client", "completion-broker", "completion-jobs", "completion-protocol", "completion-session",
   "completion-worker", "delivery-protocol", "fleet", "identity", "local-ping", "proof",
   "host-meta", "private-file", "relay-leaf", "provider-process", "run-handoff", "schedule-watch", "watcher-health",

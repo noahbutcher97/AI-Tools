@@ -53,6 +53,20 @@ test("leaves depend only on their approved primitives and have no provider liter
   }
 });
 
+test("built-in readers and adapters depend only on their own reader and shared primitives", () => {
+  for (const kind of ["codex", "claude"]) {
+    const shared = ["./delivery-protocol.mjs", "./relay-leaf.mjs"];
+    for (const role of ["reader", "adapter"]) {
+      const file = kind + "-" + role + ".mjs";
+      const allowed = role === "reader" ? shared : [...shared, "./provider-process.mjs", "./" + kind + "-reader.mjs"];
+      for (const specifier of graph.get(file)) {
+        assert.ok(specifier.startsWith("node:") || allowed.includes(specifier), file + " imports " + specifier);
+      }
+    }
+  }
+  assert.deepEqual([...graph.get("builtin-adapters.mjs")].sort(), ["./claude-adapter.mjs", "./codex-adapter.mjs"]);
+});
+
 test("capabilities infer delivery only for a complete adapter and preserve explicit choices", () => {
   const adapter = { enumerate() {}, identify() {}, validId() {}, ready() {} };
   const partial = normalizeCapabilities(adapter);

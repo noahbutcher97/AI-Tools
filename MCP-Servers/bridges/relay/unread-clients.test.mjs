@@ -23,6 +23,14 @@ test("running clients the relay has no reader for are named once each", () => {
   ]).noReader, ["Cursor", "Gemini CLI", "Grok", "Grok Bot", "Hermes", "opencode"]);
 });
 
+test("a registered launcher suppresses unlisted aliases and scripts while preserving account warnings", () => {
+  const adapter = { kind: "sample", capabilities: { processSignatures: { executables: ["Cursor.exe"], label: "Sample" } } };
+  const scan = scanClients([mine("cursor-agent"), mine("node", "node ./cursor-agent/index.js"),
+    { name: "cursor", mine: false }, mine("grok")], [adapter]);
+  assert.deepEqual(scan.noReader, ["Grok"]);
+  assert.deepEqual(scan.otherAccounts, ["Sample"]);
+});
+
 test("a look-alike path or a shell that only mentions a client is not that client", () => {
   const scan = scanClients([
     mine("python.exe", "C:\\Extensions\\ant.dir.cursortouch.windows-mcp\\.venv\\Scripts\\python.exe"),

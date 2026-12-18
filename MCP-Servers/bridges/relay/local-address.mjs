@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createAntigravityReader } from "./antigravity-reader.mjs";
+import { builtinAdapter } from "./builtin-adapters.mjs";
 import { createLocalInventory } from "./client.mjs";
 import { sharesWorkspace } from "./relay-leaf.mjs";
 import { exactKeys, HOST, matches } from "./delivery-protocol.mjs";
@@ -46,7 +47,8 @@ export function createLocalAddresses({ root = installationRoot, additionalAdapte
   // Listing-only readers never take part in resolution, so one that fails or
   // misreads cannot block or misdirect a send. On Windows, Antigravity is in
   // installedReaders; elsewhere it stays listing-only.
-  listingReaders = process.platform === "win32" ? [] : [createAntigravityReader()], runningClients = runningUnreadClients } = {}) {
+  listingReaders = process.platform === "win32" ? [] : [createAntigravityReader()],
+  runningClients = () => runningUnreadClients([...additionalAdapters, ...listingReaders]) } = {}) {
   function readers(dir, extra = []) {
     const config = readOptional(dir, "inventory-adapters.json");
     if (config === undefined) return createLocalInventory([...additionalAdapters, ...extra]);
@@ -70,8 +72,9 @@ export function createLocalAddresses({ root = installationRoot, additionalAdapte
     }
     // Codex threads are listed only while a turn holds their writer lock.
     if (scan.codexRunning && !everything.some(row => row.kind === "codex")) {
-      unread.push("Codex idle threads");
-      warnings.push("Codex is running, but relay lists only Codex threads in the middle of a turn");
+      const notice = builtinAdapter("codex").capabilities.processSignatures.unlistedIdleNotice;
+      unread.push(notice.label);
+      warnings.push(notice.warning);
     }
     return { unread, warnings };
   }
@@ -92,7 +95,7 @@ export function createLocalAddresses({ root = installationRoot, additionalAdapte
     return { ...listed, targets, unread, warnings: [...listed.warnings, ...warnings], complete: listed.complete && unread?.length === 0 };
   }
 
-  async function lookup(selector, { aliasTargetId, requireCodexEligibility = false, maxAmbiguousAdapters } = {}) {
+  async function lookup(selector, { aliasTargetId, requireLateEligibility = false, maxAmbiguousAdapters } = {}) {
     if (!selector || typeof selector !== "object" || !Object.hasOwn(selector, "id") ||
         Object.keys(selector).some(key => !["host", "id", "adapter"].includes(key))) {
       return { ok: false, state: "invalid_selector" };
@@ -121,7 +124,7 @@ export function createLocalAddresses({ root = installationRoot, additionalAdapte
     } catch {
       return { ok: false, state: "inventory_unavailable" };
     }
-    const result = aliasTargetId === undefined ? await survey(inventory, { id, adapter }, { requireCodexEligibility, maxAmbiguousAdapters })
+    const result = aliasTargetId === undefined ? await survey(inventory, { id, adapter }, { requireLateEligibility, maxAmbiguousAdapters })
       : await inventory.resolveAlias(id, aliasTargetId);
     // Matches and misses can start delivery. Ambiguity can disclose matching
     // reader keys. All three depend on the installation just surveyed.
@@ -145,8 +148,8 @@ export function createLocalAddresses({ root = installationRoot, additionalAdapte
     return { ...result, target: { ...result.target, host: localHost } };
   }
 
-  async function resolve(selector, { requireCodexEligibility = false, maxAmbiguousAdapters } = {}) {
-    const result = await lookup(selector, { requireCodexEligibility, maxAmbiguousAdapters });
+  async function resolve(selector, { requireLateEligibility = false, maxAmbiguousAdapters } = {}) {
+    const result = await lookup(selector, { requireLateEligibility, maxAmbiguousAdapters });
     return { ...result, detail: resolutionDetails[result.state] };
   }
 

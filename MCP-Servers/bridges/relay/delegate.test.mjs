@@ -5,7 +5,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { SEND_CAUSES, buildDelegateInvocation, parseMetaFromMessage, sendMessage } from "./client.mjs";
+import { buildDelegateInvocation } from "./claude-adapter.mjs";
+import { SEND_CAUSES, parseMetaFromMessage, sendMessage } from "./client.mjs";
 
 
 // The delegate is the only path from a Codex agent to a Claude session, and it

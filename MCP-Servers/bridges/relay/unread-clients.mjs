@@ -1,51 +1,30 @@
-// Finds what a listing cannot see, so it never reads as the whole machine when
-// it is not: clients with no reader, agents under another Windows account, and
-// a running Codex whose idle threads are not listed. Remove an EXECUTABLES
-// entry when that client gets a reader.
+// Report clients without readers and sessions outside this account's inventory.
 import { execFile } from "node:child_process";
 import path from "node:path";
+import { builtinAdapters } from "./builtin-adapters.mjs";
+import { installedReaders } from "./installed-readers.mjs";
+import { clientSignatures, executableName } from "./unlisted-clients.mjs";
 
-const EXECUTABLES = {
-  "cursor": "Cursor",
-  "cursor-agent": "Cursor",
-  "gemini": "Gemini CLI",
-  "grok": "Grok",
-  "grok bot": "Grok Bot",
-  "hermes": "Hermes",
-  "opencode": "opencode",
-};
-
-// Clients that run inside a script host are recognized by their install path or
-// module name. A shell that merely mentions one does not count.
 const SCRIPT_HOSTS = new Set(["node", "bun", "python", "pythonw"]);
-const SCRIPTS = [
-  [/[\\/]node_modules[\\/]@google[\\/]gemini-cli[\\/]/i, "Gemini CLI"],
-  [/[\\/]node_modules[\\/]opencode(-ai)?[\\/]/i, "opencode"],
-  [/[\\/]cursor-agent[\\/]/i, "Cursor"],
-  [/\s-m\s+hermes_cli\b/i, "Hermes"],
-];
-
-// Clients that do have a reader. Those readers see only this account's files.
-const READ = { claude: "Claude Code", codex: "Codex", agy: "Antigravity CLI" };
-
-const base = name => String(name ?? "").toLowerCase().replace(/\.exe$/, "");
 const sorted = set => [...set].sort((a, b) => a.localeCompare(b, "en"));
 
-// mine: true, false, or null when Windows would not say. Unknown is not
-// assumed to be this account.
-export function scanClients(processes) {
+// Unknown ownership is never assumed to be this account.
+export function scanClients(processes, additionalAdapters = installedReaders) {
+  const { readers, unlisted } = clientSignatures([...builtinAdapters, ...additionalAdapters]);
   const noReader = new Set();
   const otherAccounts = new Set();
   let codexRunning = false;
   for (const { name, commandLine, mine } of processes) {
-    const exe = base(name);
-    if (Object.hasOwn(EXECUTABLES, exe)) noReader.add(EXECUTABLES[exe]);
-    if (Object.hasOwn(READ, exe)) {
-      if (mine !== true) otherAccounts.add(READ[exe]);
-      else if (exe === "codex") codexRunning = true;
+    const exe = executableName(name);
+    const reader = readers.get(exe);
+    if (reader) {
+      if (mine !== true) otherAccounts.add(reader.capabilities.processSignatures.label);
+      else if (reader.kind === "codex") codexRunning = true;
     }
-    if (!SCRIPT_HOSTS.has(exe) || !commandLine) continue;
-    for (const [pattern, label] of SCRIPTS) if (pattern.test(commandLine)) noReader.add(label);
+    for (const client of unlisted) {
+      if (client.executables.includes(exe) ||
+          (commandLine && SCRIPT_HOSTS.has(exe) && client.script?.test(commandLine))) noReader.add(client.label);
+    }
   }
   return { noReader: sorted(noReader), otherAccounts: sorted(otherAccounts), codexRunning };
 }
@@ -76,22 +55,24 @@ public static class RelayOwner {
   }
 }
 '@
-$agents='claude.exe','codex.exe','agy.exe'
+$agents=$env:RELAY_READER_IMAGES -split ','
 @(Get-CimInstance Win32_Process | ForEach-Object {
   $mine=$null
   if ($agents -contains $_.Name) { $mine=[RelayOwner]::IsMine([uint32]$_.ProcessId) }
   [pscustomobject]@{ name=$_.Name; commandLine=$_.CommandLine; mine=$mine }
 }) | ConvertTo-Json -Compress`;
 
-export function runningUnreadClients() {
+export function runningUnreadClients(additionalAdapters = installedReaders) {
   if (process.platform !== "win32") return Promise.reject(new Error("process check needs Windows"));
   const shell = path.join(process.env.SystemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+  const { readers } = clientSignatures([...builtinAdapters, ...additionalAdapters]);
+  const images = [...readers.keys()].map(name => name + ".exe").join(",");
   return new Promise((resolve, reject) => {
     execFile(shell, ["-NoProfile", "-NonInteractive", "-Command", SCRIPT],
-      { windowsHide: true, timeout: 15000, maxBuffer: 16 * 1024 * 1024 }, (error, stdout) => {
+      { env: { ...process.env, RELAY_READER_IMAGES: images }, windowsHide: true, timeout: 15000, maxBuffer: 16 * 1024 * 1024 }, (error, stdout) => {
         if (error) return reject(new Error("process check failed"));
         try {
-          resolve(scanClients([JSON.parse(stdout)].flat()));
+          resolve(scanClients([JSON.parse(stdout)].flat(), additionalAdapters));
         } catch {
           reject(new Error("process check failed"));
         }

@@ -23,6 +23,8 @@ node watcher-package.mjs verify <directory> <package-digest>
 
 The builder copies the fixed broker and worker modules and the three runtimes, compiles the named-pipe helper, and creates an empty job database. The digest covers the member names and their exact bytes. Review the source revision and the provenance of the installed executables before approving a digest. A digest by itself establishes byte identity.
 
+The watcher includes `builtin-adapters.mjs`, `codex-reader.mjs`, `codex-adapter.mjs`, `claude-reader.mjs` and `claude-adapter.mjs`. Optional readers and delivery adapters stay outside this package. Existing installations remain pinned to their reviewed package and digest. For a base that lacks these modules, build and review a complete package before upgrading. Partial staging requires the dependencies to be present in the verified base. This split leaves the job store format unchanged.
+
 Run the plan in 64-bit Windows PowerShell. It verifies package hashes, checks for an existing installation, account or task collision, and constructs the two task definitions in memory. It makes no installation changes.
 
 ```text

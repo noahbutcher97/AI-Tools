@@ -1,3 +1,4 @@
+import { CODEX_META_KEY } from "./codex-adapter.mjs";
 import { isObject } from "./host-meta.mjs";
 export * from "./host-meta.mjs";
 
@@ -18,7 +19,7 @@ export * from "./host-meta.mjs";
 // The namespace key is ALLOW-LISTED even though the fields inside it are not.
 // A host inventing a different key gets no trust and yields no origin, which is
 // the safe default and what makes the deny-list inside acceptable (spec 4.4b).
-export const CODEX_META_KEY = "x-codex-turn-metadata";
+export { CODEX_META_KEY };
 
 export function detectRequestOrigin(extra) {
   if (!isObject(extra) || !isObject(extra._meta)) return null;

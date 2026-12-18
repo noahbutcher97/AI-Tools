@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { CODEX_META_KEY } from "./codex-adapter.mjs";
 import {
-  CODEX_META_KEY,
   HOST_META_MAX_BYTES,
   buildHostMetadata,
   detectRequestOrigin,
