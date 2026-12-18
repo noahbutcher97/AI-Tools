@@ -6,6 +6,7 @@ import { sendMessage } from "./client.mjs";
 import { digest, exactKeys, HOST, matches, UUID } from "./delivery-protocol.mjs";
 import { captureCursor, prove } from "./proof.mjs";
 import { builtinAdapter } from "./builtin-adapters.mjs";
+import { SELF_DECLARED_PROOF } from "./relay-leaf.mjs";
 
 const PREFIX = "local-proof.";
 const MAX_HANDLE = 8192;
@@ -78,18 +79,21 @@ export async function localStatus(handle, { profile = os.homedir(), verify = pro
     const kind = send ? ["kind"] : [];
     let state;
     let label = "Transcript proof";
+    let selfDeclared = false;
     if (exactKeys(record, ["cursor", "expected", ...kind])) {
       state = await verify(record.cursor, record.expected, { profile });
     } else {
       if (record.v !== 2 || !exactKeys(record, ["v", "binding", "cursor", "expected", ...kind])) return unavailable();
       const reader = await proofReader(record.binding, proofAdapters, checkProofBinding);
       label = builtinAdapter(record.binding.adapter)?.capabilities.proofDetail ?? proofDetail?.(record.binding.adapter) ?? label;
+      selfDeclared = reader.selfDeclared === true;
+      if (selfDeclared) label = SELF_DECLARED_PROOF;
       if (!matchesCursor(record.binding, record.cursor)) return unavailable();
       state = await reader.verify(record.cursor, record.expected, { profile, binding: record.binding });
     }
     if (!["pending", "delivered", "proof_unavailable"].includes(state)) state = "proof_unavailable";
     return { ok: state === "delivered", state, handle, to: record.cursor.id, ...(send && { kind: "send" }), ...(record.v === 2 && { binding: record.binding }),
-      proofVerified: state === "delivered", checkedAt: new Date().toISOString(), detail: label + ": " + state };
+      proofVerified: !selfDeclared && state === "delivered", checkedAt: new Date().toISOString(), detail: label + ": " + state };
   } catch { return unavailable(); }
 }
 

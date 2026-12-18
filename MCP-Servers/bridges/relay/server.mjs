@@ -9,6 +9,7 @@ import { resolveAddress } from "./resolve-address.mjs";
 import { pingTarget, sendAddressed, sendStatus } from "./addressed-send.mjs";
 import { addressedEffect } from "./addressed-effect.mjs";
 import { allInstalledAdapters } from "./installed-readers.mjs";
+import { registerPullTools } from "./mcp-pull.mjs";
 import { resolveCallerIdentity, resolveWatchCaller } from "./identity.mjs";
 import { inventory, queryFleet } from "./fleet.mjs";
 import { activePeers, formatPeerListing, listPeers } from "./ssh-peers.mjs";
@@ -16,11 +17,8 @@ import { fleetReadiness, loadedBuild, readReadiness } from "./readiness.mjs";
 
 // Cross-agent relay — MCP face (spec 4.1, 4.4).
 //
-// This is the sandbox crossing. Codex spawns MCP servers from its parent
-// process rather than through the command sandbox, which is why the existing
-// bridges reach the network from Codex at all (spec 3.4). The `claude -p`
-// delegate therefore lives on this side of the boundary and nowhere else:
-// `allowDelegate` is true here and false in the CLI unless asked for.
+// A host can launch this bridge outside its command sandbox (spec 3.4).
+// Delegation is enabled here and requires explicit opt-in in the CLI.
 //
 // It is also the preferred face for both agents because message payloads are
 // multi-line prose, and shell quoting corrupts exactly that.
@@ -36,6 +34,7 @@ process.on("warning", (warning) => {
 
 
 const server = new McpServer({ name: "relay-bridge", version: "0.1.0" });
+registerPullTools(server, { adapters: allInstalledAdapters });
 
 server.tool(
   "relay_watch",
@@ -60,7 +59,7 @@ server.tool(
     all_hosts: z.boolean().optional().describe("Query the configured hosts concurrently. An explicit workspace scope applies on this host."),
   },
   // Local discovery reads inventory from the configured adapters. Declared read-only so
-  // a host can auto-approve it: measured from a real Codex session, a tool with
+  // a host can auto-approve it: measured from a live session, a tool with
   // no readOnlyHint is treated as side-effecting, and under
   // `approval_policy = "never"` the call fails outright rather than prompting.
   { readOnlyHint: true, destructiveHint: false, openWorldHint: true },

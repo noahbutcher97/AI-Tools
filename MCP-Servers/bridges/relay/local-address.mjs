@@ -17,6 +17,15 @@ function readOptional(root, file) {
   }
 }
 
+export function enabledAdapterKinds(dir) {
+  const config = readOptional(dir, "inventory-adapters.json");
+  if (config === undefined) return undefined;
+  if (!exactKeys(config, ["enabled"]) || !Array.isArray(config.enabled)) {
+    throw new Error("invalid inventory configuration");
+  }
+  return config.enabled;
+}
+
 function readHost(dir) {
   const machine = readOptional(dir, "machine.json");
   if (machine === undefined) return null;
@@ -49,12 +58,8 @@ export function createLocalAddresses({ root = installationRoot, additionalAdapte
   listingReaders = installedListingReaders,
   runningClients = () => runningUnreadClients([...additionalAdapters, ...listingReaders]) } = {}) {
   function readers(dir, extra = []) {
-    const config = readOptional(dir, "inventory-adapters.json");
-    if (config === undefined) return createLocalInventory([...additionalAdapters, ...extra]);
-    if (!exactKeys(config, ["enabled"]) || !Array.isArray(config.enabled)) {
-      throw new Error("invalid inventory configuration");
-    }
-    return createLocalInventory([...additionalAdapters, ...extra], [...config.enabled, ...extra.map(r => r.kind)]);
+    const enabled = enabledAdapterKinds(dir);
+    return createLocalInventory([...additionalAdapters, ...extra], enabled?.concat(extra.map(r => r.kind)));
   }
 
   function gaps(scan, everything) {

@@ -8,6 +8,7 @@ import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { parseArgs } from "./client.mjs";
+import { createAntigravityAdapter } from "./antigravity-adapter.mjs";
 import { addIndexedSession } from "./fixtures/session-index.mjs";
 
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -55,7 +56,28 @@ test("relay bridge registers discovery, send and receipt lookup", async () => {
     return tools.map((t) => t.name).sort();
   });
 
-  assert.deepEqual(names, ["relay_doctor", "relay_list", "relay_ping", "relay_resolve", "relay_send", "relay_watch"]);
+  assert.deepEqual(names, ["relay_ack", "relay_doctor", "relay_inbox", "relay_list", "relay_ping", "relay_resolve", "relay_send", "relay_watch"]);
+});
+
+test("stdio inbox and ack use the host mailbox and advance the original delivery cursor", async () => {
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), "pull-"));
+  const id = "11111111-1111-4111-8111-111111111111";
+  const adapter = createAntigravityAdapter({ profile });
+  const cursor = adapter.proof.capture({ id });
+  assert.ok((await adapter.submit({ id }, "test notice")).ok);
+  await withClient("pickup", async client => {
+    const call = async (name, args = {}) => JSON.parse((await client.callTool({ name, arguments: args })).content[0].text);
+    const inbox = await call("relay_inbox");
+    assert.equal(inbox.proofVerified, true);
+    const [message] = inbox.messages;
+    assert.equal(message.text, "test notice");
+    assert.equal((await call("relay_ack", { ids: [id] })).cause, "unknown_message");
+    assert.equal(adapter.proof.verify(cursor, message.sha256), "pending");
+    assert.equal((await call("relay_ack", { ids: [message.id] })).proofVerified, true);
+    assert.equal(adapter.proof.verify(cursor, message.sha256), "delivered");
+    assert.deepEqual((await call("relay_inbox")).messages, []);
+  }, { HOME: profile, USERPROFILE: profile, RELAY_SHARED_GATEWAY: "", ANTIGRAVITY_CONVERSATION_ID: id,
+    CODEX_THREAD_ID: "", CODEX_SESSION_ID: "", CLAUDE_CODE_SESSION_ID: "" });
 });
 
 test("MCP refuses malformed host selectors and receipt handles before discovery", async () => {
