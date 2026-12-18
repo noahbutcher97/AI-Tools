@@ -3,11 +3,14 @@ import { installationRoot } from "./fleet.mjs";
 import { readScheduleGrant } from "./run-handoff.mjs";
 import { reportJob } from "./completion-broker.mjs";
 import { branchBinding, fileBinding, scheduleBinding } from "./schedule-watch.mjs";
+import { builtinAdapters, watchGrantAdapters } from "./builtin-adapters.mjs";
+
+const watchRefusalDetail = builtinAdapters.find(a => a.capabilities.watchGrant)?.capabilities.watchRefusalDetail;
 
 export async function subscribeWatch(to, condition, identity, { root = installationRoot(), port } = {}) {
-  if (!matches(UUID, to) || !matches(UUID, condition) || identity?.id !== to || identity.provider !== "codex") {
+  if (!matches(UUID, to) || !matches(UUID, condition) || identity?.id !== to || !watchGrantAdapters.has(identity?.provider)) {
     return { ok: false, state: "denied",
-      detail: "Activate the watch from the intended Codex thread, using its shell or its relay_watch MCP tool." };
+      detail: watchGrantAdapters.get(identity?.provider)?.capabilities.watchRefusalDetail ?? watchRefusalDetail };
   }
   try {
     const bindings = [[scheduleBinding, "activate_schedule"], [fileBinding, "activate_file"], [branchBinding, "activate_branch"]];

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { buildMetaLine, hasLocalDeliveryRoute, mintConversationId } from "./relay-leaf.mjs";
-import { builtinAdapter } from "./builtin-adapters.mjs";
+import { builtinAdapters } from "./builtin-adapters.mjs";
 import { sendMessage } from "./client.mjs";
 import { HOST, matches, UUID } from "./delivery-protocol.mjs";
 import { resolveLocalAddress } from "./local-address.mjs";
@@ -53,13 +53,15 @@ function dataEnvelope(binding, { message, kind, conversation, messageId, inReply
 // the current installed inventory. They cannot introduce or replace a route.
 export function createBoundDelivery({ resolve = resolveLocalAddress, adapters = [], nativeOptions = {} } = {}) {
   const routes = new Map();
-  for (const adapter of adapters) {
+  for (const adapter of [...builtinAdapters, ...adapters]) {
     const { kind } = adapter;
-    if (!matches(HOST, kind) || builtinAdapter(kind) || routes.has(kind)) {
+    if (!matches(HOST, kind) || routes.has(kind)) {
       throw new Error("Invalid or duplicate local delivery adapter.");
     }
-    routes.set(kind, hasLocalDeliveryRoute(adapter) ? { validId: adapter.validId.bind(adapter), ready: adapter.ready.bind(adapter),
-      submit: adapter.submit.bind(adapter) } : null);
+    const route = hasLocalDeliveryRoute(adapter) ? {
+      validId: adapter.validId.bind(adapter), ready: adapter.ready.bind(adapter), submit: adapter.submit.bind(adapter),
+    } : null;
+    routes.set(kind, { capabilities: adapter.capabilities, builtin: builtinAdapters.includes(adapter), route });
   }
 
   return async function sendBound(input, options = {}) {
@@ -91,15 +93,15 @@ export function createBoundDelivery({ resolve = resolveLocalAddress, adapters = 
     const { binding } = first;
     const changed = () => refused("binding_changed", "The selected session binding changed. Resolve the intended target again.");
     if (expected && !sameBinding(expected, binding)) return changed();
-    const capabilities = builtinAdapter(binding.adapter)?.capabilities;
+    const { capabilities, builtin, route } = routes.get(binding.adapter) ?? {};
     async function recheck() {
       const current = await lookup(capabilities?.lateEligibilitySample);
       if (!current.ok) return current;
       return sameBinding(current.binding, binding) ? null : changed();
     }
 
-    if (capabilities?.nativeBoundSend) {
-      if (!matches(UUID, binding.id.toLowerCase())) return refused("invalid_target", "Codex requires a native thread UUID.");
+    if (builtin && capabilities.nativeBoundSend) {
+      if (!matches(UUID, binding.id.toLowerCase())) return refused("invalid_target", capabilities.invalidBoundTargetDetail);
       const result = await sendMessage({
         ...nativeOptions, to: binding.id, exactId: true, allowDelegate: false, kind, message, origin, identity,
         conversation, inReplyTo, re, dryRun, checkLocalBinding: recheck,
@@ -110,7 +112,6 @@ export function createBoundDelivery({ resolve = resolveLocalAddress, adapters = 
       return { ...result, binding, dispatch: dryRun ? "not_submitted" : "accepted", state: dryRun ? "eligible" : "queued" };
     }
 
-    const route = routes.get(binding.adapter);
     if (!route) return refused("unsupported_route", capabilities?.exactIdUnsupportedDetail ??
       "This installed reader has no exact delivery operation.");
     if (re != null) return refused("reference_unavailable", "This delivery adapter has no exact turn-reference reader.");

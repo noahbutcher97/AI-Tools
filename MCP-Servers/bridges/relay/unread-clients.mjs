@@ -13,20 +13,20 @@ export function scanClients(processes, additionalAdapters = installedReaders) {
   const { readers, unlisted } = clientSignatures([...builtinAdapters, ...additionalAdapters]);
   const noReader = new Set();
   const otherAccounts = new Set();
-  let codexRunning = false;
+  const runningReaders = new Set();
   for (const { name, commandLine, mine } of processes) {
     const exe = executableName(name);
     const reader = readers.get(exe);
     if (reader) {
       if (mine !== true) otherAccounts.add(reader.capabilities.processSignatures.label);
-      else if (reader.kind === "codex") codexRunning = true;
+      else runningReaders.add(reader.kind);
     }
     for (const client of unlisted) {
       if (client.executables.includes(exe) ||
           (commandLine && SCRIPT_HOSTS.has(exe) && client.script?.test(commandLine))) noReader.add(client.label);
     }
   }
-  return { noReader: sorted(noReader), otherAccounts: sorted(otherAccounts), codexRunning };
+  return { noReader: sorted(noReader), otherAccounts: sorted(otherAccounts), runningReaders: sorted(runningReaders) };
 }
 
 // A process's owner is read from its token. WMI's GetOwner took about a second
@@ -66,7 +66,7 @@ export function runningUnreadClients(additionalAdapters = installedReaders) {
   if (process.platform !== "win32") return Promise.reject(new Error("process check needs Windows"));
   const shell = path.join(process.env.SystemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
   const { readers } = clientSignatures([...builtinAdapters, ...additionalAdapters]);
-  const images = [...readers.keys()].map(name => name + ".exe").join(",");
+  const images = [...readers.keys()].filter(name => /^[a-z0-9._-]+$/i.test(name)).map(name => name + ".exe").join(",");
   return new Promise((resolve, reject) => {
     execFile(shell, ["-NoProfile", "-NonInteractive", "-Command", SCRIPT],
       { env: { ...process.env, RELAY_READER_IMAGES: images }, windowsHide: true, timeout: 15000, maxBuffer: 16 * 1024 * 1024 }, (error, stdout) => {

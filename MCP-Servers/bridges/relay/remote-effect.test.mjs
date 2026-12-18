@@ -271,6 +271,23 @@ test("malformed or unregistered routes cannot disclose private diagnostics or sp
   assert.deepEqual(f.calls, []);
 });
 
+test("remote effect capability gates custom routes and preserves late selection", needsDb, async t => {
+  const f = await fixture(t);
+  const request = { ...f.base, op: "resolve", action: "send" };
+  const adapter = f.options.adapters[0];
+  adapter.capabilities = { remoteBoundEffect: false };
+  assert.equal(await f.wire(request), "restricted_route");
+  adapter.capabilities = { remoteBoundEffect: true, lateEligibilitySample: true };
+  const samples = [];
+  f.options.resolve = async (target, options) => {
+    samples.push(options.requireLateEligibility);
+    return { ok: true, target };
+  };
+  assert.equal(await f.wire(request), "eligible");
+  assert.deepEqual(samples, [true, true]);
+  assert.deepEqual(f.calls, []);
+});
+
 test("bound native probes repeat the queue and selection barriers after cursor capture", needsDb, async t => {
   const f = await fixture(t);
   const id = "00000000-0000-4000-8000-000000000001";

@@ -8,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { createAntigravityAdapter, pickupHeldMessages } from "./antigravity-adapter.mjs";
 import { parseArgs } from "./client.mjs";
+import { allInstalledAdapters, installedListingReaders, installedReaders } from "./installed-readers.mjs";
 import { resolveCallerIdentity } from "./identity.mjs";
 import { createInstalledDelivery } from "./installed-delivery.mjs";
 import { createLocalAddresses } from "./local-address.mjs";
@@ -67,7 +68,7 @@ test("send -> peek -> pickup -> status advances from pending to delivered across
     root: () => installRoot,
     additionalAdapters: [adapter],
     listingReaders: [],
-    runningClients: async () => ({ noReader: [], otherAccounts: [], codexRunning: false }),
+    runningClients: async () => ({ noReader: [], otherAccounts: [], runningReaders: [] }),
   });
   const delivery = createInstalledDelivery({
     resolve: addresses.resolve,
@@ -222,8 +223,32 @@ test("ANTIGRAVITY_CONVERSATION_ID resolves verified caller identity without acce
       },
     },
   );
-  const id = resolveCallerIdentity({ env });
+  assert.equal(resolveCallerIdentity({ env }), null);
+  const id = resolveCallerIdentity({ env, adapters: allInstalledAdapters });
   assert.deepEqual(id, { id: LIVE, provider: "antigravity", channel: "environment", host: {} });
+});
+
+test("listing retains launcher coverage on either platform", () => {
+  const listing = [...installedReaders, ...installedListingReaders].find(a => a.kind === "antigravity");
+  assert.deepEqual(listing.capabilities.processSignatures.executables, ["agy"]);
+});
+
+function cliEnvironment(fields) {
+  const env = { ...process.env };
+  for (const key of ["CODEX_SESSION_ID", "CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID", "ANTIGRAVITY_CONVERSATION_ID", "RELAY_SHARED_GATEWAY"]) {
+    delete env[key];
+  }
+  return { ...env, ...fields };
+}
+
+test("CLI pickup refuses a conflicting or mismatched shell identity", () => {
+  for (const extra of [{ ANTIGRAVITY_CONVERSATION_ID: LIVE }, {}]) {
+    const env = cliEnvironment({ CODEX_THREAD_ID: LIVE, ...extra });
+    assert.equal(resolveCallerIdentity({ env, adapters: allInstalledAdapters })?.provider, extra.ANTIGRAVITY_CONVERSATION_ID ? undefined : "codex");
+    const result = spawnSync(process.execPath, ["cli.mjs", "pickup", "--peek"], { cwd: bridge, env, encoding: "utf8" });
+    assert.equal(result.status, 2);
+    assert.match(result.stderr, /pickup needs --id/);
+  }
 });
 
 test("parseArgs supports pickup and rejects host, unknown flags, or --peek on other commands", () => {
@@ -242,7 +267,7 @@ test("parseArgs supports pickup and rejects host, unknown flags, or --peek on ot
 
 test("CLI send -> pickup -> ping --status works end-to-end in a disposable profile", windows, t => {
   const { profile } = setupProfile(t, { ids: [LIVE], holdIds: [LIVE] });
-  const env = { ...process.env, HOME: profile, USERPROFILE: profile, ProgramFiles: profile, ANTIGRAVITY_CONVERSATION_ID: LIVE };
+  const env = cliEnvironment({ HOME: profile, USERPROFILE: profile, ProgramFiles: profile, ANTIGRAVITY_CONVERSATION_ID: LIVE });
   const cli = (...args) => {
     const r = spawnSync(process.execPath, ["cli.mjs", ...args], { cwd: bridge, env, encoding: "utf8", timeout: 20000 });
     assert.equal(r.status, 0, `cli ${args.join(" ")} failed:\nSTDOUT: ${r.stdout}\nSTDERR: ${r.stderr}`);
@@ -253,6 +278,12 @@ test("CLI send -> pickup -> ping --status works end-to-end in a disposable profi
   assert.equal(sent.arrival, "pending");
   assert.match(sent.handle, /^local-proof\./);
 
+  const conflict = spawnSync(process.execPath, ["cli.mjs", "pickup"], {
+    cwd: bridge, env: { ...env, CODEX_THREAD_ID: LIVE }, encoding: "utf8",
+  });
+  assert.equal(conflict.status, 2);
+  assert.match(conflict.stderr, /pickup needs --id/);
+
   // Omit --id to test ANTIGRAVITY_CONVERSATION_ID fallback.
   const picked = JSON.parse(cli("pickup", "--json").stdout);
   assert.equal(picked.ok, true);
@@ -262,6 +293,8 @@ test("CLI send -> pickup -> ping --status works end-to-end in a disposable profi
   const status = JSON.parse(cli("ping", "--status", sent.handle, "--json").stdout);
   assert.equal(status.ok, true);
   assert.equal(status.state, "delivered");
+  assert.equal(status.proofVerified, true);
+  assert.match(status.detail, /Pickup proof/);
 });
 
 test("SSH peerEffect forwards exact Antigravity send and returns qualified receipt handle", async () => {

@@ -95,8 +95,8 @@ test("a leading newline or a file of only newlines ends the scan", () => {
 test("a proved notice reads the mode from the profile its proof uses", async () => {
   const profile = tmpdir();
   let seen;
-  await sendProvedNotice(ID, "hello", { profile, send: async (options) => { seen = options.claudeProjectsDir; return { dispatch: "not_submitted" }; } });
-  assert.equal(seen, path.join(profile, ".claude", "projects"));
+  await sendProvedNotice(ID, "hello", { profile, send: async (options) => { seen = options.profile; return { dispatch: "not_submitted" }; } });
+  assert.equal(seen, profile);
 });
 
 test("no record within the scan limit, or none at all, is unknown", () => {

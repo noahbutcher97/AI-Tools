@@ -198,6 +198,13 @@ test("remote ping persists its pre-send cursor and status checks it without send
       undefined, (request, peer) => dispatchRemote(request, peer, recover)) }) };
     assert.equal((await sendStatus(result.handle, cold)).state, "delivered");
     assert.equal((await cold.query(null, f.frames.find(frame => frame.op === "ping"))).reply.state, "delivered");
+    const receipts = new DatabaseSync(f.file);
+    try { receipts.prepare("UPDATE proofs SET cursor=?").run(JSON.stringify({ kind: "claude", id })); }
+    finally { receipts.close(); }
+    let reads = 0;
+    recover.verify = () => { reads++; return "delivered"; };
+    assert.equal((await sendStatus(result.handle, cold)).state, "proof_unavailable");
+    assert.equal(reads, 0);
     assert.equal(f.calls.length, 1);
   } finally { db.close(); }
 });

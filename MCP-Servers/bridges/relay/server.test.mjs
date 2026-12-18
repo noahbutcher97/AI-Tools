@@ -576,7 +576,7 @@ test("the send handler resolves identity from the request, not from its argument
   // the arguments object, which is the mistake worth catching.
   const source = fs.readFileSync(path.join(bridgeDir, "server.mjs"), "utf8");
 
-  assert.equal(source.includes("resolveCallerIdentity({ extra })"), true, "the handler must resolve from the request");
+  assert.equal(source.includes("identity: resolveCallerIdentity({ extra, adapters: allInstalledAdapters })"), true, "the handler must resolve from the request");
   assert.equal(source.includes("args._meta"), false, "identity must never be read from tool arguments");
 });
 

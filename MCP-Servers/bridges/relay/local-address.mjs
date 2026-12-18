@@ -1,12 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
-import { createAntigravityReader } from "./antigravity-reader.mjs";
-import { builtinAdapter } from "./builtin-adapters.mjs";
+import { builtinAdapters } from "./builtin-adapters.mjs";
 import { createLocalInventory } from "./client.mjs";
 import { sharesWorkspace } from "./relay-leaf.mjs";
 import { exactKeys, HOST, matches } from "./delivery-protocol.mjs";
 import { installationRoot } from "./fleet.mjs";
-import { installedReaders } from "./installed-readers.mjs";
+import { installedListingReaders, installedReaders } from "./installed-readers.mjs";
 import { runningUnreadClients } from "./unread-clients.mjs";
 
 function readOptional(root, file) {
@@ -36,7 +35,7 @@ const resolutionDetails = {
   nonlocal_host: "This lookup runs locally. Run it on the named machine.",
   inventory_unavailable: "Local inventory configuration is unavailable. Check the installed reader settings.",
   installation_changed: "The local host or applicable reader set changed during lookup. Resolve the intended session again.",
-  target_not_addressable: "The selected Codex session is no longer eligible for queue submission.",
+  target_not_addressable: "The selected session is no longer eligible for queue submission.",
   binding_changed: "A native session ID now matches that display name. Resolve the intended session again.",
 };
 
@@ -47,7 +46,7 @@ export function createLocalAddresses({ root = installationRoot, additionalAdapte
   // Listing-only readers never take part in resolution, so one that fails or
   // misreads cannot block or misdirect a send. On Windows, Antigravity is in
   // installedReaders; elsewhere it stays listing-only.
-  listingReaders = process.platform === "win32" ? [] : [createAntigravityReader()],
+  listingReaders = installedListingReaders,
   runningClients = () => runningUnreadClients([...additionalAdapters, ...listingReaders]) } = {}) {
   function readers(dir, extra = []) {
     const config = readOptional(dir, "inventory-adapters.json");
@@ -70,9 +69,9 @@ export function createLocalAddresses({ root = installationRoot, additionalAdapte
       unread.push(`${client} under another account`);
       warnings.push(`${client} is running under another Windows account; relay cannot list those sessions`);
     }
-    // Codex threads are listed only while a turn holds their writer lock.
-    if (scan.codexRunning && !everything.some(row => row.kind === "codex")) {
-      const notice = builtinAdapter("codex").capabilities.processSignatures.unlistedIdleNotice;
+    for (const reader of [...builtinAdapters, ...additionalAdapters, ...listingReaders]) {
+      const notice = reader.capabilities?.processSignatures?.unlistedIdleNotice;
+      if (!notice || !scan.runningReaders.includes(reader.kind) || everything.some(row => row.kind === reader.kind)) continue;
       unread.push(notice.label);
       warnings.push(notice.warning);
     }

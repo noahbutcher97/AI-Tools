@@ -47,7 +47,7 @@ const local = createLocalAddresses({
   additionalAdapters: installedAdapters,
   // The synthetic profile must not depend on what this machine is running.
   listingReaders: [],
-  runningClients: async () => ({ noReader: [], otherAccounts: [], codexRunning: false }),
+  runningClients: async () => ({ noReader: [], otherAccounts: [], runningReaders: [] }),
 });
 export const listInstalledTargets = local.list;
 export const localHostLabel = local.hostLabel;

@@ -7,25 +7,21 @@ import {
 } from "./relay-leaf.mjs";
 import { exactKeys, matches, HOST, UUID } from "./delivery-protocol.mjs";
 import { builtinAdapter, builtinAdapters } from "./builtin-adapters.mjs";
-import { resolveClaudeReference } from "./claude-reader.mjs";
-import { defaultCodexHome, defaultOpenDb, readCodexTargets, resolveCodexReference, threadIsInStore } from "./codex-reader.mjs";
 
 export { appendPrivateFile, preparePrivateFile, writeNewPrivateFile, SpoolError } from "./private-file.mjs";
 export {
   normalizeCwd, sharesWorkspace, stripExtendedPrefix, mintConversationId, parseConversationId,
   conversationVerdict, RELAY_META_PREFIX, buildMetaLine, parseMetaFromMessage, defaultSpoolPath, hasLocalDeliveryRoute,
 } from "./relay-leaf.mjs";
-export { buildDelegateInvocation, DELEGATE_PERMISSION_MODES, resolveClaudeCommand } from "./claude-adapter.mjs";
-export { encodeProjectDir, permissionClassOf, readClaudePermissionClass } from "./claude-reader.mjs";
-export { codexQueueBlock, defaultRunQueue, resolveCodexCommand } from "./codex-adapter.mjs";
-export { resolveCodexReference } from "./codex-reader.mjs";
+export * from "./builtin-adapters.mjs";
 
 // Keep the historical listing and ambiguity order independent of dispatch priority.
-const builtinInventory = [builtinAdapter("claude"), builtinAdapter("codex")];
+const builtinInventory = [...builtinAdapters].sort((a, b) =>
+  Number(a.capabilities.lateEligibilitySample) - Number(b.capabilities.lateEligibilitySample));
 const native = builtinAdapters.find(adapter => adapter.capabilities.nativeBoundSend);
 export const SEND_CAUSES = {
   ...GENERIC_SEND_CAUSES,
-  WRONG_KIND: builtinAdapter("claude").capabilities.legacyRefusalCause,
+  WRONG_KIND: builtinAdapters.find(a => a.capabilities.legacyRefusalCause).capabilities.legacyRefusalCause,
 };
 
 export function buildRelayEnvelope({ transport, ...fields } = {}) {
@@ -93,9 +89,6 @@ export async function sendMessage(options = {}, { binding, buildEnvelope = build
     // Authenticated caller identity, resolved per call by the calling face from
     // whichever host channel is available. Never accepted from a tool argument.
     identity = null,
-    openDb = defaultOpenDb,
-    codexHome = defaultCodexHome(),
-    ...discovery
   } = options;
 
   let submissionStarted = false;
@@ -115,8 +108,8 @@ export async function sendMessage(options = {}, { binding, buildEnvelope = build
   }
   // Discovery is run here rather than accepting a listing from the caller: a
   // listing that is seconds old is already stale on both sides.
-  const { targets } = binding ? await readCodexTargets(codexHome, now, openDb)
-    : await discoverTargets({ ...discovery, codexHome, openDb, now, scope: "all" });
+  const { targets } = binding ? await native.enumerate({ ...options, now })
+    : await discoverTargets({ ...options, now, scope: "all" });
   const exact = targets.filter((t) => t.id === to && (!binding || t.kind === binding.adapter));
   const matches = exact.length || binding || options.exactId ? exact : targets.filter((t) => t.name === to);
   if (matches.length > 1) return fail(SEND_CAUSES.NOT_ADDRESSABLE, "ambiguous session address");
@@ -134,11 +127,11 @@ export async function sendMessage(options = {}, { binding, buildEnvelope = build
   const openedNew = kind === "reply" && !conversationIn;
 
   if (!target) {
-    if (isThreadId(to) && (await threadIsInStore(codexHome, to, openDb))) {
+    if (await native.wasRecentlyPresent(to, options)) {
       return fail(
         SEND_CAUSES.DISAPPEARED,
         "that session has ended since it was listed; re-list to see what is live now",
-        "codex",
+        native.kind,
       );
     }
     return fail(SEND_CAUSES.NOT_FOUND, `no live agent session is named "${to}"`);
@@ -185,8 +178,8 @@ export async function sendMessage(options = {}, { binding, buildEnvelope = build
 
 // Explicit turn references are read only from the selected session.
 async function resolveTargetForRead(options) {
-  const { to, codexHome = defaultCodexHome(), openDb = defaultOpenDb, now = Date.now() } = options;
-  const { targets } = await discoverTargets({ ...options, codexHome, openDb, now, scope: "all" });
+  const { to } = options;
+  const { targets } = await discoverTargets({ ...options, scope: "all" });
   const exact = targets.filter(t => t.id === to);
   const matches = exact.length ? exact : targets.filter(t => t.name === to);
   if (matches.length > 1) return { error: { ok: false, detail: "ambiguous reference target" } };
@@ -198,12 +191,12 @@ async function resolveTargetForRead(options) {
 }
 
 export async function resolveReference(options = {}) {
-  const { re, codexHome = defaultCodexHome(), openDb = defaultOpenDb, excerptLimit = 280 } = options;
+  const { re } = options;
   const { target, error } = await resolveTargetForRead(options);
   if (error) return { ok: false, detail: error.detail };
   if (!re || typeof re !== "string" || re.length > 128) return { ok: false, detail: "invalid turn reference" };
-  if (target.kind === "claude") return resolveClaudeReference(target, options, re, Math.max(0, Math.min(280, excerptLimit)));
-  return resolveCodexReference(target.id, re, { codexHome, openDb, excerptLimit });
+  const adapter = builtinAdapter(target.kind);
+  return adapter.resolveReference(target.id, re, options, target);
 }
 
 // ── CLI argument parsing ──
@@ -484,7 +477,8 @@ export function createLocalInventory(additionalAdapters = [], enabledKinds) {
     }
     const enumerate = adapter.enumerate.bind(adapter);
     const hasRoute = hasLocalDeliveryRoute(adapter);
-    adapters.push({ kind, enumerate: async () => projectLocalInventory(kind, await enumerate(), hasRoute) });
+    adapters.push({ kind, capabilities: adapter.capabilities,
+      enumerate: async () => projectLocalInventory(kind, await enumerate(), hasRoute) });
   }
 
   let enabled = adapters;

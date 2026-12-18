@@ -312,6 +312,7 @@ export function normalizeCapabilities(adapter = {}) {
     unverifiedMcpPull: Boolean(raw.unverifiedMcpPull),
     defaultCliPickup: Boolean(raw.defaultCliPickup),
     legacyHeldSubdir: raw.legacyHeldSubdir ?? null,
+    proofDetail: raw.proofDetail ?? "Transcript proof",
     proof: raw.proof ?? (adapter?.proof ? "custom" : null),
     readinessAuthRequired: Boolean(raw.readinessAuthRequired),
     packagedProviderBinary: raw.packagedProviderBinary ?? null,

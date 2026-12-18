@@ -77,7 +77,7 @@ async function startProvider() {
   if (checkMcp || installedMcp) {
     args.push("-c", 'mcp_servers.relay.tools.relay_watch.approval_mode="approve"');
     args.push("-c", 'mcp_servers.relay.enabled_tools=["relay_watch"]');
-    for (const name of ["CODEX_THREAD_ID","CODEX_SESSION_ID","CLAUDE_CODE_SESSION_ID"]) delete env[name];
+    for (const name of ["CODEX_THREAD_ID","CODEX_SESSION_ID","CLAUDE_CODE_SESSION_ID","ANTIGRAVITY_CONVERSATION_ID"]) delete env[name];
   }
   const child = spawn(image, args, { cwd: checkMcp || installedMcp ? mcpWorkspace : root, env, windowsHide: true, stdio: ["pipe", "pipe", "ignore"] });
   const closed = once(child, "close");
@@ -407,6 +407,7 @@ async function runTrial() {
     const env = { ...process.env, CODEX_THREAD_ID: id };
     delete env.CODEX_SESSION_ID;
     delete env.CLAUDE_CODE_SESSION_ID;
+    delete env.ANTIGRAVITY_CONVERSATION_ID;
     const command = installedWatch ? ["watch", "--notify", id, installedBranch ? preparedTrial : fs.readFileSync(path.join(signals, "authorized"), "utf8")] :
       ["run", "--", process.execPath, "-e", "process.exit(23)"];
     let job, activation;

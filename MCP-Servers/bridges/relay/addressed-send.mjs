@@ -84,7 +84,7 @@ export async function sendAddressed(options, { directory = loadDirectory, query 
   if (lookup.state !== "eligible") return failed(lookup.error ?? lookup.state, {
     dispatch: "not_submitted", ...(!options.dryRun && { handle }),
   });
-  if (options.dryRun) return { ok: true, to: options.to, state: "eligible", detail: "Resolved an eligible remote Codex target." };
+  if (options.dryRun) return { ok: true, to: options.to, state: "eligible", detail: "Resolved an eligible remote target." };
   onHandle(handle);
   const result = await exchange(entry, fleet.local, frame, query);
   if (result.error || result.state === "unknown") return { ok: false, cause: "unknown", handle,
