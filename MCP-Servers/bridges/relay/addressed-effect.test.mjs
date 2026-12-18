@@ -59,6 +59,20 @@ async function fixture(t) {
   return { cli, mcp, configure, write, grants, root, env, frames: () => records("lookup-frames.jsonl"), submitted: () => records("peer/submitted.jsonl") };
 }
 
+test("a self-declared reader refuses remote delivery before the sender transmits a body", async t => {
+  try { await import("node:sqlite"); } catch { return t.skip("node:sqlite unavailable"); }
+  const f = await fixture(t);
+  f.configure({ pullId: shared });
+  const request = { host: "host-b", id: shared, message: "Synthetic notice" };
+  const control = await f.mcp("relay_send", { ...request, adapter: "sample", dry_run: true });
+  assert.equal(control.state, "eligible");
+  const denied = await f.mcp("relay_send", { ...request, adapter: "other" });
+  assert.equal(denied.cause, "restricted_route");
+  assert.equal(denied.dispatch, "not_submitted");
+  assert.deepEqual(f.frames().map(row => row.op), ["resolve", "resolve"]);
+  assert.ok(f.frames().every(row => !Object.hasOwn(row, "message")));
+});
+
 test("remote CLI and MCP keep selection, retries and cold status bound to the same reader", async t => {
   try { await import("node:sqlite"); } catch { return t.skip("node:sqlite unavailable"); }
   const f = await fixture(t);

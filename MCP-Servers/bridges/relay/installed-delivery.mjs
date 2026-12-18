@@ -3,6 +3,7 @@ import { builtinAdapter } from "./builtin-adapters.mjs";
 import { createBoundDelivery } from "./bound-delivery.mjs";
 import { sendMessage } from "./client.mjs";
 import { installedReaders } from "./installed-readers.mjs";
+import { normalizeCapabilities } from "./relay-leaf.mjs";
 import { permitsLocalProof, resolveLocalAddress, resolveLocalAlias } from "./local-address.mjs";
 import { localPing, localStatus, pingBound as probe, receiptReserver, waitForReceipt } from "./local-ping.mjs";
 
@@ -39,7 +40,7 @@ export function createInstalledDelivery({ resolve = resolveLocalAddress, resolve
   sendLegacy = sendMessage, pingLegacy = localPing, profile = os.homedir(), receiptWaitMs = 2000 } = {}) {
   const sendBound = createBoundDelivery({ resolve, adapters });
   const proofAdapters = new Map(adapters.filter(adapter => adapter.proof).map(adapter => [adapter.kind, adapter.proof]));
-  const proofDetail = kind => adapters.find(adapter => adapter.kind === kind)?.capabilities?.proofDetail;
+  const proofDetail = kind => normalizeCapabilities(adapters.find(adapter => adapter.kind === kind)).proofDetail;
   const proofOptions = { profile, proofAdapters, checkProofBinding, proofDetail };
   const pingBound = (selector, options = {}) => probe(selector, { ...options, ...proofOptions, sendBound });
   const status = handle => localStatus(handle, proofOptions);

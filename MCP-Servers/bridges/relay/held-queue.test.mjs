@@ -17,8 +17,9 @@ import { normalizeCapabilities } from "./relay-leaf.mjs";
 const id = "Case:One/../../Two";
 const day = 86400000;
 
-function fixture(verified = false) {
+function fixture(t, verified = false) {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), "held-"));
+  t.after(() => fs.rmSync(profile, { recursive: true, force: true }));
   const descriptor = {
     kind: "sample", validId: value => Boolean(value),
     capabilities: { identify: verified, pull: true, unverifiedMcpPull: !verified },
@@ -42,8 +43,55 @@ function seed(dir, text = "notice", folder = "pending", v = 1) {
   return messageId;
 }
 
-test("legacy pickup keeps UUID directories and sibling logs, other IDs are hashed literally", async () => {
-  const f = fixture();
+test("pickup cannot consume a first submission published after observing an absent mailbox", async t => {
+  const f = fixture(t);
+  assert.equal((await f.ack([randomUUID()])).cause, "unknown_message");
+  assert.equal(fs.existsSync(f.dir), false);
+  const exists = fs.existsSync;
+  let published;
+  t.mock.method(fs, "existsSync", file => {
+    const present = exists(file);
+    if (file === f.dir && !present) published = seed(f.dir);
+    return present;
+  });
+  const result = await pickupHeldMessages(f.options);
+  assert.deepEqual(result, { ok: true, id, adapter: f.adapter.kind, peek: false, messages: [], remaining: 0 });
+  assert.ok(published);
+  assert.deepEqual((await f.peek()).messages.map(m => m.id), [published]);
+  assert.equal(exists(f.log), false);
+});
+
+test("writer setup preserves token creation errors and retries transient lock cleanup failures", async t => {
+  const f = fixture(t);
+  fs.mkdirSync(f.root, { recursive: true, mode: 0o700 });
+  const submit = () => f.adapter.submit({ id }, "notice");
+  const failure = new Error("token creation failed");
+  const open = t.mock.method(fs, "openSync", () => { throw failure; });
+  await assert.rejects(submit(), error => error === failure);
+  open.mock.restore();
+  assert.deepEqual(fs.readdirSync(f.root), []);
+
+  const lock = path.join(f.root, ".writer");
+  fs.mkdirSync(lock);
+  // Some platforms allow a rename over an empty directory.
+  const rename = fs.renameSync;
+  t.mock.method(fs, "renameSync", (from, to) => {
+    if (to === lock && fs.existsSync(lock)) throw Object.assign(new Error("locked"), { code: "EEXIST" });
+    return rename(from, to);
+  });
+  const remove = fs.rmdirSync;
+  const codes = ["EACCES", "EBUSY"];
+  t.mock.method(fs, "rmdirSync", dir => {
+    if (dir === lock && codes.length) throw Object.assign(new Error("busy"), { code: codes.shift() });
+    return remove(dir);
+  });
+  assert.equal((await submit()).ok, true);
+  assert.deepEqual(codes, []);
+  assert.equal(fs.existsSync(lock), false);
+});
+
+test("legacy pickup keeps UUID directories and sibling logs, other IDs are hashed literally", async t => {
+  const f = fixture(t);
   const legacy = createAntigravityAdapter({ profile: f.profile });
   const uuid = randomUUID();
   const parent = path.join(f.profile, ".cross-agent-relay", "held", "antigravity");
@@ -71,7 +119,7 @@ test("legacy pickup keeps UUID directories and sibling logs, other IDs are hashe
 });
 
 test("ack validates before claiming, leaves failed appends recoverable and commits one batch across retries", async t => {
-  const f = fixture();
+  const f = fixture(t);
   const ids = [seed(f.dir), seed(f.dir, "other", "claimed")];
   const left = seed(f.dir, "keep");
   assert.equal((await f.ack(Array(257).fill(ids[0]))).cause, "invalid_ack_batch");
@@ -98,8 +146,8 @@ test("ack validates before claiming, leaves failed appends recoverable and commi
   assert.deepEqual(rows.map(r => r.messageId).sort(), ids.sort());
 });
 
-test("ack retries recognize only complete recent records in the same mailbox", async () => {
-  const f = fixture();
+test("ack retries recognize only complete recent records in the same mailbox", async t => {
+  const f = fixture(t);
   fs.mkdirSync(f.dir, { recursive: true, mode: 0o700 });
   const messageId = randomUUID();
   const row = JSON.stringify({ v: 1, conversationId: id, messageId }) + "\n";
@@ -117,8 +165,8 @@ test("ack retries recognize only complete recent records in the same mailbox", a
   }
 });
 
-test("proof bounds the entire delta even when a matching line appears first", () => {
-  const f = fixture();
+test("proof bounds the entire delta even when a matching line appears first", t => {
+  const f = fixture(t);
   const proof = f.adapter.proof;
   const cursor = proof.capture({ id });
   fs.mkdirSync(f.dir, { recursive: true });
@@ -140,8 +188,8 @@ test("proof bounds the entire delta even when a matching line appears first", ()
   assert.equal(proof.verify(next, expected), "proof_unavailable");
 });
 
-test("self-declared admission evicts only past seven days before checking the adapter limit", async () => {
-  const f = fixture();
+test("self-declared admission evicts only past seven days before checking the adapter limit", async t => {
+  const f = fixture(t);
   const oldest = path.join(f.root, digest("old"));
   for (let n = 0; n < 64; n++) {
     const dir = n ? path.join(f.root, digest(String(n))) : oldest;
@@ -156,14 +204,14 @@ test("self-declared admission evicts only past seven days before checking the ad
   assert.equal(fs.readdirSync(f.root).length, 64);
 });
 
-test("self-declared admission counts pending and claimed records and their encoded bytes", async () => {
-  const f = fixture();
+test("self-declared admission counts pending and claimed records and their encoded bytes", async t => {
+  const f = fixture(t);
   for (let n = 0; n < 63; n++) seed(f.dir, "item", n ? "pending" : "claimed");
   const submit = () => f.adapter.submit({ id }, "item");
   const results = await Promise.all([submit(), submit()]);
   assert.equal(results.filter(r => r.ok).length, 1);
   assert.equal(results.find(r => !r.ok).cause, "mailbox_full");
-  const g = fixture();
+  const g = fixture(t);
   for (let n = 0; n < 8; n++) seed(g.dir, "é".repeat(65500), n ? "pending" : "claimed");
   assert.equal((await g.adapter.submit({ id }, "item")).cause, "mailbox_full");
 });
@@ -190,7 +238,7 @@ async function connect(t, f, env = {}) {
 }
 
 test("MCP requires matching verified identity for both read and acknowledgement", async t => {
-  const f = fixture(true);
+  const f = fixture(t, true);
   const env = {};
   const call = await connect(t, f, env);
   const ids = [seed(f.dir)];
@@ -213,7 +261,7 @@ test("MCP requires matching verified identity for both read and acknowledgement"
 });
 
 test("self-declared MCP pickup rechecks explicit enablement and labels sender receipts", async t => {
-  const f = fixture();
+  const f = fixture(t);
   const call = await connect(t, f);
   const selector = { adapter: f.adapter.kind, id };
   const config = enabled => fs.writeFileSync(path.join(f.profile, "inventory-adapters.json"), JSON.stringify({ enabled }));

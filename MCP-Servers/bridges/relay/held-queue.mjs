@@ -82,8 +82,11 @@ async function withWriter(root, work) {
   const candidate = path.join(root, "." + token);
   fs.mkdirSync(candidate, { mode: 0o700 });
   let owned = candidate;
+  let created = false;
   try {
-    fs.closeSync(fs.openSync(path.join(candidate, token), "wx", 0o600));
+    const fd = fs.openSync(path.join(candidate, token), "wx", 0o600);
+    created = true;
+    fs.closeSync(fd);
     const deadline = performance.now() + 15000;
     for (;;) {
       try {
@@ -103,14 +106,14 @@ async function withWriter(root, work) {
           }
           fs.rmdirSync(lock); // Only succeeds for an empty lock.
         } catch (error) {
-          if (!["ENOENT", "ENOTEMPTY", "EEXIST", "EPERM"].includes(error.code)) throw error;
+          if (!["ENOENT", "ENOTEMPTY", "EEXIST", "EPERM", "EACCES", "EBUSY"].includes(error.code)) throw error;
         }
         await delay(25);
       }
     }
     return await work();
   } finally {
-    fs.unlinkSync(path.join(owned, token));
+    if (created) fs.unlinkSync(path.join(owned, token));
     try { fs.rmdirSync(owned); } catch {}
   }
 }
@@ -360,13 +363,15 @@ async function commitBatch(box, batch, now, previous = new Set()) {
   for (const item of batch) fs.unlinkSync(item.file);
 }
 
-async function access({ adapter, id, profile = os.homedir(), now = Date.now }, peek, work) {
+async function access({ adapter, id, profile = os.homedir(), now = Date.now }, peek, empty, work) {
   try {
     const box = mailbox(adapter, id, typeof profile === "function" ? profile() : profile);
     if (!box) return { ok: false, cause: "invalid_target" };
     if (!box.safe()) return { ok: false, cause: "storage_unsafe" };
+    // A first submission could publish between this check and an unlocked scan.
+    if (!fs.existsSync(box.dir)) return empty(box);
     const run = () => work(box, now());
-    if (peek || !fs.existsSync(box.dir)) return await run();
+    if (peek) return await run();
     return await withWriter(box.limited ? box.root : box.dir, run);
   } catch {
     return { ok: false, cause: "storage_unavailable", detail: "Could not access held messages. Retry with the same IDs." };
@@ -375,7 +380,8 @@ async function access({ adapter, id, profile = os.homedir(), now = Date.now }, p
 
 export function pickupHeldMessages({ peek = false, maxItems = DEFAULT_PICKUP_MAX_ITEMS,
   maxBytes = DEFAULT_PICKUP_MAX_BYTES, ...options }) {
-  return access(options, peek, async (box, now) => {
+  const result = (box, messages = [], remaining = 0) => ({ ok: true, id: box.id, adapter: box.kind, peek, messages, remaining });
+  return access(options, peek, result, async (box, now) => {
     const queue = box.limited && expired(box.dir, now) ? [] : entries(box);
     const batch = [];
     let bytes = 0, consumed = 0;
@@ -392,8 +398,7 @@ export function pickupHeldMessages({ peek = false, maxItems = DEFAULT_PICKUP_MAX
       batch.push(entry);
     }
     if (!peek) await commitBatch(box, batch, now);
-    return { ok: true, id: box.id, adapter: box.kind, peek, messages: batch.map(b => b.message),
-      remaining: queue.length - consumed };
+    return result(box, batch.map(b => b.message), queue.length - consumed);
   });
 }
 
@@ -401,7 +406,8 @@ export async function ackByIds({ ids, ...options }) {
   if (!Array.isArray(ids) || !ids.length || ids.length > MAX_ACK_BATCH || !ids.every(id => matches(UUID, id))) {
     return { ok: false, cause: "invalid_ack_batch" };
   }
-  return access(options, false, async (box, now) => {
+  const unknown = () => ({ ok: false, cause: "unknown_message", detail: "Check relay_inbox and acknowledge only listed message IDs." });
+  return access(options, false, unknown, async (box, now) => {
     const stale = box.limited && expired(box.dir, now);
     const previous = stale ? new Set() : recentAcks(box);
     const requested = new Set(ids);
@@ -414,7 +420,7 @@ export async function ackByIds({ ids, ...options }) {
       batch.set(id, entry);
     }
     if ([...requested].some(id => !previous.has(id) && !batch.has(id))) {
-      return { ok: false, cause: "unknown_message", detail: "Check relay_inbox and acknowledge only listed message IDs." };
+      return unknown();
     }
     await commitBatch(box, [...batch.values()], now, previous);
     return { ok: true, id: box.id, adapter: box.kind, acknowledged: [...requested] };

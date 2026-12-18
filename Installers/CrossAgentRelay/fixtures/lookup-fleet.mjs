@@ -1,17 +1,22 @@
-// The test loader replaces only the public lookup caller's fleet import.
 // Exercise the normal SSH pipes against a local synthetic receiver process.
 import fs from "node:fs";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { setTimeout as wait } from "node:timers/promises";
-import { parseDirectory, requestHost as requestOverPipes } from "../../../MCP-Servers/bridges/relay/fleet.mjs";
-export { INVENTORY_SURVEY_MS } from "../../../MCP-Servers/bridges/relay/fleet.mjs";
+import { parseDirectory, queryFleet as query, requestHost as requestOverPipes } from "../../../MCP-Servers/bridges/relay/fleet.mjs";
+export { inventory, INVENTORY_SURVEY_MS } from "../../../MCP-Servers/bridges/relay/fleet.mjs";
 import { createLocalAddresses } from "../../../MCP-Servers/bridges/relay/local-address.mjs";
 import { receive } from "../../../MCP-Servers/bridges/relay/receive.mjs";
 import { createRemoteLookup } from "../../../MCP-Servers/bridges/relay/remote-lookup-receiver.mjs";
 
 const root = () => process.env.RELAY_FIXTURE_ROOT || path.join(process.env.USERPROFILE, "CrossAgentRelay");
+export { root as installationRoot };
+
+export function queryFleet(op, options) {
+  return query(op, { directory: loadDirectory(), query: requestHost, ...options });
+}
+
 const read = file => JSON.parse(fs.readFileSync(path.join(root(), file), "utf8"));
 const thisFile = fileURLToPath(import.meta.url);
 
