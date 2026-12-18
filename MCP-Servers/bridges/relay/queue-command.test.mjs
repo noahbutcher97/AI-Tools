@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { defaultRunQueue, resolveCodexCommand } from "./client.mjs";
+import { defaultRunQueue, resolveCodexCommand } from "./codex-adapter.mjs";
 
 function windows(files, pathValue = "D:\\Wrappers;D:\\Npm Tools") {
   const present = new Set(files);

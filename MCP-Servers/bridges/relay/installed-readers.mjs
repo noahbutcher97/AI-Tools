@@ -4,4 +4,8 @@
 // listing-only in local-address.mjs so it cannot mark unqualified lookups incomplete.
 import { createAntigravityAdapter } from "./antigravity-adapter.mjs";
 
-export const installedReaders = Object.freeze(process.platform === "win32" ? [createAntigravityAdapter()] : []);
+// Built-ins register separately so the watcher has no optional dependencies.
+export const installedReaders = Object.freeze(process.platform === "win32" ? [{
+  ...createAntigravityAdapter(),
+  capabilities: { processSignatures: { executables: ["agy"], label: "Antigravity CLI" } },
+}] : []);

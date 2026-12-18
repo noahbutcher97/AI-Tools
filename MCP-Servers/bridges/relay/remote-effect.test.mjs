@@ -281,7 +281,7 @@ test("bound native probes repeat the queue and selection barriers after cursor c
     available: () => true,
     resolve: async (selector, opts) => {
       assert.deepEqual(selector, target);
-      assert.equal(opts.requireCodexEligibility, true);
+      assert.equal(opts.requireLateEligibility, true);
       return { ok: true, target };
     },
     check: async (recipient, { checkBinding }) => {

@@ -5,15 +5,10 @@ import path from "node:path";
 import { sendMessage } from "./client.mjs";
 import { digest, exactKeys, HOST, matches, UUID } from "./delivery-protocol.mjs";
 import { captureCursor, prove } from "./proof.mjs";
-import { runProvider } from "./provider-process.mjs";
+import { builtinAdapter } from "./builtin-adapters.mjs";
 
 const PREFIX = "local-proof.";
 const MAX_HANDLE = 8192;
-const codexProof = {
-  validateId: id => matches(UUID, id),
-  capture: (binding, options) => captureCursor({ kind: "codex", id: binding.id }, options),
-  verify: prove,
-};
 
 // Additional readers are supplied by trusted installation code. The authenticated
 // binding selects the reader on recovery, independently of current discovery.
@@ -23,7 +18,10 @@ async function proofReader(binding, proofAdapters, checkProofBinding) {
       typeof binding.id !== "string" || !binding.id.length || binding.id.length > 256 ||
       /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(binding.id)) throw new Error("invalid proof binding");
   if (checkProofBinding && await checkProofBinding(binding) !== true) throw new Error("proof binding unavailable");
-  const reader = binding.adapter === "codex" ? codexProof : proofAdapters?.get(binding.adapter);
+  const builtin = builtinAdapter(binding.adapter);
+  // Use the same verification error mapping for bound and legacy receipts.
+  const reader = builtin?.capabilities.nativeBoundSend
+    ? { ...builtin.proof, verify: prove } : proofAdapters?.get(binding.adapter);
   if (typeof reader?.verify !== "function" ||
       reader.validateId?.(binding.id) !== true) throw new Error("proof unavailable");
   return reader;
@@ -194,8 +192,7 @@ export async function sendProvedNotice(to, message, { allowDelegate = false, pro
       await onHandle(reserved, target);
       handle = reserved;
     },
-    runDelegate: runDelegate ?? (invocation => runProvider(invocation.command, ["--model", "haiku", "--effort", "low", ...invocation.args],
-      { stdin: invocation.stdin, signal })),
+    profile, runDelegate, fastDelegate: true, signal,
   });
   if (result.dispatch === "not_submitted") return { ...result, state: "dispatch_failed" };
   if (!handle) return { ok: false, state: "dispatch_failed", cause: result.cause ?? "proof_unavailable",

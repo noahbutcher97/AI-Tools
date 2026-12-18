@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { encodeProjectDir } from "../../MCP-Servers/bridges/relay/client.mjs";
+import { encodeProjectDir } from "../../MCP-Servers/bridges/relay/claude-reader.mjs";
 
 const cli = fileURLToPath(new URL("../../MCP-Servers/bridges/relay/cli.mjs", import.meta.url));
 const fixture = new URL("./fixtures/operator-transport.mjs", import.meta.url).href;
@@ -35,7 +35,8 @@ function terminal(root, args) {
   const screenFile = path.join(root, "screen.txt");
   const fd = fs.openSync(screenFile, "w");
   try {
-    const r = spawnSync(process.execPath, ["--disable-warning=ExperimentalWarning", "--experimental-test-module-mocks",
+    // Keep Node's module-mocking diagnostics separate from CLI output, including JSON.
+    const r = spawnSync(process.execPath, ["--redirect-warnings=" + path.join(root, "warnings.log"), "--experimental-test-module-mocks",
       "--import", fixture, cli, ...args], { cwd: root, env, stdio: ["ignore", fd, fd], windowsHide: true, timeout: 20000 });
     if (r.error || r.status === null) throw Error("Practice terminal unavailable");
     return { code: r.status, screen: fs.readFileSync(screenFile, "utf8").trim().slice(0, 2000) };

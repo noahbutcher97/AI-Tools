@@ -5,7 +5,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { buildDelegateInvocation, buildRelayEnvelope, sendMessage } from "./client.mjs";
+import { buildDelegateInvocation } from "./claude-adapter.mjs";
+import { buildRelayEnvelope, sendMessage } from "./client.mjs";
 import { resolveCallerIdentity } from "./identity.mjs";
 
 

@@ -144,6 +144,11 @@ test("watcher package contains a complete protected import closure and an empty 
   // Import the actual staged entry points. Neither probe should launch the
   // native helper or require modules that exist only in the source checkout.
   const stagedModule = name => import(pathToFileURL(path.join(out, "relay", name + ".mjs")).href);
+  const { builtinAdapters } = await stagedModule("builtin-adapters");
+  assert.deepEqual(builtinAdapters.map(adapter => adapter.kind), ["codex", "claude"]);
+  for (const optional of ["installed-readers", "antigravity-reader", "antigravity-adapter", "unlisted-clients"]) {
+    assert.ok(!packageFiles.includes("relay/" + optional + ".mjs"));
+  }
   const { startCompletionBroker } = await stagedModule("completion-broker");
   await stagedModule("completion-worker");
   for (const member of packageFiles.filter(p => p.endsWith(".mjs"))) {

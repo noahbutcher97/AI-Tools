@@ -27,7 +27,8 @@ $fileAdditions = @('relay/FileObservation.cs','relay/FileObservation.exe','relay
 $members += $fileAdditions
 $branchModule = 'relay/branch-observation.mjs'
 $members += $branchModule
-foreach ($module in @('client','completion-broker','completion-jobs','completion-protocol','completion-session',
+foreach ($module in @('builtin-adapters','claude-adapter','claude-reader','codex-adapter','codex-reader',
+    'client','completion-broker','completion-jobs','completion-protocol','completion-session',
     'completion-worker','delivery-protocol','fleet','host-meta','identity','private-file','relay-leaf','local-ping','proof','provider-process','run-handoff','schedule-watch','watcher-health')) {
     $members += "relay/$module.mjs"
 }

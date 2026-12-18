@@ -7,7 +7,7 @@ import { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { pingTarget, sendAddressed, sendStatus } from "./addressed-send.mjs";
-import { codexQueueBlock } from "./client.mjs";
+import { codexQueueBlock } from "./codex-adapter.mjs";
 import { newRequestId, parseAddress } from "./delivery-protocol.mjs";
 import { surveyRemoteSelection } from "./fleet.mjs";
 import { captureCursor, prove } from "./proof.mjs";
@@ -39,7 +39,7 @@ async function fixture(t) {
     allowed: (peer, to) => peer === "host-a" && (to === null || to === id),
     resolve: async (selector, options) => {
       assert.deepEqual(selector, { host: "host-b", id });
-      assert.deepEqual(options, { requireCodexEligibility: true });
+      assert.deepEqual(options, { requireLateEligibility: true });
       return target.addressable ? { ok: true, target: { ...selector, adapter: target.kind } } :
         { ok: false, state: "target_not_addressable" };
     },
@@ -225,7 +225,7 @@ test("a receiver survey deadline reports incomplete selection", async t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "relay-survey-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   fs.mkdirSync(path.join(root, "thread-writer-locks"));
-  const survey = () => surveyRemoteSelection({ readerKinds: ["codex"] }, { id }, { codexHome: root, requireCodexEligibility: true });
+  const survey = () => surveyRemoteSelection({ readerKinds: ["codex"] }, { id }, { codexHome: root, requireLateEligibility: true });
   assert.equal((await survey()).state, "missing");
   // Exercise the actual worker timer before this otherwise healthy survey can finish.
   const schedule = globalThis.setTimeout;

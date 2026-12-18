@@ -86,7 +86,7 @@ export async function dispatchBoundRemote(request, peer, options) {
 
   async function selection() {
     if (!permitted()) return "receive_denied";
-    const current = await resolve(binding, { requireCodexEligibility: native });
+    const current = await resolve(binding, { requireLateEligibility: native });
     if (!permitted()) return "receive_denied";
     if (!current?.ok) return current?.state === SEND_CAUSES.NOT_ADDRESSABLE ? "unaddressable" : "unresolved";
     return current.target?.host === binding.host && current.target.id === binding.id &&

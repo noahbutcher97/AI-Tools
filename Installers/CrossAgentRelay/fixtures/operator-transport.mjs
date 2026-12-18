@@ -5,7 +5,8 @@ import { mock } from "node:test";
 import * as fleet from "../../../MCP-Servers/bridges/relay/fleet.mjs";
 import * as addressed from "../../../MCP-Servers/bridges/relay/addressed-send.mjs";
 import path from "node:path";
-import { encodeProjectDir, sendMessage } from "../../../MCP-Servers/bridges/relay/client.mjs";
+import { encodeProjectDir } from "../../../MCP-Servers/bridges/relay/claude-reader.mjs";
+import { sendMessage } from "../../../MCP-Servers/bridges/relay/client.mjs";
 import { createInstalledDelivery } from "../../../MCP-Servers/bridges/relay/installed-delivery.mjs";
 import { localPing } from "../../../MCP-Servers/bridges/relay/local-ping.mjs";
 
@@ -84,3 +85,7 @@ mock.module(new URL("addressed-send.mjs", bridge), { namedExports: {
   sendStatus: handle => handle.startsWith("local-proof.") ? (claudeDelivery ? claudeDelivery.status(handle) : refused())
     : addressed.sendStatus(handle, adapters),
 } });
+
+// Let Node report mock setup warnings before the CLI installs its own
+// warning handler. Only the CLI's diagnostics belong on the practice screen.
+await new Promise(resolve => setImmediate(resolve));

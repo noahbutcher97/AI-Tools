@@ -6,7 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { digest } from "./delivery-protocol.mjs";
 import { captureCursor, prove } from "./proof.mjs";
-import { localPing, localStatus } from "./local-ping.mjs";
+import { localPing, localStatus, receiptReserver } from "./local-ping.mjs";
 import { runProvider } from "./provider-process.mjs";
 
 const id = "00000000-0000-4000-8000-000000000001";
@@ -36,9 +36,37 @@ test("Codex proof consumes only an exact post-cursor user message in the same th
   assert.equal(await prove(cursor, digest(text), { profile }), "pending");
   insert(id, 6, "userMessage", text);
   assert.equal(await prove(cursor, digest(text), { profile }), "delivered");
+  db.prepare("UPDATE thread_items SET turn_id=? WHERE rollout_ordinal=6").run(other);
+  const turns = [];
+  const onCodexTurn = () => turns.push("legacy");
+  const onTurnProgress = record => turns.push(record);
+  assert.equal(await prove(cursor, digest(text), { profile, onCodexTurn, onTurnProgress }), "delivered");
+  assert.deepEqual(turns, [{ thread: id, instance: cursor.instance, turn: other }]);
+  assert.equal(await prove(cursor, digest(text), { profile, onCodexTurn }), "delivered");
+  assert.equal(turns.at(-1), "legacy");
   db.prepare("DELETE FROM thread_items WHERE rollout_ordinal=1").run();
   assert.equal(await prove(cursor, digest(text), { profile }), "proof_unavailable");
   db.close();
+});
+
+test("a bound receipt retains its handle when the history becomes unreadable", async t => {
+  const profile = profileDir(t);
+  const dir = path.join(profile, ".codex");
+  fs.mkdirSync(dir);
+  const db = new DatabaseSync(path.join(dir, "thread_history_1.sqlite"));
+  const binding = { host: null, adapter: "codex", id };
+  const receipt = receiptReserver({ profile });
+  try {
+    db.exec("CREATE TABLE thread_items(thread_id,turn_id,item_id,rollout_ordinal INTEGER,item_type,item_json)");
+    db.prepare("INSERT INTO thread_items VALUES(?,?,?,?,?,?)").run(id, other, "anchor", 1, "agentMessage", "{}");
+    await receipt.reserve(binding, "notice");
+    db.exec("DROP TABLE thread_items");
+  } finally { db.close(); }
+  assert.ok(receipt.handle);
+  const status = await localStatus(receipt.handle, { profile });
+  assert.equal(status.state, "proof_unavailable");
+  assert.equal(status.handle, receipt.handle);
+  assert.deepEqual(status.binding, binding);
 });
 
 test("a concurrent history rewrite cannot combine an old cursor and a new consumed row", async t => {

@@ -4,8 +4,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { buildDelegateInvocation, DELEGATE_PERMISSION_MODES, encodeProjectDir, permissionClassOf,
-  readClaudePermissionClass, sendMessage } from "./client.mjs";
+import { buildDelegateInvocation, DELEGATE_PERMISSION_MODES } from "./claude-adapter.mjs";
+import { encodeProjectDir, permissionClassOf, readClaudePermissionClass } from "./claude-reader.mjs";
+import { sendMessage } from "./client.mjs";
 import { sendProvedNotice } from "./local-ping.mjs";
 
 // The delegate runs in the recipient's permission class so Claude Code does not
@@ -187,6 +188,17 @@ async function sendWith(extra) {
 test("a send reads the recipient's own transcript and matches its class", async () => {
   assert.equal(await sendWith({ claudeProjectsDir: projects([mode("auto")]) }), "dontAsk");
   assert.equal(await sendWith({ claudeProjectsDir: projects([mode("auto"), mode("bypassPermissions")]) }), "bypassPermissions");
+});
+
+test("profile selects the transcript for both the reference and permission class", async () => {
+  const profile = tmpdir();
+  const dir = path.join(profile, ".claude", "projects", encodeProjectDir(CWD));
+  fs.mkdirSync(dir, { recursive: true });
+  const quote = JSON.stringify({ type: "assistant", sessionId: ID, uuid: "quoted",
+    message: { role: "assistant", content: "selected text" } });
+  fs.writeFileSync(path.join(dir, ID + ".jsonl"), [quote, mode("auto"), ""].join("\n"));
+  assert.equal(await sendWith({ profile, re: "quoted", fastDelegate: true }), "dontAsk");
+  assert.equal(await sendWith({ profile, claudeProjectsDir: projects([mode("bypassPermissions")]) }), "bypassPermissions");
 });
 
 test("an unknown, unreadable or failing mode read keeps the bypass delegate", async () => {
