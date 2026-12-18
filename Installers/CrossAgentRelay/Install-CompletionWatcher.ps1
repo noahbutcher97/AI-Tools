@@ -22,13 +22,13 @@ $sidType = [Security.Principal.SecurityIdentifier]
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $desktopSid = $identity.User.Value
 $members = @('CompletionChannel.exe','runtime/node.exe','provider/claude.exe','provider/codex.exe','initial/jobs.sqlite',
-    'relay/CompletionChannel.cs','relay/completion-acl.ps1')
+    'relay/CompletionChannel.cs','relay/completion-acl.ps1','relay/private-spool.ps1')
 $fileAdditions = @('relay/FileObservation.cs','relay/FileObservation.exe','relay/file-watch.mjs')
 $members += $fileAdditions
 $branchModule = 'relay/branch-observation.mjs'
 $members += $branchModule
 foreach ($module in @('client','completion-broker','completion-jobs','completion-protocol','completion-session',
-    'completion-worker','delivery-protocol','fleet','identity','local-ping','proof','provider-process','run-handoff','schedule-watch','watcher-health')) {
+    'completion-worker','delivery-protocol','fleet','host-meta','identity','private-file','relay-leaf','local-ping','proof','provider-process','run-handoff','schedule-watch','watcher-health')) {
     $members += "relay/$module.mjs"
 }
 $directories = @('runtime','provider','relay','worker-cwd','completion-state','completion-health','completion-grants')

@@ -6,6 +6,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { sendMessage } from "./client.mjs";
+import { SpoolError, writeNewPrivateFile } from "./private-file.mjs";
+import { staticImports } from "./fixtures/static-imports.mjs";
 import { recoveryFixture } from "./fixtures/private-spool.mjs";
 
 const body = "Synthetic recovery fixture.\nSecond line.";
@@ -60,11 +62,14 @@ test("unavailable storage reports no recovery and leaves the temporary directory
   assert.equal(result.spooled, null);
   assert.match(result.spoolError, /did not save a recoverable copy/);
   assert.ok(!JSON.stringify(result).includes(root));
-  assert.ok(!JSON.stringify(result).includes(body));
+  assert.equal(result.spoolState, "unavailable");
+  assert.equal(result.spoolReason, "prepare_failed");
+  assert.equal(result.unsavedMessage, body);
+  assert.deepEqual(fs.readdirSync(root).sort(), ["blocker", "temp"]);
   assert.deepEqual(fs.readdirSync(temp), []);
 });
 
-for (const mode of ["readable directory", "readable file", "hard link", "redirected ancestor"]) {
+for (const mode of ["readable directory", "readable file", "hard link", "redirected ancestor", "directory as file"]) {
   test("private recovery refuses a " + mode, async () => {
     const root = recoveryFixture();
     const dir = path.join(root, "private");
@@ -81,7 +86,7 @@ for (const mode of ["readable directory", "readable file", "hard link", "redirec
       fs.writeFileSync(file, "before");
       fs.linkSync(file, source);
     }
-    let candidate = file;
+    let candidate = mode === "directory as file" ? dir : file;
     if (mode === "redirected ancestor") {
       const link = path.join(root, "link");
       fs.symlinkSync(dir, link, process.platform === "win32" ? "junction" : "dir");
@@ -89,7 +94,11 @@ for (const mode of ["readable directory", "readable file", "hard link", "redirec
     }
     const result = await fail(root, candidate);
     assert.equal(result.spooled, null);
-    if (["hard link", "readable file"].includes(mode)) assert.equal(fs.readFileSync(file, "utf8"), "before");
+    assert.equal(result.spoolState, "unavailable");
+    assert.equal(result.spoolReason, "unsafe_file");
+    assert.equal(result.unsavedMessage, body);
+    if (mode === "directory as file") assert.ok(fs.readFileSync(file, "utf8").includes(body));
+    else if (["hard link", "readable file"].includes(mode)) assert.equal(fs.readFileSync(file, "utf8"), "before");
     else assert.equal(fs.existsSync(file), false);
   });
 }
@@ -151,13 +160,61 @@ test("the default recovery copy is saved when the shared state directory already
   }
 });
 
+function copyClient(root) {
+  const graph = staticImports();
+  const files = new Set(["client.mjs"]);
+  for (const name of files) {
+    fs.copyFileSync(new URL(name, import.meta.url), path.join(root, name));
+    for (const dep of graph.get(name)) {
+      if (dep.startsWith("./") && dep.endsWith(".mjs")) files.add(dep.slice(2));
+    }
+  }
+  assert.ok(files.has("provider-process.mjs"));
+  if (process.platform === "win32") {
+    fs.copyFileSync(new URL("./private-spool.ps1", import.meta.url), path.join(root, "private-spool.ps1"));
+  }
+}
+
+test("an unexpected append failure returns the original message without a fallback file", async t => {
+  const root = recoveryFixture();
+  copyClient(root);
+  const source = path.join(root, "client.mjs");
+  const original = fs.readFileSync(source, "utf8");
+  const patched = original.replace("return appendPrivateFile(file, block);", 'throw Error("fixture fault");');
+  assert.notEqual(patched, original);
+  fs.writeFileSync(source, patched);
+  const client = await import(pathToFileURL(source));
+  t.mock.method(os, "homedir", () => root);
+  t.mock.method(os, "tmpdir", () => root);
+  const before = fs.readdirSync(root);
+  const result = await client.sendMessage({ to: "fixture", message: body, claudeSessionsDir: root, codexHome: root,
+    spoolPath: path.join(root, ".cross-agent-relay", "recovery", "spool.log") });
+  assert.equal(result.spoolState, "unavailable");
+  assert.equal(result.spoolReason, "write_failed");
+  assert.equal(result.unsavedMessage, body);
+  assert.doesNotMatch(JSON.stringify(result), /fixture fault/);
+  assert.deepEqual(fs.readdirSync(root), before);
+});
+
+test("a failed staging write cannot publish a partial file as saved", async t => {
+  const root = recoveryFixture();
+  const file = path.join(root, "private", "stage");
+  const write = fs.writeFileSync;
+  t.mock.method(fs, "writeFileSync", (fd, data, ...args) => {
+    if (typeof fd !== "number" || data !== body) return write(fd, data, ...args);
+    write(fd, data.slice(0, 3));
+    throw Error("interrupted");
+  });
+  await assert.rejects(writeNewPrivateFile(file, body), new SpoolError("uncertain"));
+  assert.equal(fs.readFileSync(file, "utf8"), body.slice(0, 3));
+  await assert.rejects(writeNewPrivateFile(file, body), new SpoolError("unsafe_file"));
+});
+
 test("a stalled Windows permission check frees the event loop and ends without retaining the body", {
   skip: process.platform !== "win32", timeout: 20000,
 }, async () => {
   const root = recoveryFixture();
-  for (const name of ["client.mjs", "identity.mjs", "delivery-protocol.mjs", "provider-process.mjs"]) {
-    fs.copyFileSync(new URL(name, import.meta.url), path.join(root, name));
-  }
+  copyClient(root);
   const file = path.join(root, "spool.log");
   const pidFile = file + ".pid";
   fs.writeFileSync(path.join(root, "private-spool.ps1"),
@@ -175,6 +232,8 @@ test("a stalled Windows permission check frees the event loop and ends without r
     const result = await client.sendMessage(options);
     assert.equal(result.spooled, null);
     assert.match(result.spoolError, /did not save a recoverable copy/);
+    assert.equal(result.spoolReason, "prepare_failed");
+    assert.equal(result.unsavedMessage, body);
     assert.ok(pidWhileRunning > 0);
     assert.throws(() => process.kill(pidWhileRunning, 0), { code: "ESRCH" });
     assert.equal(fs.existsSync(file), false);

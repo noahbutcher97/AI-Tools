@@ -11,17 +11,17 @@ try {
         $sd = [Security.AccessControl.RawSecurityDescriptor]::new($acl.GetSecurityDescriptorBinaryForm(), 0)
         $authorities = $trusted
         if ($private) { $authorities = @($owner.Value) }
-        if ($sd.Owner.Value -notin $authorities -or $null -eq $sd.DiscretionaryAcl) { throw 'access' }
+        if ($sd.Owner.Value -notin $authorities -or $null -eq $sd.DiscretionaryAcl) { throw 'unsafe' }
         # Reject effective rights that could replace or redirect a checked component.
         $unsafe = [int][Security.AccessControl.FileSystemRights]'WriteData,WriteAttributes,WriteExtendedAttributes,Delete,DeleteSubdirectoriesAndFiles,ChangePermissions,TakeOwnership'
         $unsafe = $unsafe -bor 0x50000000 # GENERIC_WRITE and GENERIC_ALL
         foreach ($ace in $sd.DiscretionaryAcl) {
-            if ($ace.AceType -notin @('AccessAllowed','AccessDenied')) { throw 'access' }
+            if ($ace.AceType -notin @('AccessAllowed','AccessDenied')) { throw 'unsafe' }
             if ($ace.AceType -eq 'AccessDenied' -or $ace.SecurityIdentifier.Value -in $authorities) { continue }
             # Only the owner may receive grants on the recovery directory and file.
-            if ($private) { throw 'access' }
+            if ($private) { throw 'unsafe' }
             if (([int]$ace.AceFlags -band [int][Security.AccessControl.AceFlags]::InheritOnly) -ne 0) { continue }
-            if ($ace.AccessMask -band $unsafe) { throw 'access' }
+            if ($ace.AccessMask -band $unsafe) { throw 'unsafe' }
         }
     }
 
@@ -46,10 +46,12 @@ try {
             $dir.Create($acl)
         }
         $dir.Refresh()
-        if (!$dir.Exists -or ($dir.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'directory' }
+        if (!$dir.Exists) { throw 'directory' }
+        if ($dir.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'unsafe' }
         Assert-Access $dir.GetAccessControl() ($chain.Count -eq 0)
     }
 
+    if ([IO.Directory]::Exists($Path)) { throw 'unsafe' }
     if (![IO.File]::Exists($Path)) {
         $acl = [Security.AccessControl.FileSecurity]::new()
         $acl.SetOwner($owner)
@@ -59,13 +61,16 @@ try {
             $stream = [IO.FileStream]::new($Path,'CreateNew',[Security.AccessControl.FileSystemRights]::Write,'ReadWrite',4096,'None',$acl)
             $stream.Dispose()
         } catch [IO.IOException] {
+            if ([IO.Directory]::Exists($Path)) { throw 'unsafe' }
             if (![IO.File]::Exists($Path)) { throw }
         }
     }
     $file = [IO.FileInfo]::new($Path)
-    if (!$file.Exists -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'file' }
+    if (!$file.Exists) { throw 'file' }
+    if ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'unsafe' }
     Assert-Access $file.GetAccessControl() $true
     exit 0
 } catch {
+    if ($_.Exception.Message -eq 'unsafe') { exit 2 }
     exit 1
 }

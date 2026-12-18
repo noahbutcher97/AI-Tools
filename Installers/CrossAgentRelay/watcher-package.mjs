@@ -12,10 +12,12 @@ import { initializeCompletionJobs } from "../../MCP-Servers/bridges/relay/comple
 const modules = [
   "client", "completion-broker", "completion-jobs", "completion-protocol", "completion-session",
   "completion-worker", "delivery-protocol", "fleet", "identity", "local-ping", "proof",
-  "provider-process", "run-handoff", "schedule-watch", "watcher-health", "file-watch", "branch-observation",
+  "host-meta", "private-file", "relay-leaf", "provider-process", "run-handoff", "schedule-watch", "watcher-health",
+  "file-watch", "branch-observation",
 ];
 const bridge = fileURLToPath(new URL("../../MCP-Servers/bridges/relay/", import.meta.url));
-const sources = [...modules.map(name => name + ".mjs"), "completion-acl.ps1", "CompletionChannel.cs", "FileObservation.cs"];
+const sources = [...modules.map(name => name + ".mjs"),
+  "completion-acl.ps1", "private-spool.ps1", "CompletionChannel.cs", "FileObservation.cs"];
 const observationImage = "relay/FileObservation.exe";
 const fileAdditions = [observationImage, "relay/FileObservation.cs", "relay/file-watch.mjs"];
 const branchModule = "relay/branch-observation.mjs";
@@ -34,6 +36,21 @@ const scheduleMembers = ["client","completion-broker","completion-jobs","complet
 const addedMember = "relay/schedule-watch.mjs";
 const fileUpdates = ["completion-broker","completion-jobs","completion-protocol","completion-session","schedule-watch","watcher-health"]
   .map(name => "relay/" + name + ".mjs");
+
+// The installed watcher never starts the fleet's standalone survey worker.
+const WORKER_ONLY_EXEMPTIONS = new Set(["./exact-survey-worker.mjs"]);
+
+export function watcherDependencies(source) {
+  const imports = /\b(?:from\s*|import\s*(?:\(\s*)?)["'](\.\/[^"']+\.mjs)["']/g;
+  const assets = /\bnew\s+URL\(\s*["'](\.\/[^"']+)["']\s*,\s*import\.meta\.url\s*\)/g;
+  const names = new Set();
+  for (const pattern of [imports, assets]) {
+    for (const [, name] of source.matchAll(pattern)) {
+      if (!WORKER_ONLY_EXEMPTIONS.has(name)) names.add("relay/" + name.slice(2));
+    }
+  }
+  return names;
+}
 
 async function fileHash(file, dest) {
   const handle = await fs.promises.open(file, "r");
@@ -198,6 +215,15 @@ export async function buildWatcherPackage(out, { node, codex, claude, compile = 
         created.push(file);
         if (checkedStateHashes.has(member) && checkedStateHashes.get(member) !== hash) throw Error("State module changed during staging");
         if (priorEntries && !changed.has(member) && priorEntries.get(member) !== hash) throw Error("Base member changed");
+        // Inspect the bytes actually staged. A partial update may rely only
+        // on dependencies already present in the verified base.
+        if (priorEntries && changed.has(member) && member.endsWith(".mjs")) {
+          for (const dependency of watcherDependencies(fs.readFileSync(file, "utf8"))) {
+            if (!priorEntries.has(dependency)) {
+              throw Error(member + " requires " + dependency + " in the base. Build the complete watcher package.");
+            }
+          }
+        }
         entries.push([member, hash]);
       }
     }

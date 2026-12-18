@@ -4,4 +4,13 @@ import { installedAdapters, permitsLocalProof, resolveLocalAddress, resolveLocal
 const installed = createInstalledDelivery({
   resolve: resolveLocalAddress, resolveAlias: resolveLocalAlias, checkProofBinding: permitsLocalProof, adapters: installedAdapters,
 });
-export const { sendBound, sendExact, pingBound, sendLocal, pingLocal, status: localReceiptStatus } = installed;
+export const { sendBound, pingBound, sendLocal, pingLocal, status: localReceiptStatus } = installed;
+
+// Exercise the exact selector's result forwarding with a recovery-producing
+// local sender. Production bound sends skip recovery on the receiving side.
+export function sendExact(selector, options) {
+  if (selector.adapter === "recovery-fixture" && process.env.RELAY_TEST_SPOOL_FAULT) {
+    return sendLocal({ ...options, to: selector.id, exactId: true });
+  }
+  return installed.sendExact(selector, options);
+}

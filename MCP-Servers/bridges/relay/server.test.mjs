@@ -399,7 +399,15 @@ test("local CLI and MCP report incomplete enumeration and recovery in the same p
   }, env);
 });
 
-test("CLI and MCP report recovery only when a local send creates a private copy", async () => {
+// Compare file contents as well as names, including the redirected temp area.
+function recoverySnapshot(profile, changingFile) {
+  return fs.readdirSync(profile, { recursive: true }).sort().map(name => {
+    const file = path.join(profile, name);
+    return [name, file !== changingFile && fs.lstatSync(file).isFile() ? fs.readFileSync(file) : null];
+  });
+}
+
+test("CLI and MCP return the message only when local recovery is unavailable", async () => {
   const profile = recoveryFixture();
   fs.mkdirSync(path.join(profile, ".claude", "sessions"), { recursive: true });
   fs.mkdirSync(path.join(profile, ".codex", "thread-writer-locks"), { recursive: true });
@@ -413,21 +421,35 @@ test("CLI and MCP report recovery only when a local send creates a private copy"
   const invoke = (args, e) => spawnSync(process.execPath, [...profileNodeArgs(e), "cli.mjs", "send", to, ...args],
     { cwd: bridgeDir, input: message, env: { ...process.env, ...e }, encoding: "utf8", timeout: 15000 });
 
-  for (const mode of ["dry run", "saved", "unavailable"]) {
-    if (mode === "unavailable") {
+  for (const mode of ["dry run", "saved", "unsafe_file", "write_failed", "prepare_failed"]) {
+    const unavailable = mode !== "saved" && mode !== "dry run";
+    if (mode === "unsafe_file") {
+      fs.linkSync(spool, path.join(profile, "alias"));
+    } else if (mode === "write_failed") {
+      fs.unlinkSync(path.join(profile, "alias"));
+      env.RELAY_TEST_SPOOL_FAULT = "open";
+    } else if (mode === "prepare_failed") {
+      delete env.RELAY_TEST_SPOOL_FAULT;
       const blocker = path.join(profile, "private-fixture-marker");
       fs.writeFileSync(blocker, "blocker");
       env.RELAY_SPOOL = path.join(blocker, "record.log");
     }
     const dryRun = mode === "dry run";
-    const snapshot = () => fs.readdirSync(profile, { recursive: true }).sort();
+    const snapshot = () => recoverySnapshot(profile);
     const before = snapshot();
     const cli = invoke(["--json", ...(dryRun ? ["--dry-run"] : [])], env);
     assert.equal(cli.status, 1, cli.error?.message || cli.stderr);
     const mcp = await withClient("relay-send-refusal", async c => c.callTool({ name: "relay_send",
       arguments: { to, message, dry_run: dryRun } }), env);
+    if (mode === "write_failed") {
+      const exact = await withClient("relay-exact-recovery", c => c.callTool({ name: "relay_send",
+        arguments: { id: to, adapter: "recovery-fixture", message } }), env);
+      assert.equal(exact.isError, true);
+      assert.deepEqual(JSON.parse(exact.content[0].text), JSON.parse(mcp.content[0].text));
+    }
     const publicText = cli.stdout + cli.stderr + mcp.content[0].text;
-    assert.doesNotMatch(publicText, /synthetic failure body|private-fixture-marker|relay-private-test-/);
+    assert.doesNotMatch(publicText, /fixture open failure|private-fixture-marker|relay-private-test-/);
+    assert.doesNotMatch(cli.stderr, /synthetic failure body/);
     for (const result of [JSON.parse(cli.stdout), JSON.parse(mcp.content[0].text)]) {
       assert.equal(result.ok, false);
       assert.equal(result.cause, "target_not_found");
@@ -439,7 +461,11 @@ test("CLI and MCP report recovery only when a local send creates a private copy"
         assert.equal(result.spoolState, "saved");
         assert.match(result.spooled, /RELAY_SPOOL/);
       }
-      if (mode === "unavailable") {
+      assert.equal(result.unsavedMessage, unavailable ? message : undefined);
+      assert.equal(result.spoolReason, unavailable ? mode : undefined);
+      const { unsavedMessage, ...diagnostics } = result;
+      assert.ok(!JSON.stringify(diagnostics).includes(message));
+      if (unavailable) {
         assert.equal(result.spoolState, "unavailable");
         assert.equal(result.spooled, null);
         assert.match(result.spoolError, /did not save a recoverable copy/);
@@ -450,10 +476,13 @@ test("CLI and MCP report recovery only when a local send creates a private copy"
     } else {
       assert.deepEqual(snapshot(), before);
     }
-    if (mode === "unavailable") {
+    if (unavailable) {
       const human = invoke([], env);
       assert.equal(human.status, 1);
       assert.match(human.stderr, /did not save a recoverable copy/);
+      assert.ok(human.stderr.includes(mode));
+      assert.deepEqual(JSON.parse(human.stdout), { unsavedMessage: message });
+      assert.deepEqual(snapshot(), before);
       assert.doesNotMatch(human.stderr, /synthetic failure body|private-fixture-marker|relay-private-test-/);
       assert.equal(fs.readFileSync(spool, "utf8").split(message).length - 1, 2);
     }
@@ -468,13 +497,20 @@ test("CLI and MCP identify an uncertain recovery write without changing earlier 
   const to = "01a09999-0000-7000-a000-000000000000";
   const message = "synthetic interrupted record";
   const spool = path.join(profile, "private", "log");
-  const env = { HOME: profile, USERPROFILE: profile, RELAY_SPOOL: spool, PATH: profile, RELAY_FIXTURE_ROOT: "" };
+  const temp = path.join(profile, "temp");
+  fs.mkdirSync(temp);
+  const env = { HOME: profile, USERPROFILE: profile, TMP: temp, TEMP: temp, TMPDIR: temp,
+    RELAY_SPOOL: spool, PATH: profile, RELAY_FIXTURE_ROOT: "" };
   const cli = (text, json = true) => spawnSync(process.execPath,
     [...profileNodeArgs(env), "cli.mjs", "send", to, ...(json ? ["--json"] : [])],
     { cwd: bridgeDir, input: text, env: { ...process.env, ...env }, encoding: "utf8", timeout: 15000 });
+  // Windows PowerShell creates its startup cache on the second invocation.
+  // Establish the baseline before injecting faults into subsequent appends.
+  if (process.platform === "win32") assert.equal(JSON.parse(cli("initial entry").stdout).spoolError, null);
   const first = cli("earlier entry");
   assert.equal(JSON.parse(first.stdout).spoolError, null);
   const original = fs.readFileSync(spool, "utf8");
+  const before = recoverySnapshot(profile, spool);
   for (const fault of ["partial", "close"]) {
     env.RELAY_TEST_SPOOL_FAULT = fault;
     const command = cli(message);
@@ -482,6 +518,8 @@ test("CLI and MCP identify an uncertain recovery write without changing earlier 
     const mcp = await withClient("relay-write-fault", c => c.callTool({ name: "relay_send", arguments: { to, message } }), env);
     for (const result of [JSON.parse(command.stdout), JSON.parse(mcp.content[0].text)]) {
       assert.equal(result.spoolState, "uncertain");
+      assert.equal(result.spoolReason, "uncertain");
+      assert.equal(result.unsavedMessage, undefined);
       assert.equal(result.spooled, null);
       assert.match(result.spoolError, /partial or complete copy may exist/i);
       assert.match(result.spoolError, /RELAY_SPOOL/);
@@ -490,6 +528,9 @@ test("CLI and MCP identify an uncertain recovery write without changing earlier 
     const human = cli(message, false);
     assert.equal(human.status, 1);
     assert.match(human.stderr, /partial or complete copy may exist/i);
+    assert.match(human.stderr, /uncertain/);
+    assert.equal(human.stdout, "");
+    assert.deepEqual(recoverySnapshot(profile, spool), before);
     const actual = fs.readFileSync(spool, "utf8");
     assert.ok(actual.startsWith(original));
     assert.equal(actual.split("synthetic interrupted").length - 1, fault === "partial" ? 3 : 6);

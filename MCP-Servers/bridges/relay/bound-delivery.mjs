@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { buildMetaLine, hasLocalDeliveryRoute, mintConversationId, sendMessage } from "./client.mjs";
+import { buildMetaLine, hasLocalDeliveryRoute, mintConversationId } from "./relay-leaf.mjs";
+import { sendMessage } from "./client.mjs";
 import { HOST, matches, UUID } from "./delivery-protocol.mjs";
 import { resolveLocalAddress } from "./local-address.mjs";
 

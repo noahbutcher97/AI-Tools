@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { hasLocalDeliveryRoute, SEND_CAUSES } from "./client.mjs";
+import { GENERIC_SEND_CAUSES as SEND_CAUSES, hasLocalDeliveryRoute } from "./relay-leaf.mjs";
 import { digest, exactKeys, HOST, matches, remoteEnvelope, requestDigest, UUID } from "./delivery-protocol.mjs";
 import { validBoundEffectFrame } from "./effect-protocol.mjs";
 import { installationRoot } from "./fleet.mjs";

@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createAntigravityReader } from "./antigravity-reader.mjs";
-import { createLocalInventory, sharesWorkspace } from "./client.mjs";
+import { createLocalInventory } from "./client.mjs";
+import { sharesWorkspace } from "./relay-leaf.mjs";
 import { exactKeys, HOST, matches } from "./delivery-protocol.mjs";
 import { installationRoot } from "./fleet.mjs";
 import { installedReaders } from "./installed-readers.mjs";
