@@ -76,6 +76,8 @@ const sendHelp = `Usage: relay send <target> | --id LITERAL [--adapter KEY] [--h
   eligibility first. --kind, --from, --re, --conversation and --in-reply-to
   carry message metadata. --json prints the full result.
   For a saved recovery copy, open the file named by RELAY_SPOOL or the reported default.
+  If recovery is unavailable, stdout includes unsavedMessage. Keep that output private.
+  If the write is uncertain, check the reported file and any receipt before retrying.
   --request-id UUID reuses a remote request. Keep the original receipt for status.
 
 ${literalTargetHelp}`;
@@ -359,7 +361,14 @@ async function runSend(options) {
     // path that holds nothing sends an operator looking for a message that is
     // not there.
     if (result.spooled) console.error(`  Message saved for manual recovery in ${result.spooled}.`);
-    else if (result.spoolError) console.error(`  ${result.spoolError}`);
+    else if (result.spoolError) {
+      const reason = result.spoolReason ? " (" + result.spoolReason + ")" : "";
+      console.error("  " + result.spoolError + reason);
+      if (result.spoolState === "unavailable" && typeof result.unsavedMessage === "string") {
+        console.error("  Keep the unsaved message returned on stdout. Check any receipt before retrying.");
+        console.log(JSON.stringify({ unsavedMessage: result.unsavedMessage }));
+      }
+    }
   }
   // A failed send must not look like a success to a script or a shell chain.
   if (!result.ok) process.exitCode = 1;

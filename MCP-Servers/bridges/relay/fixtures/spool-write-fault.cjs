@@ -1,5 +1,11 @@
 // Used only as an explicit test preload in disposable CLI and MCP processes.
 const fs = require("node:fs");
+const open = fs.openSync;
+fs.openSync = function (file, flags, ...options) {
+  if (process.env.RELAY_TEST_SPOOL_FAULT === "open" && file === process.env.RELAY_SPOOL &&
+      typeof flags === "number" && (flags & fs.constants.O_APPEND)) throw Error("fixture open failure");
+  return open.call(fs, file, flags, ...options);
+};
 const write = fs.writeFileSync;
 const close = fs.closeSync;
 let closeFaultFd;

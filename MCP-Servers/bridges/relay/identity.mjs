@@ -1,3 +1,6 @@
+import { isObject } from "./host-meta.mjs";
+export * from "./host-meta.mjs";
+
 // Resolving who is calling relay, from whichever channel the host offers.
 //
 // Spec 4.4a. Two channels exist and neither is universal: Claude publishes a
@@ -17,10 +20,6 @@
 // the safe default and what makes the deny-list inside acceptable (spec 4.4b).
 export const CODEX_META_KEY = "x-codex-turn-metadata";
 
-function isObject(value) {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 export function detectRequestOrigin(extra) {
   if (!isObject(extra) || !isObject(extra._meta)) return null;
   const meta = extra._meta;
@@ -35,54 +34,6 @@ export function detectRequestOrigin(extra) {
   if (!id) return null;
 
   return { id, provider: "codex", channel: "request-metadata", host: turn || {} };
-}
-
-// Names are unconstrained; shape and size are not (spec 4.4b). Passing unknown
-// NAMES through is the point: an allow-list would drop new host fields silently
-// and the blob would decay toward whatever was known the day it was written.
-// Passing unknown SHAPES through is not, and the two are easy to conflate — a
-// deny-list matching key names cannot see a credential nested under an
-// innocuous parent, so only scalars survive.
-export const HOST_META_DENY = [
-  "token", "secret", "password", "passwd", "apikey", "key", "auth",
-  "credential", "bearer", "cookie", "session", "jwt", "signature", "sig", "private",
-];
-
-// The header is prepended to every relayed message and travels the delegate
-// path inside a spawned prompt, so an unbounded blob is a cost paid per send
-// rather than once. The measured blob is roughly 300 bytes; this is headroom.
-export const HOST_META_MAX_BYTES = 2048;
-
-// Over-matches on purpose: dropping an innocuous field costs a line of
-// metadata, missing a credential costs a credential.
-function isDenied(name) {
-  const flat = String(name).toLowerCase().replace(/[^a-z0-9]/g, "");
-  return HOST_META_DENY.some((needle) => flat.includes(needle));
-}
-
-export function buildHostMetadata(raw) {
-  const kept = {};
-  const dropped = [];
-  if (!isObject(raw)) return { kept, dropped, overflow: false };
-
-  for (const [name, value] of Object.entries(raw)) {
-    const scalar = typeof value === "string" || typeof value === "number" || typeof value === "boolean";
-    if (!scalar || isDenied(name)) {
-      dropped.push(name);
-      continue;
-    }
-    kept[name] = value;
-  }
-  dropped.sort();
-
-  // Applied after filtering, so a dropped credential cannot push the blob over
-  // the cap and take the legitimate fields with it. Carrying nothing beats a
-  // truncation, which would produce invalid JSON, and beats a silent subset,
-  // which no recipient could detect.
-  if (Buffer.byteLength(JSON.stringify(kept), "utf8") > HOST_META_MAX_BYTES) {
-    return { kept: {}, dropped, overflow: true };
-  }
-  return { kept, dropped, overflow: false };
 }
 
 // An explicit allow-list, never a prefix scan: CLAUDE_CODE_MESSAGING_TOKEN sits
@@ -134,32 +85,4 @@ export function resolveWatchCaller(channel, { env = process.env, extra } = {}) {
     if (id && (id !== identity.id || provider !== identity.provider)) return null;
   }
   return identity;
-}
-
-// The fields observed on 2026-08-26. Anything outside this set is drift worth a
-// human's attention.
-//
-// This is the half of the pass-through design that fixture tests CANNOT supply.
-// Those run against a point-in-time capture and would keep passing if Codex
-// renamed every field tomorrow; that is a property of fixtures, not a shortfall
-// more fixtures would close. The two are designed as a pair (spec 4.4b, 4.4c).
-const KNOWN_HOST_KEYS = new Set([
-  "thread_id", "turn_id", "turn_started_at_unix_ms", "thread_source",
-  "model", "reasoning_effort", "sandbox", "sandbox_mode",
-  "node_repl_disabled", "auto_review_enabled", "node_repl_auto_review_required",
-]);
-
-// Deduplicated in memory, which is coherent because only the long-lived MCP
-// face sees this channel; the per-invocation CLI never does, having no request
-// to read (spec 4.4b).
-const reported = new Set();
-
-export function newHostKeys(kept) {
-  const fresh = [];
-  for (const name of Object.keys(kept || {})) {
-    if (KNOWN_HOST_KEYS.has(name) || reported.has(name)) continue;
-    reported.add(name);
-    fresh.push(name);
-  }
-  return fresh.sort();
 }

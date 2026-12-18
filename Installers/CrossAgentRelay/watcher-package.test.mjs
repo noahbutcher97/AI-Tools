@@ -7,7 +7,22 @@ import { DatabaseSync } from "node:sqlite";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { buildWatcherPackage, verifyWatcherPackage, packageFiles } from "./watcher-package.mjs";
+import { buildWatcherPackage, verifyWatcherPackage, packageFiles, watcherDependencies } from "./watcher-package.mjs";
+
+test("watcher dependencies include local imports and assets, excluding the survey worker and parent binaries", () => {
+  const source = `
+    import "./startup.mjs";
+    export { send } from "./client.mjs";
+    await import('./proof.mjs');
+    new URL("./completion-acl.ps1", import.meta.url);
+    new URL('./private-spool.ps1', import.meta.url);
+    new URL("./exact-survey-worker.mjs", import.meta.url);
+    new URL("../runtime/node.exe", import.meta.url);
+  `;
+  assert.deepEqual([...watcherDependencies(source)].sort(), [
+    "relay/client.mjs", "relay/completion-acl.ps1", "relay/private-spool.ps1", "relay/proof.mjs", "relay/startup.mjs",
+  ]);
+});
 
 test("partial branch packages preserve the previous broker's store format for rollback", async t => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), "relay-rollback-"));
@@ -38,7 +53,8 @@ test("partial branch packages preserve the previous broker's store format for ro
     const compatible = older === compatibleStore;
     const build = buildWatcherPackage(stage, { base, baseDigest, changedMember: "branches" });
     if (compatible) {
-      assert.equal(await build, nextDigest);
+      await assert.rejects(build, /branch-observation\.mjs in the base/);
+      assert.equal(fs.existsSync(stage), false);
     } else {
       await assert.rejects(build, /rollback.*format/i);
       assert.equal(fs.existsSync(stage), false);
@@ -60,6 +76,24 @@ test("partial branch packages preserve the previous broker's store format for ro
       }
     }
   }
+});
+
+test("partial broker staging refuses a missing local asset before publishing", async t => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "relay-asset-"));
+  t.after(() => fs.rmSync(temp, { recursive: true }));
+  const image = path.join(temp, "image");
+  fs.writeFileSync(image, "fixture image");
+  const base = path.join(temp, "base");
+  const compile = (dir, member) => fs.copyFileSync(image, path.join(dir, member));
+  const baseDigest = await buildWatcherPackage(base, { node: image, codex: image, claude: image, compile });
+  const broker = fileURLToPath(new URL("../../MCP-Servers/bridges/relay/completion-broker.mjs", import.meta.url));
+  const replacement = path.join(temp, "broker.mjs");
+  fs.writeFileSync(replacement, 'new URL("./missing.ps1", import.meta.url);');
+  const open = fs.promises.open;
+  t.mock.method(fs.promises, "open", (file, ...args) => open(file === broker ? replacement : file, ...args));
+  const out = path.join(temp, "staged");
+  await assert.rejects(buildWatcherPackage(out, { base, baseDigest }), /missing\.ps1 in the base/);
+  assert.equal(fs.existsSync(out), false);
 });
 
 test("partial staging refuses state module bytes that changed after the compatibility check", async t => {
@@ -114,8 +148,8 @@ test("watcher package contains a complete protected import closure and an empty 
   await stagedModule("completion-worker");
   for (const member of packageFiles.filter(p => p.endsWith(".mjs"))) {
     const file = fs.readFileSync(path.join(out, member), "utf8");
-    for (const [, name] of file.matchAll(/(?:from\s+|import\()["'](\.\/[^"']+\.mjs)["']/g)) {
-      assert.ok(packageFiles.includes("relay/" + name.slice(2)), "missing dependency of " + member);
+    for (const dependency of watcherDependencies(file)) {
+      assert.ok(packageFiles.includes(dependency), member + " requires " + dependency);
     }
   }
   const db = new DatabaseSync(path.join(out,"initial","jobs.sqlite"), { readOnly: true });
@@ -199,26 +233,29 @@ test("watcher package contains a complete protected import closure and an empty 
   old.files = old.files.filter(([member]) => member !== "relay/branch-observation.mjs");
   const fileManifest = JSON.stringify(old);
   fs.writeFileSync(path.join(legacy, "package.json"), fileManifest);
-  assert.equal(await buildWatcherPackage(path.join(temp, "branches"), {
+  await assert.rejects(buildWatcherPackage(path.join(temp, "branches"), {
     base: legacy, baseDigest: createHash("sha256").update(fileManifest).digest("hex"), changedMember: "branches",
-  }), digest);
+  }), /in the base/);
+  assert.equal(fs.existsSync(path.join(temp, "branches")), false);
   const additions = ["relay/file-watch.mjs", "relay/FileObservation.cs", "relay/FileObservation.exe"];
   for (const member of additions) fs.unlinkSync(path.join(legacy, member));
   old.files = old.files.filter(([member]) => !additions.includes(member));
   const scheduleManifest = JSON.stringify(old);
   fs.writeFileSync(path.join(legacy, "package.json"), scheduleManifest);
-  assert.equal(await buildWatcherPackage(path.join(temp, "files"), {
+  await assert.rejects(buildWatcherPackage(path.join(temp, "files"), {
     base: legacy, baseDigest: createHash("sha256").update(scheduleManifest).digest("hex"), changedMember: "files", compile,
-  }), digest);
+  }), /in the base/);
+  assert.equal(fs.existsSync(path.join(temp, "files")), false);
   fs.unlinkSync(path.join(legacy, "relay/schedule-watch.mjs"));
   old.files = old.files.filter(([member]) => member !== "relay/schedule-watch.mjs");
   const oldManifest = JSON.stringify(old);
   const oldDigest = createHash("sha256").update(oldManifest).digest("hex");
   fs.writeFileSync(path.join(legacy, "package.json"), oldManifest);
   await assert.rejects(verifyWatcherPackage(legacy, oldDigest));
-  assert.equal(await buildWatcherPackage(path.join(temp, "schedules"), {
+  await assert.rejects(buildWatcherPackage(path.join(temp, "schedules"), {
     base: legacy, baseDigest: oldDigest, changedMember: "schedules", compile,
-  }), digest);
+  }), /in the base/);
+  assert.equal(fs.existsSync(path.join(temp, "schedules")), false);
   fs.writeFileSync(path.join(out,"provider","codex.exe"), "changed");
   await assert.rejects(verifyWatcherPackage(out, digest));
   fs.copyFileSync(image, path.join(out,"provider","codex.exe"));

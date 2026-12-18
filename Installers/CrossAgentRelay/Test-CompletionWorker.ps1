@@ -57,11 +57,14 @@ try {
         $null = New-Item -ItemType Directory -Path $p
         $dirs.Add($p)
     }
-    foreach ($name in @('completion-worker','completion-session','completion-protocol','delivery-protocol','local-ping','proof','client','identity','provider-process')) {
+    foreach ($name in @('completion-worker','completion-session','completion-protocol','delivery-protocol','local-ping','proof','client','host-meta','identity','private-file','provider-process','relay-leaf')) {
         $dest = Join-Path $root ('relay/' + $name + '.mjs')
         $files.Add($dest)
         [IO.File]::Copy((Join-Path $source ($name + '.mjs')), $dest)
     }
+    $helper = Join-Path $root 'relay/private-spool.ps1'
+    $files.Add($helper)
+    [IO.File]::Copy((Join-Path $source 'private-spool.ps1'), $helper)
     $runtime = Join-Path $root 'runtime/node.exe'
     $files.Add($runtime)
     [IO.File]::Copy((Get-Command node.exe -CommandType Application | Select-Object -First 1).Source, $runtime)

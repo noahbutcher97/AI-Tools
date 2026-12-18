@@ -8,7 +8,7 @@ import os from "node:os";
 import path from "node:path";
 
 import { createAntigravityReader, isHeld, ROOTS } from "./antigravity-reader.mjs";
-import { appendPrivateFile, preparePrivateFile, writeNewPrivateFile } from "./client.mjs";
+import { appendPrivateFile, preparePrivateFile, writeNewPrivateFile } from "./private-file.mjs";
 import { digest, matches, UUID } from "./delivery-protocol.mjs";
 
 const MAX_PROOF_INPUT = 2 * 1024 * 1024;

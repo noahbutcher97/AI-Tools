@@ -3,18 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { matches, UUID, digest } from "./delivery-protocol.mjs";
 import { encodeProjectDir } from "./client.mjs";
-
-const MAX_INPUT = 2 * 1024 * 1024;
-const MAX_ITEMS = 256;
-
-// Pin both the canonical path and file instance. Never follow an indexed path or a link outside the provider root.
-function pinnedFile(root, relative) {
-  const file = path.join(root, relative);
-  if (!path.isAbsolute(root) || path.relative(file, fs.realpathSync.native(file)) !== "") throw new Error("unexpected file");
-  const st = fs.statSync(file, { bigint: true });
-  if (!st.isFile()) throw new Error("unexpected file type");
-  return { file, instance: digest([st.dev, st.ino, st.birthtimeNs].join("/")), size: Number(st.size) };
-}
+import { MAX_INPUT, MAX_ITEMS, pinnedFile } from "./relay-leaf.mjs";
 
 async function readCodex(root, id, cursor, expected, onCodexTurn) {
   const file = pinnedFile(root, "thread_history_1.sqlite");
