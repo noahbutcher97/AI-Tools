@@ -130,6 +130,22 @@ I4 through I6 preserve the three previously sequenced remote checkpoints. I1 thr
 
 ## Current handoff
 
+### Relay maintainer · continuing assignment
+
+The maintainer keeps this checkpoint map current, investigates reproducible transport gaps and returns evidence to the existing Relay coordinator. The coordinator assigns bounded work in [the register](relay-worker-handoffs.json), arranges independent review and decides integration. Applications retain their own scheduling, task ownership and interpretation of results.
+
+On a release candidate, a provider or adapter change, or a reproducible operator report, check for an existing assignment first. Resume the open checkpoint that covers the report. Record the source revision, affected route and client, allowed effects, first observable failure, test and stop condition. Return the outcome, limits and next action under the same identifier. Compare the installed version separately before claiming a deployed fix. If work pauses, preserve the next check and the event that should resume it.
+
+**Baseline at `93f0beb`.** PR #61 updated the description. PRs #64–66 separated the adapters and moved dispatch to capability checks. PRs #67–68 added shared held queues and exercised pickup across the CLI and MCP. Keep the existing stage counts. The merged work does not establish installed worker attachment (I11), session transitions (I13), or an operator walkthrough on a new build.
+
+**Next operator check · lookup and delivery.** At this revision, `cli.mjs` and `server.mjs` share lookup and send code. A peer can support a delivery preview when exact lookup lacks a local machine label. Conversely, finding a session does not establish permission to send. Explain which operation was checked and the appropriate next step without promising delivery.
+
+1. Use an isolated synthetic peer and an enrolled control. From each client's normal help, have a fresh operator list, look up a literal target, preview delivery with dummy text and recover from a refused check. Record the selected adapter, destination, result and next action.
+2. Independently inspect the fake transport for unintended effects. Require zero submissions and zero wakes. Stop on a wrong target or real traffic. Check a pending receipt without resending. Distinguish observed arrival from self-declared pickup, recipient action and task completion.
+3. Keep the collect-only peer without a CLI path as a separate synthetic regression candidate. Verify its behavior before proposing a change. Route, provider, configuration or deployment changes require a separate assignment.
+
+The baseline is a source audit. The walkthrough and installed checks remain open.
+
 ### Single-desktop attachment and turn evidence
 
 For I11, run the following from the checkout root in an ordinary interactive Windows session. The fixture starts its own broker, worker and two child processes. A successful run reports reconnection to the same worker, closure of both leases on disconnect, and release of only the revoked lease after reattachment. The independent broker observes both children to exit. No provider session is needed.

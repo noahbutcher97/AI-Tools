@@ -4,18 +4,40 @@
     "revision": "93f0bebfb3a6cb750c78844178ab8139a3e12596",
     "coordinator": "relay coordinator",
     "worker": "relay maintainer",
-    "state": "assigned",
+    "state": "accepted",
     "scope": "Maintain the shared Relay implementation and rollout evidence. First reconcile the journal and merged work through PR 68, trace lookup and delivery across CLI and MCP, and propose the next verifiable improvement. Read-only source audit with synthetic examples. No deployment, live traffic, or changes to provider settings.",
-    "acceptance": "Identify the inspected commit, distinguish merged code from installed and operator evidence, identify outstanding gates, and return a prioritized next check with scope and stop conditions. Record how delivery, consumption and completion differ. Keep consumer scheduling outside Relay."
+    "acceptance": "Identify the inspected commit, distinguish merged code from installed and operator evidence, identify outstanding gates, and return a prioritized next check with scope and stop conditions. Record how delivery, consumption and completion differ. Keep consumer scheduling outside Relay.",
+    "result": {
+      "revision": "93f0bebfb3a6cb750c78844178ab8139a3e12596",
+      "verdict": "Source baseline returned. Existing rollout gates remain open.",
+      "evidence": "Compared the checkpoint map with PRs 61 and 64–68. Both public interfaces separate lookup from delivery eligibility. The coordinator ran npm test -- peer-address.test.mjs resolve-address.test.mjs addressed-effect.test.mjs send-receipt.test.mjs in the relay bridge. All 26 synthetic tests passed with no skips.",
+      "limitations": "No installed trial, provider action or operator walkthrough. Source fixtures do not qualify the deployed version."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "Accept the audit. Retain the existing stage map and the distinction between verified and self-declared evidence.",
+      "next": "Run the constrained lookup and delivery walkthrough in the rollout journal on a pinned candidate, then review the result independently."
+    }
   },
   {
     "id": "relay-maintenance-baseline-review",
     "revision": "93f0bebfb3a6cb750c78844178ab8139a3e12596",
     "coordinator": "relay coordinator",
     "worker": "independent evidence reviewer",
-    "state": "assigned",
+    "state": "accepted",
     "scope": "Independently verify operator-facing lookup and delivery behavior against the merged source, including route selection and receipt limits. Read-only, synthetic examples only.",
-    "acceptance": "Cite both CLI and MCP entry points, identify the preconditions for a lookup and a send to disagree, and name evidence that would settle the operator experience. Report limits and avoid live sends."
+    "acceptance": "Cite both CLI and MCP entry points, identify the preconditions for a lookup and a send to disagree, and name evidence that would settle the operator experience. Report limits and avoid live sends.",
+    "result": {
+      "revision": "93f0bebfb3a6cb750c78844178ab8139a3e12596",
+      "verdict": "Independent source review returned. The route difference is supported.",
+      "evidence": "cli.mjs and server.mjs call resolve-address.mjs for lookup. addressed-effect.mjs can select a configured peer before consulting the enrolled host directory. Review also distinguished remote submission, receipt checks and installed pickup evidence.",
+      "limitations": "Source inspection only. The collect-only peer without a CLI path needs a separate reproduction. No live behavior or installed qualification claimed."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "Accept the independent review. Include both directions of the lookup and eligibility mismatch in the walkthrough.",
+      "next": "Reproduce the collect-only case separately. Keep live deployment and changes to authority outside this scope."
+    }
   },
   {
     "id": "i11-i13-pr-review",
