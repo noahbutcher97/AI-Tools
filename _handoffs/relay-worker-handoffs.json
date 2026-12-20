@@ -1,5 +1,23 @@
 [
   {
+    "id": "relay-maintenance-baseline",
+    "revision": "93f0bebfb3a6cb750c78844178ab8139a3e12596",
+    "coordinator": "relay coordinator",
+    "worker": "relay maintainer",
+    "state": "assigned",
+    "scope": "Maintain the shared Relay implementation and rollout evidence. First reconcile the journal and merged work through PR 68, trace lookup and delivery across CLI and MCP, and propose the next verifiable improvement. Read-only source audit with synthetic examples. No deployment, live traffic, or changes to provider settings.",
+    "acceptance": "Identify the inspected commit, distinguish merged code from installed and operator evidence, identify outstanding gates, and return a prioritized next check with scope and stop conditions. Record how delivery, consumption and completion differ. Keep consumer scheduling outside Relay."
+  },
+  {
+    "id": "relay-maintenance-baseline-review",
+    "revision": "93f0bebfb3a6cb750c78844178ab8139a3e12596",
+    "coordinator": "relay coordinator",
+    "worker": "independent evidence reviewer",
+    "state": "assigned",
+    "scope": "Independently verify operator-facing lookup and delivery behavior against the merged source, including route selection and receipt limits. Read-only, synthetic examples only.",
+    "acceptance": "Cite both CLI and MCP entry points, identify the preconditions for a lookup and a send to disagree, and name evidence that would settle the operator experience. Report limits and avoid live sends."
+  },
+  {
     "id": "i11-i13-pr-review",
     "revision": "499e241cc3d0ce8ccb290ca8dff59e71f64a1258",
     "coordinator": "relay coordinator",
