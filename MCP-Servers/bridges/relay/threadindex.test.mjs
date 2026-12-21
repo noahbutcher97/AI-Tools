@@ -197,3 +197,34 @@ test("a missing index leaves the workspace unknown even when a rollout exists", 
   assert.equal(targets[0].cwd, null);
   assert.equal(targets[0].addressable, false);
 });
+
+
+test("a fork is eligible only when the provider classifies that exact thread", needsStore, async t => {
+  const parent = "01a02f38-aea9-7fe1-9aa7-e8f246fb1000";
+  const otherParent = "01a02f38-aea9-7fe1-9aa7-e8f246fb1001";
+  for (const [classification, original] of [
+    [null, parent], [null, otherParent], [null, null], ["subagent", parent], ["user", parent],
+  ]) {
+    const home = codexHome();
+    t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+    const cwd = "D:\\Work\\Alpha";
+    lock(home);
+    turns(home);
+    index(home, [
+      { id: parent, cwd, threadSource: "user", rolloutPath: rolloutAtOddPath(home, parent) },
+      { id: THREAD, cwd, threadSource: classification, rolloutPath: rolloutAtOddPath(home, THREAD, {
+        forked_from_id: original, source: "cli", thread_source: classification,
+      }) },
+    ]);
+    const { targets } = await discover(home);
+    const target = targets.find(row => row.id === THREAD);
+    if (classification === "subagent") {
+      assert.equal(target, undefined);
+    } else if (classification === "user") {
+      assert.equal(target.addressable, true);
+    } else {
+      assert.equal(target.addressable, false);
+      assert.match(target.reason, /current thread.*classified as user/);
+    }
+  }
+});
