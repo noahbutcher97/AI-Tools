@@ -284,6 +284,16 @@ for (const [name, sent] of [["as sent", text => text],
   });
 }
 
+test("a held message with a long conversation ID is still recognized", async t => {
+  const fixture = claudeProfile(t);
+  const { delivery } = installed(fixture, invocation => {
+    fs.appendFileSync(fixture.file, heldNotice(invocation.delivered));
+    return { code: 0, stdout: "RELAY-OK", stderr: "" };
+  });
+  const result = await send(delivery, [], { conversation: "c-12345678@" + "a".repeat(64) });
+  assert.equal(result.cause, "held_by_recipient");
+});
+
 test("another message's hold, or text quoting a hold, doesn't mark this one held", async t => {
   const fixture = claudeProfile(t);
   const { delivery } = installed(fixture, invocation => {
