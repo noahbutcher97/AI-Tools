@@ -595,6 +595,10 @@ Live at `38d9564`, a Claude recipient answered and stopped, and a Codex recipien
 - A message taken in mid-turn is now proved. Claude Code records it as a queued attachment, not a user turn, and relay had reported it as pending. The attachment check comes from the unmerged local commit `0133c64`.
 - A delivery is also proved when the delegate kept the two delimiter lines around the text. The text between them must still match the digest.
 
-**Evidence.** The hold notice and the attachment record were read from real transcripts of 2.1.354. The relay suite ran on Linux: 656 tests, 632 passed, 24 skipped, none failed.
+- A message collected from a peer and then held is acknowledged to that peer and counted as `held`, because it was submitted once and can still be approved.
 
-**Unexercised.** No held send was run live against this code. Also unexercised: Windows, the SSH peer route, and the operator walkthrough for the new wording. A hold that happens after the two-second wait shows only in a later `ping --status`.
+**Review.** An independent review of `6275489` found one blocking problem: the collector took the new failure for an unknown outcome, so it could submit a held message again on every pass. The fix has a test for a fresh and an old message. The review also led to safer wording for a message that may already have been dropped, and to reading past a `null` transcript line.
+
+**Evidence.** The hold notice and the attachment record were read from real transcripts of 2.1.354. The relay suite ran on Linux: 658 tests, 634 passed, 24 skipped, none failed. The proof and send receipt tests also passed on Windows.
+
+**Unexercised.** No held send was run live against this code. Also unexercised: the full suite on Windows, the SSH peer route, and the operator walkthrough for the new wording. A hold that happens after the two-second wait shows only in a later `ping --status`.

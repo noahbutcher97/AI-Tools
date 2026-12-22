@@ -128,6 +128,24 @@ test("collectFromPeer pulls replies from a peer with no return key and enforces 
   assert.equal((await heldOutboundStatus(held.handle, { profile: peerProfile })).state, "delivered");
 });
 
+for (const [age, minutes] of [["fresh", 0], ["older than the receipt window", 10]]) {
+  test(`collectFromPeer submits a message held in the recipient's window only once, ${age}`, async t => {
+    const peerProfile = makeProfile(t);
+    const ownerProfile = makeProfile(t);
+    await holdOutbound({ destHost: "desk-a", to: "owner-agent", message: "ci passed" }, { profile: peerProfile });
+    let sends = 0;
+    const deliver = async () => { sends++; return { ok: false, cause: "held_by_recipient", held: true, arrival: "pending" }; };
+    const callPeer = async (_peer, argv) => argv[1] === "--serve-for" ? listOutboundHeld(argv[2], { profile: peerProfile })
+      : ackOutboundHeld(argv[4], argv[2], argv[6], { profile: peerProfile });
+    const pass = () => collectAllPeers({ local: "desk-a", peers: [{ host: "shared-box" }] },
+      { callPeer, deliver, profile: ownerProfile, now: () => Date.now() + minutes * 60000 });
+    const first = await pass();
+    assert.deepEqual([first.ok, first.held, first.delivered, first.failed], [false, 1, 0, 0]);
+    assert.equal((await pass()).collected, 0);
+    assert.equal(sends, 1);
+  });
+}
+
 test("collectFromPeer keeps unsubmitted deliveries held on the peer for a later pass", async t => {
   const peerProfile = makeProfile(t);
   const ownerProfile = makeProfile(t);

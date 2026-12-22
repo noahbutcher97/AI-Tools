@@ -201,9 +201,9 @@ function claudeHoldMarks(text) {
   return [id && `message_id:${id}`, nonce && `RELAY-${nonce}-DELIVER-BEGIN`].filter(Boolean);
 }
 
-const HELD_DETAIL = "Held, not delivered: the recipient's window is asking a person to approve this message." +
-  " Unanswered, it is dropped, by default after five minutes. Don't send it again while it waits." +
-  " Approve it there. To stop these holds, set crossSessionInbound to accept in the recipient's Claude Code user settings.";
+const HELD_DETAIL = "Held, not delivered: the recipient's window asked a person to approve this message." +
+  " Unanswered, it is dropped, by default after five minutes. Check that window before sending it again." +
+  " Approve it there if it is still waiting. To stop these holds, set crossSessionInbound to accept in the recipient's Claude Code user settings.";
 
 // A message that arrives mid-turn is recorded as a queued attachment rather
 // than as a user turn.
@@ -249,7 +249,7 @@ function readClaude(root, id, folder, cursor, expected) {
     for (const line of lines) {
       if (!line.trim()) continue;
       const record = JSON.parse(line);
-      if (record.isSidechain !== false || record.sessionId !== id) continue;
+      if (record?.isSidechain !== false || record.sessionId !== id) continue;
       if (isHeldNotice(record, cursor.marks)) { held = true; continue; }
       const { origin, text } = peerText(record, id);
       if (origin?.kind === "peer" && origin.verifiedLocal === true && typeof origin.body === "string" &&

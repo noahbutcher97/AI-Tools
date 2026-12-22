@@ -337,6 +337,7 @@ export async function collectFromPeer(config, peer, {
   let delivered = 0;
   let skipped = 0;
   let failed = 0;
+  let held = 0;
   const collected = listed.messages.length;
   if (!collected) {
     return { host: peer.host, ok: true, collected: 0, delivered: 0, skipped: 0, failed: 0 };
@@ -378,7 +379,10 @@ export async function collectFromPeer(config, peer, {
         re: msg.re ?? undefined,
         allowDelegate: true,
       });
-      if (res?.ok) {
+      // A message held in the recipient's window was submitted once and can still
+      // be approved there, so submitting it again could deliver it twice.
+      if (res?.ok || res?.held) {
+        if (res.held) held++;
         const reserved = store.reserve(scopeKey, msg.requestId, msg.digest, now(), msg.to);
         if (reserved === "reserved") {
           store.finish(scopeKey, msg.requestId, msg.digest, "delivered");
@@ -397,7 +401,7 @@ export async function collectFromPeer(config, peer, {
   } finally {
     store.close();
   }
-  return { host: peer.host, ok: failed === 0, collected, delivered, skipped, failed };
+  return { host: peer.host, ok: failed === 0 && held === 0, collected, delivered: delivered - held, skipped, failed, ...(held && { held }) };
 }
 
 export async function collectAllPeers(config, { host, callPeer, deliver, profile = () => os.homedir(), now = Date.now } = {}) {
@@ -413,6 +417,7 @@ export async function collectAllPeers(config, { host, callPeer, deliver, profile
     delivered: sum("delivered"),
     skipped: sum("skipped"),
     failed: sum("failed"),
+    ...(sum("held") && { held: sum("held") }),
     peers,
   };
 }
