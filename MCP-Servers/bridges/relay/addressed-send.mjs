@@ -113,12 +113,19 @@ const qualify = (host, result) => typeof result?.handle === "string" && result.h
 // A send's receipt is printed before submission, so a pending one can belong
 // to a command cut off before it sent anything. Pending alone never means
 // that: a queued or held message stays pending until the recipient takes it,
-// and sending again would deliver it twice. A probe's receipt gets no such
+// and sending again would deliver it twice. The next step is therefore a person
+// at the recipient, not another submission: the relay resumes no session. A probe's receipt gets no such
 // advice, since probing again is a second wake.
 export const SEND_PENDING = "A queued message, or one held for the recipient's approval, stays pending until the recipient takes it in." +
-  " Only a command cut off before it reported a result may have sent nothing: check the recipient's session for a queued or held message before sending again.";
+  " Only a command cut off before it reported a result may have sent nothing: check the recipient's session for a queued or held message before sending again." +
+  " If it stays pending past your own deadline, ask whoever runs that session to open it or approve the message, and keep this receipt to check the original.";
+// Missing evidence is unknown, so it is neither a reason to resend nor a sign that anything arrived.
+export const SEND_UNKNOWN = "The recipient's history could not be read, so whether the message arrived is unknown." +
+  " Do not send it again on this alone: check the recipient's session for it, or check this receipt again later.";
+const unproven = result => result?.state === "proof_unavailable" && result.kind === "send" && typeof result.detail === "string" &&
+  !result.detail.includes(SEND_UNKNOWN) ? { ...result, detail: result.detail + ". " + SEND_UNKNOWN } : result;
 const unsent = result => result?.state === "pending" && result.kind === "send" && typeof result.detail === "string" &&
-  !result.detail.includes("may have sent nothing") ? { ...result, detail: result.detail + ". " + SEND_PENDING } : result;
+  !result.detail.includes("may have sent nothing") ? { ...result, detail: result.detail + ". " + SEND_PENDING } : unproven(result);
 
 export async function sendStatus(handle, { directory = loadDirectory, query = requestHost,
   peers = activePeers, viaPeer = peerEffect, heldStatus = heldOutboundStatus } = {}) {

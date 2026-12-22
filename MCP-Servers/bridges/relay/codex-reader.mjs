@@ -145,7 +145,7 @@ export async function readCodexTargets(codexHome, now, openDb) {
     let reason = null;
     if (!threadSource) {
       addressable = false;
-      reason = "Codex has no thread_source classification for this thread. Relay requires the current thread to be classified as user before it can receive messages.";
+      reason = "Codex has no thread_source classification for this thread. Relay requires the current thread to be classified as user before it can receive messages. In Codex CLI 0.179.0, a session forked with the CLI's own fork command carries that classification.";
     } else if (!rollout) {
       // Spec 3.5: `codex queue` rejects exactly this case with "no rollout
       // found for thread id".
