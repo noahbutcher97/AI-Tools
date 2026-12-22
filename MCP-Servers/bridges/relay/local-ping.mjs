@@ -34,6 +34,12 @@ function matchesCursor(binding, cursor) {
     (!Object.hasOwn(cursor, "adapter") || cursor.adapter === binding.adapter);
 }
 
+// A reader that can recognize a held message keeps what to look for in its cursor.
+function withMarks(cursor, text) {
+  const marks = builtinAdapter(cursor?.kind)?.proof.marks?.(text);
+  return marks?.length ? { ...cursor, marks } : cursor;
+}
+
 function unavailable() {
   return { ok: false, state: "proof_unavailable", detail: "Invalid or unavailable local proof handle." };
 }
@@ -91,9 +97,14 @@ export async function localStatus(handle, { profile = os.homedir(), verify = pro
       if (!matchesCursor(record.binding, record.cursor)) return unavailable();
       state = await reader.verify(record.cursor, record.expected, { profile, binding: record.binding });
     }
+    // A hold can still end in delivery, so it stays pending for every reader
+    // that knows only the three states, with the hold named beside it.
+    const held = state === "held";
+    if (held) state = "pending";
     if (!["pending", "delivered", "proof_unavailable"].includes(state)) state = "proof_unavailable";
-    return { ok: state === "delivered", state, handle, to: record.cursor.id, ...(send && { kind: "send" }), ...(record.v === 2 && { binding: record.binding }),
-      proofVerified: !selfDeclared && state === "delivered", checkedAt: new Date().toISOString(), detail: label + ": " + state };
+    return { ok: state === "delivered", state, handle, to: record.cursor.id, ...(send && { kind: "send" }), ...(record.v === 2 && { binding: record.binding }), ...(held && { held }),
+      proofVerified: !selfDeclared && state === "delivered", checkedAt: new Date().toISOString(),
+      detail: held ? builtinAdapter(record.cursor.kind).proof.heldDetail : label + ": " + state };
   } catch { return unavailable(); }
 }
 
@@ -115,9 +126,9 @@ export function receiptReserver({ profile = os.homedir(), proofAdapters, checkPr
         if (typeof reader.capture !== "function") return;
         const cursor = JSON.parse(JSON.stringify(await reader.capture(binding, { profile })));
         if (!matchesCursor(binding, cursor)) return;
-        reserved = seal({ v: 2, binding, cursor, expected: digest(text), kind: "send" }, profile);
+        reserved = seal({ v: 2, binding, cursor: withMarks(cursor, text), expected: digest(text), kind: "send" }, profile);
       } else {
-        reserved = seal({ cursor: await capture(target, { profile }), expected: digest(text), kind: "send" }, profile);
+        reserved = seal({ cursor: withMarks(await capture(target, { profile }), text), expected: digest(text), kind: "send" }, profile);
       }
       if (reserved.length > MAX_HANDLE) return;
       handle = reserved;
@@ -142,7 +153,7 @@ async function pollStatus(handle, options, waitMs) {
   const deadline = performance.now() + waitMs;
   for (;;) {
     const status = await localStatus(handle, options);
-    if (status.state !== "pending" || performance.now() >= deadline) return status;
+    if (status.state !== "pending" || status.held || performance.now() >= deadline) return status;
     await new Promise(resolve => setTimeout(resolve, 200));
   }
 }
@@ -162,7 +173,7 @@ export async function pingBound(selector, { sendBound: send, proofAdapters, proo
       const captured = await reader.capture(binding, { profile });
       const cursor = JSON.parse(JSON.stringify(captured));
       if (!matchesCursor(binding, cursor)) throw new Error("proof cursor changed");
-      const reserved = seal({ v: 2, binding, cursor, expected: digest(text) }, profile);
+      const reserved = seal({ v: 2, binding, cursor: withMarks(cursor, text), expected: digest(text) }, profile);
       if (reserved.length > MAX_HANDLE) throw new Error("proof cursor too large");
       await onHandle(reserved, binding);
       handle = reserved;
@@ -194,7 +205,7 @@ export async function sendProvedNotice(to, message, { allowDelegate = false, pro
       if (target.id !== to) throw new Error("target changed");
       await checkTarget(target);
       const cursor = await capture(target, { profile });
-      const reserved = seal({ cursor, expected: digest(text) }, profile);
+      const reserved = seal({ cursor: withMarks(cursor, text), expected: digest(text) }, profile);
       await onHandle(reserved, target);
       handle = reserved;
     },
