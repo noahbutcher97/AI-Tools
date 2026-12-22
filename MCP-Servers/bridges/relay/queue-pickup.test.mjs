@@ -7,7 +7,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { SEND_PENDING } from "./addressed-send.mjs";
+import { SEND_PENDING, SEND_UNKNOWN } from "./addressed-send.mjs";
 import { createBoundDelivery } from "./bound-delivery.mjs";
 import { resolveCodexCommand } from "./codex-adapter.mjs";
 import { addIndexedSession } from "./fixtures/session-index.mjs";
@@ -128,7 +128,9 @@ test("a message accepted for an inactive Codex thread stays checkable and escala
 
   // Missing evidence is unknown: neither pending nor delivered.
   fs.renameSync(f.history, f.history + ".away");
-  assert.deepEqual(states(await check(inactive.handle)), ["proof_unavailable", "proof_unavailable", "proof_unavailable"]);
+  const unknown = await check(inactive.handle);
+  assert.deepEqual(states(unknown), ["proof_unavailable", "proof_unavailable", "proof_unavailable"]);
+  for (const status of [unknown.cli, unknown.mcp]) assert.ok(status.detail.endsWith(SEND_UNKNOWN));
   fs.renameSync(f.history + ".away", f.history);
 
   // The original item is picked up late, and the original receipt proves it.
