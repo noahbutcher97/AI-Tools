@@ -4,9 +4,16 @@
     "revision": "93f0bebfb3a6cb750c78844178ab8139a3e12596",
     "coordinator": "relay coordinator",
     "worker": "Relay maintenance contributor",
-    "state": "assigned",
+    "state": "returned",
     "scope": "AI-Tools issue 70. Qualify the diagnostics and preserve exact native recipient eligibility for interactive forks.",
-    "acceptance": "Check ordinary and unclassified forks, internal agents, missing and mismatched ancestry, and refused dry runs. Track provider classification across creation and subsequent reads; independently review source before rollout."
+    "acceptance": "Check ordinary and unclassified forks, internal agents, missing and mismatched ancestry, and refused dry runs. Track provider classification across creation and subsequent reads; independently review source before rollout.",
+    "result": {
+      "revision": "93f0bebfb3a6cb750c78844178ab8139a3e12596",
+      "testedRevision": "4ef6c9704807ea3f72ef4fd17da1926c4cc1033a",
+      "verdict": "Diagnostics merged with the eligibility guard unchanged",
+      "evidence": "The regression covers user, internal and unclassified threads with matching, mismatched and absent ancestry. An independent review confirmed the inventory reason and a refused dry run through the ordinary CLI. Issue 70 records that the stock interactive fork command preserves the user classification at 0.179.0.",
+      "limitations": "An already-open fork without a classification stays ineligible until the provider exposes supported evidence for it. No live dispatch was exercised."
+    }
   },
   {
     "id": "i11-i13-pr-review",

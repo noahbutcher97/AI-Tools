@@ -25,7 +25,9 @@ function fixture(t, verified = false) {
     capabilities: { identify: verified, pull: true, unverifiedMcpPull: !verified },
     ...(verified && { identify: env => ({ id: env.SAMPLE_ID }) }),
   };
-  const time = Date.now();
+  // Whole seconds: a file time set from fractional ones can round down by less
+  // than a millisecond, which moves an exact age limit.
+  const time = Math.floor(Date.now() / 1000) * 1000;
   const adapter = { ...descriptor, ...createHeldQueue(descriptor, { profile, now: () => time }) };
   const root = path.join(profile, ".cross-agent-relay", "held", "queues", adapter.kind);
   const dir = path.join(root, digest(id));
