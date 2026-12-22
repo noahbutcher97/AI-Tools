@@ -1,5 +1,14 @@
 [
   {
+    "id": "relay-interactive-fork-eligibility",
+    "revision": "93f0bebfb3a6cb750c78844178ab8139a3e12596",
+    "coordinator": "relay coordinator",
+    "worker": "Relay maintenance contributor",
+    "state": "assigned",
+    "scope": "AI-Tools issue 70. Qualify the diagnostics and preserve exact native recipient eligibility for interactive forks.",
+    "acceptance": "Check ordinary and unclassified forks, internal agents, missing and mismatched ancestry, and refused dry runs. Track provider classification across creation and subsequent reads; independently review source before rollout."
+  },
+  {
     "id": "i11-i13-pr-review",
     "revision": "499e241cc3d0ce8ccb290ca8dff59e71f64a1258",
     "coordinator": "relay coordinator",

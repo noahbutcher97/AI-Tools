@@ -44,7 +44,7 @@ const resolutionDetails = {
   nonlocal_host: "This lookup runs locally. Run it on the named machine.",
   inventory_unavailable: "Local inventory configuration is unavailable. Check the installed reader settings.",
   installation_changed: "The local host or applicable reader set changed during lookup. Resolve the intended session again.",
-  target_not_addressable: "The selected session is no longer eligible for queue submission.",
+  target_not_addressable: "The selected session is ineligible for queue submission. Run list --scope all --json on its host and inspect the target reason before retrying.",
   binding_changed: "A native session ID now matches that display name. Resolve the intended session again.",
 };
 
