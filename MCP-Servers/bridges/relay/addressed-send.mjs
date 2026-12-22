@@ -124,7 +124,7 @@ export const SEND_UNKNOWN = "The recipient's history could not be read, so wheth
   " Do not send it again on this alone: check the recipient's session for it, or check this receipt again later.";
 const unproven = result => result?.state === "proof_unavailable" && result.kind === "send" && typeof result.detail === "string" &&
   !result.detail.includes(SEND_UNKNOWN) ? { ...result, detail: result.detail + ". " + SEND_UNKNOWN } : result;
-const unsent = result => result?.state === "pending" && result.kind === "send" && typeof result.detail === "string" &&
+const unsent = result => result?.state === "pending" && !result.held && result.kind === "send" && typeof result.detail === "string" &&
   !result.detail.includes("may have sent nothing") ? { ...result, detail: result.detail + ". " + SEND_PENDING } : unproven(result);
 
 export async function sendStatus(handle, { directory = loadDirectory, query = requestHost,

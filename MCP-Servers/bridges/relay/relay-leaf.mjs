@@ -119,8 +119,10 @@ export function buildMetaLine({
     JSON.stringify({
       v: 1,
       kind,
-      conversation,
+      // Before the conversation, which can be long: a hold notice shows only
+      // the start of the message, and the ID is how a hold is recognized.
       message_id: messageId,
+      conversation,
       in_reply_to: inReplyTo,
       from: sender,
     })

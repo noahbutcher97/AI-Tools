@@ -74,6 +74,8 @@ export function createInstalledDelivery({ resolve = resolveLocalAddress, resolve
     if (!result.ok) return { ...result, handle };
     const proof = await waitForReceipt(handle, proofOptions, receiptWaitMs);
     const arrival = ["delivered", "pending"].includes(proof.state) ? proof.state : "proof_unavailable";
+    // The hold is certain, so this is not the success a queued send reports.
+    if (proof.held) return { ...result, ok: false, cause: "held_by_recipient", handle, arrival, held: true, detail: proof.detail };
     let submitted = String(result.detail ?? "").replace(/ Arrival is not confirmed\.$/, "").trim();
     if (submitted && !/[.!?]$/.test(submitted)) submitted += ".";
     // The reserved cursor was readable a moment ago, so an unreadable transcript

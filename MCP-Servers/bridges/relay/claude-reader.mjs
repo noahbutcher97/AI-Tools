@@ -184,6 +184,51 @@ export async function resolveClaudeReference(target, options, re, limit) {
   return { ok: false, detail: "no quoted text for that record in the selected session" };
 }
 
+// Claude Code writes this notice when a session holds a message for a person's
+// approval instead of giving it to Claude. Its preview is one line with quotes
+// removed and shows only the start of the text, so it is matched by this
+// message's own ID, or by the delimiter when the delegate kept that line too.
+// Measured on 2.1.354.
+function isHeldNotice(record, marks) {
+  return Array.isArray(marks) && record.type === "system" && record.subtype === "informational" &&
+    typeof record.content === "string" && record.content.startsWith("Held peer message") &&
+    marks.some(mark => record.content.includes(mark));
+}
+
+function claudeHoldMarks(text) {
+  const id = /^RELAY-META .*?"message_id":"(m-[0-9a-f]{8})"/m.exec(text)?.[1];
+  const nonce = /^RELAY-([0-9a-f-]{36})-BODY-BEGIN$/m.exec(text)?.[1];
+  return [id && `message_id:${id}`, nonce && `RELAY-${nonce}-DELIVER-BEGIN`].filter(Boolean);
+}
+
+const HELD_DETAIL = "Held, not delivered: the recipient's window asked a person to approve this message." +
+  " Unanswered, it is dropped, by default after five minutes. Check that window before sending it again." +
+  " Approve it there if it is still waiting. To stop these holds, set crossSessionInbound to accept in the recipient's Claude Code user settings.";
+
+// A message that arrives mid-turn is recorded as a queued attachment rather
+// than as a user turn.
+function peerText(record, id) {
+  if (record.type === "user" && record.isMeta === true && record.message?.role === "user") {
+    const content = record.message.content;
+    return { origin: record.origin, text: typeof content === "string" ? content :
+      Array.isArray(content) ? content.filter(p => p?.type === "text").map(p => p.text).join("\n") : "" };
+  }
+  const queued = record.type === "attachment" ? record.attachment : null;
+  if (queued?.type !== "queued_command" || queued.isMeta !== true || queued.commandMode !== "prompt" ||
+      record.session_id !== id || record.renderedRole !== "system" || !Array.isArray(record.rendered) ||
+      typeof queued.origin?.body !== "string" || typeof queued.prompt !== "string" ||
+      !queued.prompt.includes(queued.origin.body)) return {};
+  return { origin: queued.origin,
+    text: record.rendered.map(part => typeof part?.content === "string" ? part.content : "").join("\n") };
+}
+
+// The delegate sometimes keeps the two delimiter lines it was told to remove.
+// The text between them is still byte for byte what was sent.
+function sentBodies(body) {
+  const inner = /^RELAY-([0-9a-f-]{36})-DELIVER-BEGIN\n([\s\S]*)\nRELAY-\1-DELIVER-END\n?$/.exec(body)?.[2];
+  return inner === undefined ? [body] : [body, inner];
+}
+
 function readClaude(root, id, folder, cursor, expected) {
   if (!folder || !/^[A-Za-z0-9_.-]+$/.test(folder) || folder === "." || folder === "..") throw new Error("invalid directory");
   const file = pinnedFile(root, path.join(folder, id + ".jsonl"));
@@ -200,18 +245,17 @@ function readClaude(root, id, folder, cursor, expected) {
     if (fs.readSync(fd, data, 0, data.length, cursor.offset) !== data.length) return "proof_unavailable";
     const lines = data.toString("utf8").split("\n");
     lines.pop(); // A partial last record may complete during the next check.
+    let held = false;
     for (const line of lines) {
       if (!line.trim()) continue;
       const record = JSON.parse(line);
-      if (record.type !== "user" || record.isMeta !== true || record.isSidechain !== false ||
-          record.sessionId !== id || record.message?.role !== "user" || record.origin?.kind !== "peer" ||
-          record.origin.verifiedLocal !== true || typeof record.origin.body !== "string") continue;
-      const content = record.message.content;
-      const text = typeof content === "string" ? content :
-        Array.isArray(content) ? content.filter(p => p?.type === "text").map(p => p.text).join("\n") : "";
-      if (digest(record.origin.body) === expected && text.includes(record.origin.body)) return "delivered";
+      if (record?.isSidechain !== false || record.sessionId !== id) continue;
+      if (isHeldNotice(record, cursor.marks)) { held = true; continue; }
+      const { origin, text } = peerText(record, id);
+      if (origin?.kind === "peer" && origin.verifiedLocal === true && typeof origin.body === "string" &&
+          sentBodies(origin.body).some(body => digest(body) === expected) && text.includes(origin.body)) return "delivered";
     }
-    return "pending";
+    return held ? "held" : "pending";
   } finally { fs.closeSync(fd); }
 }
 
@@ -220,6 +264,9 @@ export const claudeProof = Object.freeze({
   capture(target, options = {}) {
     return readClaude(projectsDir(options), target.id, encodeProjectDir(target.cwd));
   },
+  // What a hold notice for this exact text would show, kept with the cursor.
+  marks: claudeHoldMarks,
+  heldDetail: HELD_DETAIL,
   verify(cursor, expected, options = {}) {
     if (!Number.isSafeInteger(cursor.offset) || cursor.offset < 0) return "proof_unavailable";
     return readClaude(projectsDir(options), cursor.id, cursor.folder, cursor, expected);

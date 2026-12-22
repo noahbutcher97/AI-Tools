@@ -117,6 +117,24 @@ test("Claude proof requires accepted peer metadata, original session and rendere
   assert.equal(await prove(cursor, digest(text), { profile }), "pending");
   append(accepted);
   assert.equal(await prove(cursor, digest(text), { profile }), "delivered");
+  // A message that arrives mid-turn is recorded as a queued attachment.
+  const queuedCursor = await captureCursor(target, { profile });
+  const attachment = { type: "queued_command", isMeta: true, commandMode: "prompt",
+    prompt: "Peer: " + text, origin: accepted.origin };
+  const queued = { type: "attachment", attachment, sessionId: id, session_id: id, isSidechain: false,
+    renderedRole: "system", rendered: [{ content: "Peer: " + text }] };
+  append({ ...queued, rendered: [{ content: "other text" }] });
+  append({ ...queued, attachment: { ...attachment, origin: { ...accepted.origin, verifiedLocal: false } } });
+  assert.equal(await prove(queuedCursor, digest(text), { profile }), "pending");
+  append(queued);
+  assert.equal(await prove(queuedCursor, digest(text), { profile }), "delivered");
+  // The delegate may keep its two delimiter lines, but only a matching pair.
+  const wrap = end => `RELAY-${id}-DELIVER-BEGIN\n${text}\nRELAY-${end}-DELIVER-END`;
+  for (const [end, state] of [[other, "pending"], [id, "delivered"]]) {
+    const wrappedCursor = await captureCursor(target, { profile });
+    append({ ...accepted, message: { role: "user", content: wrap(end) }, origin: { ...accepted.origin, body: wrap(end) } });
+    assert.equal(await prove(wrappedCursor, digest(text), { profile }), state);
+  }
   fs.writeFileSync(file, "[]\n");
   assert.equal(await prove(cursor, digest(text), { profile }), "proof_unavailable");
 });

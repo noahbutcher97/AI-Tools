@@ -582,3 +582,23 @@ Independent review ran thirteen rounds on the guard, from `relay-test-guard-revi
 Two fresh low-effort Claude Code Haiku operators used only the script's help to start a Claude recipient, start it again by mistake, stop it and say what was restored. Both recovered from the refused second Start from its message alone and answered correctly, checked independently against the state folder and `claude agents --json`. The first guessed the PowerShell flags, could not tell that a successful Stop removes the state and could not confirm that the session had ended. The help then gained a full example and an account of the report, and the second operator met none of those problems. Neither could check that the work folder was one the recipient's tool trusts; that stays open.
 
 Live at `38d9564`, a Claude recipient answered and stopped, and a Codex recipient in a folder with spaces stopped 25 processes, removed only its own lock and all ten grants. A later Claude run measured that the short ID in the report is the first eight characters of the listed `sessionId`. The full Windows relay suite passed 590 tests with four skips. Residuals: a rollout planted under the recipient's thread ID, which needs a process running as the owner; a clock set back during a Codex run; and `claude` disappearing between Stop's two calls. Unexercised: the owner check against another account, power loss during Start, Linux, the build box and the peer desktop.
+
+## 2026-12-22: A held message is reported as a failure
+
+**Problem.** Claude Code can hold a message from another session until a person approves it in the recipient's window, and drops it after five minutes by default. Relay reported such a send as a success with arrival `pending`, the same answer as an ordinary queued message, so two messages were lost without anyone noticing (measured in the recipient's transcript).
+
+**Likely cause of the holds.** Claude Code compares whether the two sessions prompt for permissions. Relay reads the recipient's permission mode from its transcript and starts the delegate to match. The recipient had been resumed with permission prompts bypassed, while every mode record in its transcript still said `default` (measured), so the delegate was started in the wrong class (inferred). Relay can't correct this from the transcript. The recipient's user setting `crossSessionInbound: accept` stops the holds; a running session took it up without a restart (measured on one desktop).
+
+**Change.**
+- The Claude reader recognizes the hold notice by this message's own ID or delimiter. The send then returns `ok: false`, `cause: held_by_recipient` and `held: true`, and says how to approve the message and how to stop the holds. The CLI exits as for any failed send.
+- `arrival` stays `pending`, because the message can still be approved. A later `ping --status` reports `delivered` once it is.
+- A message taken in mid-turn is now proved. Claude Code records it as a queued attachment, not a user turn, and relay had reported it as pending. The attachment check comes from the unmerged local commit `0133c64`.
+- A delivery is also proved when the delegate kept the two delimiter lines around the text. The text between them must still match the digest.
+
+- A message collected from a peer and then held is acknowledged to that peer and counted as `held`, because it was submitted once and can still be approved.
+
+**Review.** An independent review of `6275489` found one blocking problem: the collector took the new failure for an unknown outcome, so it could submit a held message again on every pass. The fix has a test for a fresh and an old message. The review also led to safer wording for a message that may already have been dropped, and to reading past a `null` transcript line.
+
+**Evidence.** The hold notice and the attachment record were read from real transcripts of 2.1.354. The relay suite ran on Linux: 658 tests, 634 passed, 24 skipped, none failed. The proof and send receipt tests also passed on Windows.
+
+**Unexercised.** No held send was run live against this code. Also unexercised: the full suite on Windows, the SSH peer route, and the operator walkthrough for the new wording. A hold that happens after the two-second wait shows only in a later `ping --status`.

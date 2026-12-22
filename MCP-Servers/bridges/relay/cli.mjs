@@ -164,8 +164,8 @@ async function main() {
       const tick = async () => {
         const res = await runOnce();
         if (options.json) console.log(JSON.stringify(res));
-        else if (res.delivered || res.failed) {
-          console.log(`collect: delivered=${res.delivered} failed=${res.failed} skipped=${res.skipped}`);
+        else if (res.delivered || res.failed || res.held) {
+          console.log(`collect: delivered=${res.delivered} failed=${res.failed} skipped=${res.skipped}${res.held ? ` held=${res.held}` : ""}`);
         }
       };
       await tick();
@@ -177,7 +177,7 @@ async function main() {
     }
     const result = await runOnce();
     if (options.json) console.log(JSON.stringify(result, null, 2));
-    else console.log(`collect: collected=${result.collected} delivered=${result.delivered} skipped=${result.skipped} failed=${result.failed}`);
+    else console.log(`collect: collected=${result.collected} delivered=${result.delivered} skipped=${result.skipped} failed=${result.failed}${result.held ? ` held=${result.held}` : ""}`);
     process.exitCode = result.ok ? 0 : 1;
     return;
   }

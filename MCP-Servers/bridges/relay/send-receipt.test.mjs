@@ -246,3 +246,66 @@ test("a local send's pending receipt carries the warning and a probe's does not"
   assert.equal(probed.kind, undefined);
   assert.equal(probed.detail, "Transcript proof: pending");
 });
+
+// Claude Code's notice for a message it holds, in the form it writes on 2.1.354:
+// the start of the text on one line, without quotes or braces.
+const heldNotice = text => JSON.stringify({ type: "system", subtype: "informational", isSidechain: false, isMeta: false, sessionId: ID,
+  content: "Held peer message — from uds:endpoint (peer claims name: work-1f); preview: «" +
+    text.replace(/["{}]/g, "").replace(/\s+/g, " ").slice(0, 120) + "» …[12 lines, 2204 chars total — expand to review before approving]" +
+    " — not delivered to Claude (1 held)." }) + "\n";
+
+for (const [name, sent] of [["as sent", text => text],
+  ["with the delimiter lines kept", text => {
+    const nonce = /RELAY-([0-9a-f-]{36})-BODY-BEGIN/.exec(text)[1];
+    return `RELAY-${nonce}-DELIVER-BEGIN\n${text}\nRELAY-${nonce}-DELIVER-END`;
+  }]]) {
+  test(`a message the recipient's window holds fails the send at once, ${name}`, async t => {
+    const fixture = claudeProfile(t);
+    let received;
+    const { delivery } = installed(fixture, invocation => {
+      received = sent(invocation.delivered);
+      fs.appendFileSync(fixture.file, heldNotice(received));
+      return { code: 0, stdout: "RELAY-OK", stderr: "" };
+    }, { receiptWaitMs: 60000 });
+    const result = await send(delivery, []);
+    assert.equal(result.ok, false);
+    assert.equal(result.cause, "held_by_recipient");
+    assert.equal(result.held, true);
+    assert.equal(result.arrival, "pending");
+    assert.match(result.detail, /^Held, not delivered/);
+    const waiting = await delivery.status(result.handle);
+    assert.equal(waiting.state, "pending");
+    assert.equal(waiting.held, true);
+    // A person approves it, so the same receipt now proves arrival.
+    fs.appendFileSync(fixture.file, peerRecord(received));
+    const arrived = await delivery.status(result.handle);
+    assert.equal(arrived.state, "delivered");
+    assert.equal(arrived.held, undefined);
+  });
+}
+
+test("a held message with a long conversation ID is still recognized", async t => {
+  const fixture = claudeProfile(t);
+  const { delivery } = installed(fixture, invocation => {
+    fs.appendFileSync(fixture.file, heldNotice(invocation.delivered));
+    return { code: 0, stdout: "RELAY-OK", stderr: "" };
+  });
+  const result = await send(delivery, [], { conversation: "c-12345678@" + "a".repeat(64) });
+  assert.equal(result.cause, "held_by_recipient");
+});
+
+test("another message's hold, or text quoting a hold, doesn't mark this one held", async t => {
+  const fixture = claudeProfile(t);
+  const { delivery } = installed(fixture, invocation => {
+    const other = invocation.delivered.replace(/m-[0-9a-f]{8}/, "m-00000000");
+    fs.appendFileSync(fixture.file, heldNotice(other));
+    const quoted = JSON.parse(heldNotice(invocation.delivered));
+    fs.appendFileSync(fixture.file, JSON.stringify({ ...quoted, type: "assistant", message: { role: "assistant", content: quoted.content } }) + "\n");
+    fs.appendFileSync(fixture.file, JSON.stringify({ ...quoted, sessionId: "00000000-0000-4000-8000-0000000000b2" }) + "\n");
+    return { code: 0, stdout: "RELAY-OK", stderr: "" };
+  });
+  const result = await send(delivery, []);
+  assert.equal(result.ok, true);
+  assert.equal(result.arrival, "pending");
+  assert.equal(result.held, undefined);
+});
