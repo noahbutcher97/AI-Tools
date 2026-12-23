@@ -19,7 +19,7 @@ import { formatTargets, parseArgs, SEND_CAUSES } from "./client.mjs";
 import { allInstalledAdapters, pickupHeldMessages } from "./installed-readers.mjs";
 import { ackOutboundHeld, collectAllPeers, collectFromPeer, listOutboundHeld } from "./peer-collect.mjs";
 import { sendLocal } from "./installed-delivery.mjs";
-import { createLocalAddresses, listInstalledTargets } from "./local-address.mjs";
+import { listInstalledTargets } from "./local-address.mjs";
 import { resolveAddress } from "./resolve-address.mjs";
 import { pingTarget, sendAddressed, sendStatus } from "./addressed-send.mjs";
 import { addressedEffect } from "./addressed-effect.mjs";
@@ -245,9 +245,8 @@ async function main() {
     const localList = () => listInstalledTargets({ scope: "all", cwd: process.cwd() });
     // Joined machines list through the installed reader settings, so the check reads those too. It skips the scan for
     // agents relay cannot list: that is slow on Windows and says nothing about readiness.
-    const readers = createLocalAddresses({ runningClients: async () => null });
     const local = await checkReadiness({ target: options.probeTarget, peers: config, ...(config && { list: async () => {
-      const result = await readers.list({ scope: "all" });
+      const result = await listInstalledTargets({ scope: "all", readersOnly: true });
       return { targets: result.targets, partial: !result.inventory.length || result.inventory.some(reader => !reader.complete) };
     } }) });
     const report = !options.allHosts ? local : config ? peersReadiness({ config, local, persist: true,
