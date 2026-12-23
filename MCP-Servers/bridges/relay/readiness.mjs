@@ -142,7 +142,7 @@ async function delegateSmoke(profile, target, now, { ping, status, designated, l
 }
 
 export async function checkReadiness({ profile = os.homedir(), now = Date.now(), target, directory = loadDirectory,
-  list = inventory, check = providerAuth, ping = localPing, status = localStatus, designated = designatedTarget } = {}) {
+  list = inventory, check = providerAuth, ping = localPing, status = localStatus, designated = designatedTarget, peers = null } = {}) {
   const watcher = readWatcher(installationRoot(), now);
   let directoryRevision = null;
   try {
@@ -156,7 +156,8 @@ export async function checkReadiness({ profile = os.homedir(), now = Date.now(),
   ]);
   const providers = Object.fromEntries(entries);
   const setup = inspectSetup(profile);
-  const ready = Object.values(setup).every(x => x === "present") && directoryRevision && inventoryState === "available" &&
+  // Machines joined by peers.json have no enrollment, so its keys, delegate proof and watcher are not requirements there.
+  const ready = peers ? inventoryState === "available" && authKinds.every(kind => providers[kind].state === "signed_in") : Object.values(setup).every(x => x === "present") && directoryRevision && inventoryState === "available" &&
     authKinds.every(kind => providers[kind].state === "signed_in") &&
     delegate.state === "delivered" && watcher.state === "watching";
   const record = { v: 2, checkedAt: stamp(now), validUntil: stamp(now + FRESH_MS), build: loadedBuild, protocol: 2,
@@ -164,6 +165,21 @@ export async function checkReadiness({ profile = os.homedir(), now = Date.now(),
   if (!validRecord(record)) throw new Error("invalid readiness record");
   writeState(profile, "readiness.json", record);
   return record;
+}
+
+// The same question for peers.json machines, answered by listing each one: can its relay be reached and used now?
+export function peersReadiness({ config, listing, local, now = Date.now(), profile = os.homedir(), persist = false }) {
+  const current = !validRecord(local) ? "no_readiness" : local.build !== loadedBuild ? "build_mismatch" :
+    now > Date.parse(local.validUntil) ? "stale" : local.status;
+  const usable = row => row.status === "collect_only" ? "ready" : row.status !== "ready" ? row.status :
+    row.outdated ? "build_mismatch" : row.settingsBroken ? "inventory_unavailable" : "ready";
+  const hosts = listing.hosts.map(({ host, detail, warnings, ...row }) => ({ host,
+    status: host === config.local ? current : usable(row),
+    ...(detail && { detail }), ...(warnings?.length && { warnings }) }));
+  const report = { v: 1, mode: "ssh_peers", checkedAt: stamp(now), hosts, ready: hosts.every(row => row.status === "ready"),
+    local: validRecord(local) ? local : null };
+  if (persist) writeState(profile, "fleet-readiness.json", report);
+  return report;
 }
 
 export async function fleetReadiness({ directory, query = requestHost, local = readReadiness(),

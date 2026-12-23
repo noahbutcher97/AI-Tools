@@ -51,3 +51,20 @@ test("CLI doctor publishes the bounded pause reason that a fresh read-only MCP c
   assert.deepEqual(filtered.watcher, { state: "unavailable", record: null });
   assert.ok(!JSON.stringify(filtered).includes(unsafe));
 });
+
+test("doctor on a peers.json machine reads the installed reader settings that listing and sending use", t => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "peers-doctor-"));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  for (const dir of ["installation", ".cross-agent-relay", ".claude/sessions"]) fs.mkdirSync(path.join(home, dir), { recursive: true });
+  // The Claude reader alone, so the check does not need every provider on the test machine.
+  const settings = path.join(home, "installation", "inventory-adapters.json");
+  fs.writeFileSync(settings, JSON.stringify({ enabled: ["claude"] }));
+  fs.writeFileSync(path.join(home, ".cross-agent-relay", "peers.json"),
+    JSON.stringify({ local: "desk", peers: [{ host: "tower", ssh: "tower", cli: "D:/cli.mjs" }] }));
+  const env = { HOME: home, USERPROFILE: home, PATH: "", ...(process.platform === "win32" && {SystemRoot: process.env.SystemRoot}) };
+  const inventory = () => JSON.parse(spawnSync(process.execPath, [...args, "cli.mjs", "doctor", "--json"],
+    { cwd: bridge, env, encoding: "utf8", timeout: 15000 }).stdout).inventory;
+  assert.equal(inventory(), "available");
+  fs.writeFileSync(settings, JSON.stringify({ enabled: ["missing"] }));
+  assert.equal(inventory(), "partial");
+});

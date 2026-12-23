@@ -24,7 +24,7 @@ import { resolveAddress } from "./resolve-address.mjs";
 import { pingTarget, sendAddressed, sendStatus } from "./addressed-send.mjs";
 import { addressedEffect } from "./addressed-effect.mjs";
 import { dispatchRemote } from "./remote-delivery.mjs";
-import { checkReadiness, fleetReadiness, loadedBuild, readReadiness } from "./readiness.mjs";
+import { checkReadiness, fleetReadiness, loadedBuild, peersReadiness, readReadiness } from "./readiness.mjs";
 import { resolveCallerIdentity, resolveWatchCaller } from "./identity.mjs";
 import { receive } from "./receive.mjs";
 import { inventory, queryFleet } from "./fleet.mjs";
@@ -239,8 +239,19 @@ async function main() {
     return;
   }
   if (options.command === "doctor") {
-    const local = await checkReadiness({ target: options.probeTarget });
-    const report = options.allHosts ? await fleetReadiness({ local, persist: true }) : local;
+    // Finding the installation can fail, for example on Windows without ProgramData. A local check still reports then.
+    let config = null;
+    try { config = activePeers(); } catch (err) { if (options.allHosts) throw err; }
+    const localList = () => listInstalledTargets({ scope: "all", cwd: process.cwd() });
+    // Joined machines list through the installed reader settings, so the check reads those too. It skips the scan for
+    // agents relay cannot list: that is slow on Windows and says nothing about readiness.
+    const local = await checkReadiness({ target: options.probeTarget, peers: config, ...(config && { list: async () => {
+      const result = await listInstalledTargets({ scope: "all", readersOnly: true });
+      return { targets: result.targets, partial: !result.inventory.length || result.inventory.some(reader => !reader.complete) };
+    } }) });
+    const report = !options.allHosts ? local : config ? peersReadiness({ config, local, persist: true,
+      listing: await listPeers(config, { readOnly: true, localList }),
+    }) : await fleetReadiness({ local, persist: true });
     console.log(JSON.stringify(report, null, options.json ? 2 : 0));
     process.exitCode = (options.allHosts ? report.ready : local.status === "ready") ? 0 : 3;
     return;

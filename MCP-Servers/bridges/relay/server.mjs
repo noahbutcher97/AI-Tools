@@ -13,7 +13,7 @@ import { registerPullTools } from "./mcp-pull.mjs";
 import { resolveCallerIdentity, resolveWatchCaller } from "./identity.mjs";
 import { inventory, queryFleet } from "./fleet.mjs";
 import { activePeers, formatPeerListing, listPeers } from "./ssh-peers.mjs";
-import { fleetReadiness, loadedBuild, readReadiness } from "./readiness.mjs";
+import { fleetReadiness, loadedBuild, peersReadiness, readReadiness } from "./readiness.mjs";
 
 // Cross-agent relay — MCP face (spec 4.1, 4.4).
 //
@@ -69,6 +69,7 @@ server.tool(
         const peers = activePeers();
         if (peers) {
           const result = await listPeers(peers, {
+            readOnly: true,
             localList: () => listInstalledTargets({ scope: scope || "all", cwd: cwd || process.cwd() }),
           });
           return toolJsonResult({ ...result, rendered: formatPeerListing(result) });
@@ -232,10 +233,14 @@ server.tool(
   async ({ all_hosts }) => {
     const record = readReadiness();
     try {
+      const config = all_hosts ? activePeers() : null;
+      if (config) return toolJsonResult(peersReadiness({ config, local: record,
+        listing: await listPeers(config, { readOnly: true, localList: () => listInstalledTargets({ scope: "all", cwd: process.cwd() }) }) }));
       if (all_hosts) return toolJsonResult(await fleetReadiness({ local: record }));
       const status = !record ? "no_readiness" : record.build !== loadedBuild ? "build_mismatch" :
         Date.now() > Date.parse(record.validUntil) ? "stale" : record.status;
-      return toolJsonResult({ status, record });
+      const old = ["no_readiness", "build_mismatch", "stale"].includes(status);
+      return toolJsonResult({ status, record, ...(old && { detail: "This tool only reads the last check. Run relay doctor in a terminal for a current one; it wakes no session." }) });
     } catch { return toolJsonResult({ ok: false, cause: "directory_unavailable" }); }
   },
 );

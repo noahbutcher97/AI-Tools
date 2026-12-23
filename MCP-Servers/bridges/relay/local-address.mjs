@@ -83,15 +83,16 @@ export function createLocalAddresses({ root = installationRoot, additionalAdapte
     return { unread, warnings };
   }
 
-  async function list(options) {
+  // `readersOnly` skips the process scan, for a caller that asks only whether the readers work.
+  async function list({ readersOnly = false, ...options } = {}) {
     let inventory;
     try {
       inventory = readers(root(), listingReaders);
     } catch {
       return { complete: false, inventory: [], targets: [], warnings: ["Local inventory configuration unavailable."] };
     }
-    const { scope = "cwd", cwd = process.cwd() } = options ?? {};
-    const [listed, scan] = await Promise.all([inventory({ ...options, scope: "all" }), runningClients().catch(() => null)]);
+    const { scope = "cwd", cwd = process.cwd() } = options;
+    const [listed, scan] = await Promise.all([inventory({ ...options, scope: "all" }), readersOnly ? null : runningClients().catch(() => null)]);
     // Listing only. Resolution and send keep their own completeness, so an
     // unseen client never blocks a message to one that can be seen.
     const { unread, warnings } = gaps(scan, listed.targets);

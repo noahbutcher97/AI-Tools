@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import fs from "node:fs";
 import os from "node:os";
+import { spawnSync } from "node:child_process";
 import path from "node:path";
 
 import { formatPeerListing, listPeers, loadPeers, peerEffect, relayBundle, sshEnvironment } from "./ssh-peers.mjs";
@@ -35,6 +36,7 @@ test("a peers file that could change the remote command is refused", (t) => {
     { local: "desk", peers: [{ host: "tower", ssh: "-oProxyCommand=calc", cli: "D:/cli.mjs" }] },
     { local: "desk", peers: [{ host: "tower", ssh: "tower", cli: "D:/cli.mjs\" & del x" }] },
     { local: "desk", peers: [] },
+    { local: "desk", peers: [{ host: "desk", ssh: "tower", cli: "D:/cli.mjs" }] },
   ]) assert.throws(() => loadPeers(file(t, bad)), /peers\.json/);
 });
 
@@ -49,6 +51,14 @@ test("both machines are listed, the peer through its own relay over ssh", async 
   assert.equal(result.complete, true);
   assert.deepEqual(calls[0].slice(-2), ["tower-tailnet", "node \"D:/tools/relay/cli.mjs\" list --scope all --json"]);
   assert.ok(calls[0].includes("BatchMode=yes"));
+});
+
+test("a peer whose reader settings are broken is marked, one without a provider or with an agent relay cannot see is not", async () => {
+  const listed = async extra => (await listPeers(config, { localList: local,
+    run: async () => ({ code: 0, stdout: JSON.stringify({ ...JSON.parse(peerReply()), complete: false, ...extra }) }) })).hosts[1];
+  assert.equal((await listed({ inventory: [] })).settingsBroken, true);
+  assert.equal((await listed({ inventory: [{ kind: "claude", complete: true }, { kind: "codex", complete: false }] })).settingsBroken, undefined);
+  assert.equal((await listed({ inventory: [{ kind: "claude", complete: true }], unread: ["Codex"] })).settingsBroken, undefined);
 });
 
 test("an unreachable peer is named and the listing is incomplete", async () => {
@@ -139,6 +149,44 @@ test("a copy that does not install is reported instead of listing a stale relay"
   });
   assert.equal(result.hosts[1].status, "sync_failed");
   assert.equal(result.complete, false);
+});
+
+// Runs the command this side would send, on this machine, against a peer folder made for the test.
+function peerFolder(t, version) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "relay-copy-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  if (version) {
+    fs.writeFileSync(path.join(dir, "relay-version.txt"), version);
+    fs.writeFileSync(path.join(dir, "cli.mjs"), `process.stdout.write(${JSON.stringify(peerReply())})`);
+  }
+  const config = { local: "desk", peers: [{ host: "box", ssh: "box", cli: `${dir.replaceAll("\\", "/")}/cli.mjs`, sync: true }] };
+  const run = async (_command, args, input) => {
+    const code = /'([A-Za-z0-9+/=]+)'/.exec(args.at(-1))[1];
+    const r = spawnSync(process.execPath, ["-e", Buffer.from(code, "base64").toString()], { input: input ?? "", encoding: "utf8" });
+    return { code: r.status, stdout: r.stdout, stderr: r.stderr };
+  };
+  const list = readOnly => listPeers(config, { localList: local, run, readOnly, bundle: { version: "v2", files: { "cli.mjs": Buffer.from("new").toString("base64") } } });
+  return { dir, list };
+}
+
+test("a read-only listing uses an older copy as it is and says so, changing nothing on the peer", async (t) => {
+  const { dir, list } = peerFolder(t, "v1");
+  const before = fs.readdirSync(dir).map(name => [name, fs.readFileSync(path.join(dir, name), "utf8")]);
+  const result = await list(true);
+  assert.equal(result.hosts[1].status, "ready");
+  assert.deepEqual(result.hosts[1].targets.map(row => row.id), ["b"]);
+  assert.match(result.hosts[1].warnings.join(), /out of date/);
+  assert.equal(result.hosts[1].outdated, true);
+  assert.equal(result.complete, false);
+  assert.deepEqual(fs.readdirSync(dir).map(name => [name, fs.readFileSync(path.join(dir, name), "utf8")]), before);
+  await list(false);
+  assert.equal(fs.readFileSync(path.join(dir, "relay-version.txt"), "utf8"), "v2", "an ordinary listing still updates it");
+});
+
+test("a read-only listing names a peer with no relay instead of installing one", async (t) => {
+  const { dir, list } = peerFolder(t);
+  assert.equal((await list(true)).hosts[1].status, "relay_not_installed");
+  assert.deepEqual(fs.readdirSync(dir), []);
 });
 
 test("the copied relay is the runtime files only, versioned by their content", () => {
