@@ -1005,3 +1005,8 @@ test("additional readers retain their late eligibility requirement", async () =>
   assert.equal((await inventory.resolve({ id: "sample" }, { requireLateEligibility: true })).state, "target_not_addressable");
   assert.deepEqual(calls, ["early", "late"]);
 });
+
+test("doctor with a machine name points to the check that covers other machines", () => {
+  assert.throws(() => parseArgs(["doctor", "desk-b"]), /doctor takes no machine name; use relay doctor --all-hosts/);
+  assert.throws(() => parseArgs(["doctor", "--host"]), /invalid doctor option/);
+});

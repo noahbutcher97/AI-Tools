@@ -333,7 +333,8 @@ export function parseArgs(argv = []) {
       if (flag === "--json") options.json = true;
       else if (flag === "--all-hosts") options.allHosts = true;
       else if (flag === "--probe-target" && !options.probeTarget && args[0] && !args[0].startsWith("--")) options.probeTarget = args.shift();
-      else throw new Error("invalid doctor option");
+      else throw new Error(flag.startsWith("--") ? "invalid doctor option"
+        : "doctor takes no machine name; use relay doctor --all-hosts to check every machine");
       continue;
     }
     if (flag === "--status" && command === "ping" && !options.statusHandle && args[0] && !args[0].startsWith("--")) {
