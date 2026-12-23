@@ -24,7 +24,7 @@ import { resolveAddress } from "./resolve-address.mjs";
 import { pingTarget, sendAddressed, sendStatus } from "./addressed-send.mjs";
 import { addressedEffect } from "./addressed-effect.mjs";
 import { dispatchRemote } from "./remote-delivery.mjs";
-import { checkReadiness, fleetReadiness, loadedBuild, readReadiness } from "./readiness.mjs";
+import { checkReadiness, fleetReadiness, loadedBuild, peersReadiness, readReadiness } from "./readiness.mjs";
 import { resolveCallerIdentity, resolveWatchCaller } from "./identity.mjs";
 import { receive } from "./receive.mjs";
 import { inventory, queryFleet } from "./fleet.mjs";
@@ -239,8 +239,11 @@ async function main() {
     return;
   }
   if (options.command === "doctor") {
-    const local = await checkReadiness({ target: options.probeTarget });
-    const report = options.allHosts ? await fleetReadiness({ local, persist: true }) : local;
+    const config = activePeers();
+    const local = await checkReadiness({ target: options.probeTarget, peers: config });
+    const report = !options.allHosts ? local : config ? peersReadiness({ config, local, persist: true,
+      listing: await listPeers(config, { readOnly: true, localList: () => listInstalledTargets({ scope: "all", cwd: process.cwd() }) }),
+    }) : await fleetReadiness({ local, persist: true });
     console.log(JSON.stringify(report, null, options.json ? 2 : 0));
     process.exitCode = (options.allHosts ? report.ready : local.status === "ready") ? 0 : 3;
     return;

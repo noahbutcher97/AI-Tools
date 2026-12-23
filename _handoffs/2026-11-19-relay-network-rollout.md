@@ -490,13 +490,14 @@ Owner decision: on machines only the owner administers, working matters more tha
 - A local listing is not `complete` while any of these is true (`unread-clients.mjs`): a client with no reader is running; Claude Code, Codex or the Antigravity CLI runs under another Windows account, or one whose owner Windows will not disclose; Codex is running but no Codex thread is listed. Codex threads are listed only while a turn holds the writer lock, so idle threads stay invisible whenever another thread is busy. Resolve and send are unaffected.
 - Process owners come from each process token. WMI `GetOwner` took 33 s for 33 processes over SSH. The token read took 0.4 s locally and 0.9 s over SSH. If the owner check cannot compile, the listing says it could not check instead of guessing.
 - Windows `ssh.exe` exits 255 without `ProgramData`, which MCP clients do not pass on. The enrolled-host transport in `fleet.mjs` was not checked for the same problem.
-- Not covered: sending to a peer, `ping`/`doctor --all-hosts` over SSH peers, and Grok, Cursor, opencode and Hermes beyond naming them.
+- `doctor` on a machine with `peers.json` (2026-12-23) judges only what that mode uses: the local inventory and the provider sign-ins. Enrollment, delegate proof and the watcher are still reported, but they no longer keep it `degraded`. `doctor --all-hosts` lists each peer without changing it.
+- Not covered: `ping` over SSH peers, and Grok, Cursor, opencode and Hermes beyond naming them.
 
 ### Shared build box (owner decisions, 2026-12-07)
 
 The box is administered by someone else, who can read anything placed on it. Owner's choices:
 
-- Code: only the relay's runtime files are copied, automatically (`"sync": true` in `peers.json`), and nothing else from this repository goes on the box. The listing call checks the copy's content version and recopies when it differs (measured: about 8 s with a copy, 2 s without). Listing needs no npm packages.
+- Code: only the relay's runtime files are copied, automatically (`"sync": true` in `peers.json`), and nothing else from this repository goes on the box. The CLI listing checks the copy's content version and recopies when it differs (measured: about 8 s with a copy, 2 s without). Since 2026-12-23 the MCP tools never copy: `relay_list` lists through an older copy, marks that peer incomplete and names the CLI command that updates it. Sending still updates the copy first. Listing needs no npm packages.
 - Access: each owner machine has its own key into the owner's box account, named per peer with `"identity"`, so no SSH config entry is needed. No key on the box reaches the owner's machines.
 - Replies from sessions on the box: the owner's machines will collect them from an outbox on the box, never the box connecting back. Any key stored on the box is available to its administrator.
 - The owner's agents and jobs on the box run in the owner's account.

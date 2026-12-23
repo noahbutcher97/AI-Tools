@@ -91,8 +91,10 @@ process.stdin.on("end",()=>{const p=JSON.parse(s);fs.mkdirSync(A.dir,{recursive:
 for(const[n,b]of Object.entries(p.files)){if(!/^[A-Za-z0-9._-]+$/.test(n))throw new Error("bad name");fs.writeFileSync(path.join(A.dir,n),Buffer.from(b,"base64"));}
 fs.writeFileSync(vf,A.version);process.stdout.write(JSON.stringify({installed:A.version}));});}
 else{let v="";try{v=fs.readFileSync(vf,"utf8").trim()}catch{}
-if(v!==A.version){process.stdout.write(JSON.stringify({needsSync:true,found:v||null}));}
-else{let out;try{out=cp.execFileSync(process.execPath,[path.join(A.dir,"cli.mjs"),"list","--scope","all","--json"],{encoding:"utf8",maxBuffer:4194304});}catch(e){out=e.stdout||"";}process.stdout.write(out);}}`;
+const old=v!==A.version;
+if(old&&!(v&&A.readOnly)){process.stdout.write(JSON.stringify({needsSync:true,found:v||null}));}
+else{let out;try{out=cp.execFileSync(process.execPath,[path.join(A.dir,"cli.mjs"),"list","--scope","all","--json"],{encoding:"utf8",maxBuffer:4194304});}catch(e){out=e.stdout||"";}
+process.stdout.write(old?JSON.stringify({outdated:v,reply:out}):out);}}`;
   return `node -e "eval(Buffer.from('${Buffer.from(code).toString("base64")}','base64').toString())"`;
 }
 
@@ -300,7 +302,9 @@ export async function peerCollectCall(peer, argv, { run = runSsh, bundle } = {})
   return result;
 }
 
-export async function listPeers(config, { localList, run = runSsh, bundle, onCollect } = {}) {
+// readOnly never copies the relay: a synced peer with an older copy is listed through that copy and marked, and one
+// with no copy is named. For callers that promise to change nothing, such as the MCP tools.
+export async function listPeers(config, { localList, run = runSsh, bundle, onCollect, readOnly = false } = {}) {
   const command = sshCommand();
   const local = async () => {
     try {
@@ -328,11 +332,17 @@ export async function listPeers(config, { localList, run = runSsh, bundle, onCol
     let out;
     if (!peer.sync) out = listReply(peer, await run(command, [...sshArgs(peer), `node "${peer.cli}" list --scope all --json`]));
     else {
-      const args = { dir: peerDir(peer), version: bundle.version };
+      const args = { dir: peerDir(peer), version: bundle.version, ...(readOnly && { readOnly }) };
       const first = await run(command, [...sshArgs(peer), bootstrap({ ...args, mode: "list" })]);
       let state;
       try { state = JSON.parse(first.stdout); } catch {}
-      if (!state?.needsSync) out = listReply(peer, first);
+      if (typeof state?.outdated === "string") {
+        out = listReply(peer, { ...first, stdout: String(state.reply ?? "") });
+        out.warnings.push("this machine's relay copy is out of date; relay list --all-hosts in a terminal updates it");
+        out.complete = false;
+      } else if (state?.needsSync && readOnly) {
+        out = failed(peer.host, "relay_not_installed", "run relay list --all-hosts in a terminal to copy the relay there");
+      } else if (!state?.needsSync) out = listReply(peer, first);
       else {
         const failure = await install(run, peer, bundle);
         if (failure) out = failed(peer.host, "sync_failed", failure.stderr);

@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { parseArgs } from "./client.mjs";
-import { buildFingerprint, checkReadiness, fleetReadiness, loadedBuild, providerAuth, readReadiness, validRecord } from "./readiness.mjs";
+import { buildFingerprint, checkReadiness, fleetReadiness, loadedBuild, peersReadiness, providerAuth, readReadiness, validRecord } from "./readiness.mjs";
 
 function setup(t) {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), "relay-health-"));
@@ -30,6 +30,24 @@ test("provider status returns only sign-in and actual expiry fields", async () =
     assert.deepEqual(args, ["fixture","login","status"]); return { code: 0, stderr: "Logged in using fixture" };
   } }), { state: "signed_in", expiresAt: null, expiry: "not_exposed" });
   assert.equal((await providerAuth("codex", { resolve, run: async () => ({ code: 1, stderr: "Not logged in" }) })).state, "signed_out");
+});
+
+test("machines joined by peers.json are ready without the enrollment they never had", async t => {
+  const opts = setup(t), config = { local: "desk", peers: [{ host: "tower" }] };
+  const noDirectory = { ...opts, directory() { throw Error("unconfigured"); } };
+  assert.equal((await checkReadiness(noDirectory)).status, "degraded");
+  const local = await checkReadiness({ ...noDirectory, peers: config });
+  assert.equal(local.status, "ready");
+  assert.equal(validRecord(local), true);
+  const signedOut = await checkReadiness({ ...noDirectory, peers: config, check: async () => ({ state: "signed_out", expiresAt: null, expiry: "unavailable" }) });
+  assert.equal(signedOut.status, "degraded");
+  const listing = status => ({ hosts: [{ host: "desk", status: "ready" }, { host: "tower", status }] });
+  assert.equal(peersReadiness({ config, local, listing: listing("ready") }).ready, true);
+  const down = peersReadiness({ config, local, listing: listing("unreachable") });
+  assert.deepEqual([down.ready, down.hosts[1].status], [false, "unreachable"]);
+  const later = peersReadiness({ config, local, listing: listing("ready"), now: Date.parse(local.validUntil) + 1 });
+  assert.deepEqual([later.ready, later.hosts[0].status], [false, "stale"], "an old check is never reported as current");
+  assert.equal(peersReadiness({ config, local: null, listing: listing("ready") }).hosts[0].status, "no_readiness");
 });
 
 test("the fleet compares identical source across checkout line endings", t => {
