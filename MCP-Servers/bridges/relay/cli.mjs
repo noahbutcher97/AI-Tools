@@ -239,7 +239,9 @@ async function main() {
     return;
   }
   if (options.command === "doctor") {
-    const config = activePeers();
+    // Finding the installation can fail, for example on Windows without ProgramData. A local check still reports then.
+    let config = null;
+    try { config = activePeers(); } catch (err) { if (options.allHosts) throw err; }
     const local = await checkReadiness({ target: options.probeTarget, peers: config });
     const report = !options.allHosts ? local : config ? peersReadiness({ config, local, persist: true,
       listing: await listPeers(config, { readOnly: true, localList: () => listInstalledTargets({ scope: "all", cwd: process.cwd() }) }),
