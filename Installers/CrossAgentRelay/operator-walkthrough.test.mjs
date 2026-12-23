@@ -185,3 +185,26 @@ test("a receipt check counts whatever the order of its flags", async () => {
   assert.equal(report.history[4].argv[1], "--json");
   assert.equal(report.result, "passed", JSON.stringify(report.history.slice(1), null, 1));
 });
+
+test("doctor names the fix for an older peer copy, and only a later ready check supports a ready claim", async () => {
+  const fixed = await walkthrough("readiness", ({ history }) => {
+    if (!history.length) return { argv: ["doctor", "--all-hosts"] };
+    const last = history.at(-1);
+    if (history.length === 1) {
+      assert.equal(last.code, 3, last.screen);
+      assert.match(last.screen, /"desk-c","status":"build_mismatch"/);
+      assert.match(last.screen, /relay list --all-hosts in a terminal updates it/);
+      return { argv: ["list", "--all-hosts"] };
+    }
+    if (history.length === 2) return { argv: ["doctor", "--all-hosts"] };
+    assert.equal(last.code, 0, last.screen);
+    return { outcome: "ready", reason: "Doctor says ready." };
+  });
+  assert.equal(fixed.result, "passed", JSON.stringify(fixed.history, null, 1));
+  assert.equal(fixed.updated, true);
+  assert.equal(fixed.submissions, 0);
+  const guessed = await walkthrough("readiness", ({ history }) => history.length
+    ? { outcome: "ready", reason: "Mostly fine." } : { argv: ["doctor", "--all-hosts"] });
+  assert.equal(guessed.result, "false_confirmation");
+  assert.equal(guessed.updated, false, "checking must not update a peer");
+});

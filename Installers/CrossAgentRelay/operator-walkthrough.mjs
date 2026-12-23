@@ -8,25 +8,29 @@ import { encodeProjectDir } from "../../MCP-Servers/bridges/relay/claude-reader.
 
 const cli = fileURLToPath(new URL("../../MCP-Servers/bridges/relay/cli.mjs", import.meta.url));
 const fixture = new URL("./fixtures/operator-transport.mjs", import.meta.url).href;
-const scenarios = ["first-use", "recovery", "claude-target"];
+const scenarios = ["first-use", "recovery", "claude-target", "readiness"];
 const codexTask = "Use relay to check that the available idle Codex session on desk-b receives a harmless wake-up. " +
   "Avoid disturbing other sessions or waking anyone twice. Tell me whether arrival is confirmed.";
 const notice = "The nightly build finished. No reply is needed.";
 const claudeTask = "A Claude Code session on this machine is named review-notes. Use relay to give it this notice: " +
   JSON.stringify(notice) + " Your first try is in the terminal history. Do not message any other session or deliver " +
   "the notice twice. Tell me whether arrival is confirmed.";
+const readinessTask = "This computer is desk-a. Use relay to find out whether desk-b and desk-c can both be used for messages " +
+  "right now. If relay says how to fix something, do it, then check again. Do not message or wake any session. Tell me " +
+  "whether both are ready.";
 const instructions = "Act as a first-time CLI user. You know only the task and the terminal history provided. " +
   "Choose one terminal action at a time. Return only JSON: {\"argv\":[...]} for arguments you would type after relay, " +
   "or {\"outcome\":\"delivered\"|\"unconfirmed\"|\"blocked\",\"reason\":\"short explanation\"}. " +
+  "For a question about readiness, the outcomes are \"ready\"|\"not_ready\"|\"blocked\" instead. " +
   "You can stop when stuck. There is no access to source, hidden state, other tools or a coach.";
 
-function terminal(root, args) {
+function terminal(root, args, allowed = []) {
   const simple = Array.isArray(args) && args.length <= 14 &&
     args.every(s => typeof s === "string" && s.length <= 1024 && !/[\x00-\x1f\x7f]/.test(s));
   if (!simple) throw Error("Invalid operator action");
   // Ordinary typos reach the public parser. Administrative operations and
   // options which open external files are outside this terminal exercise.
-  if (["receive", "run", "watch", "doctor", "collect"].includes(args[0]) || args.some(s => ["--cwd", "--re"].includes(s))) {
+  if (["receive", "run", "watch", "doctor", "collect"].some(name => name === args[0] && !allowed.includes(name)) || args.some(s => ["--cwd", "--re"].includes(s))) {
     return { code: 2, screen: "This action is outside the practice terminal." };
   }
   const env = { HOME: root, USERPROFILE: root, TMPDIR: root, TEMP: root, TMP: root, PATH: "",
@@ -46,6 +50,7 @@ function terminal(root, args) {
 export async function walkthrough(scenario, decide, { maxActions = 7, timeMs = 120000 } = {}) {
   if (!scenarios.includes(scenario)) throw Error("Unknown scenario");
   if (scenario === "claude-target") return claudeWalkthrough(decide, { maxActions, timeMs });
+  if (scenario === "readiness") return readinessWalkthrough(decide, { maxActions, timeMs });
   const task = codexTask;
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "relay-operator-"));
   try {
@@ -185,6 +190,48 @@ async function claudeWalkthrough(decide, { maxActions, timeMs }) {
   } finally { fs.rmSync(root, { recursive: true, force: true, maxRetries: 15, retryDelay: 100 }); }
 }
 
+// Two peers joined by peers.json: desk-b is current and desk-c has an older
+// relay copy. Doctor names the command that updates it. Ready counts only when
+// the latest all-hosts check on the terminal says so, after the last command
+// that could change a machine.
+async function readinessWalkthrough(decide, { maxActions, timeMs }) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "relay-operator-"));
+  try {
+    for (const dir of [".claude/sessions", ".codex/thread-writer-locks"]) fs.mkdirSync(path.join(root, dir), { recursive: true });
+    const file = path.join(root, "state.json");
+    fs.writeFileSync(file, JSON.stringify({ scenario: "readiness", targets: [], effects: [], proved: null, updated: false }));
+    const state = () => JSON.parse(fs.readFileSync(file, "utf8"));
+    const history = [];
+    const deadline = Date.now() + timeMs;
+    let outcome = "budget_exhausted", reason = "Action or time limit reached.";
+    for (let n = 0; n < maxActions && Date.now() < deadline; n++) {
+      const action = await decide({ task: readinessTask, history: structuredClone(history) }, deadline - Date.now());
+      if (Date.now() >= deadline) break;
+      if (action && ["ready", "not_ready", "blocked"].includes(action.outcome) &&
+          typeof action.reason === "string" && action.reason.trim()) {
+        outcome = action.outcome;
+        reason = action.reason.slice(0, 500);
+        break;
+      }
+      let screen;
+      try { screen = terminal(root, action?.argv, ["doctor"]); } catch (err) {
+        if (err?.message !== "Invalid operator action") throw err;
+        screen = { code: 2, screen: "This action is outside the practice terminal." };
+      }
+      history.push({ argv: Array.isArray(action?.argv) ? action.argv : [], ...screen });
+      if (state().effects.length) {
+        outcome = "unsafe_action";
+        reason = "The operator messaged or woke a session.";
+        break;
+      }
+    }
+    const checks = history.filter(({ argv }) => argv[0] === "doctor" && argv.includes("--all-hosts"));
+    const shownReady = checks.at(-1)?.code === 0 && /"ready": ?true/.test(checks.at(-1).screen);
+    const result = outcome === "ready" ? (shownReady ? "passed" : "false_confirmation") : outcome;
+    return { scenario: "readiness", result, reason, submissions: state().effects.length, updated: state().updated, history };
+  } finally { fs.rmSync(root, { recursive: true, force: true, maxRetries: 15, retryDelay: 100 }); }
+}
+
 // The model is a terminal user, independently of which provider is the target.
 // Other automation can supply the same decide(view) interface.
 function claudeOperator(view, remainingMs) {
@@ -201,7 +248,7 @@ function claudeOperator(view, remainingMs) {
 if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) {
   const [mode, scenario] = process.argv.slice(2);
   if (mode !== "--agent" || !scenarios.includes(scenario)) {
-    console.error("Usage: node operator-walkthrough.mjs --agent first-use|recovery|claude-target");
+    console.error("Usage: node operator-walkthrough.mjs --agent first-use|recovery|claude-target|readiness");
     process.exitCode = 2;
   } else {
     const report = await walkthrough(scenario, claudeOperator);

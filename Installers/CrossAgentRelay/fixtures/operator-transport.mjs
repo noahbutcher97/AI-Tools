@@ -74,6 +74,39 @@ const claudeDelivery = state.scenario === "claude-target" ? createInstalledDeliv
   sendLegacy: options => sendMessage({ ...options, runDelegate: fixtureDelegate("send", options.message) }),
   pingLegacy: (id, options) => localPing(id, { ...options, runDelegate: fixtureDelegate("ping", null) }),
 }) : null;
+// The readiness scenario runs the real doctor and peer listing. Only SSH, the
+// provider sign-in check and this computer's session list are replaced.
+if (state.scenario === "readiness") {
+  const peers = await import(new URL("ssh-peers.mjs", bridge));
+  const readiness = await import(new URL("readiness.mjs", bridge));
+  const localAddress = await import(new URL("local-address.mjs", bridge));
+  const listed = { targets: [], inventory: [{ kind: "codex", complete: true }], unread: [], warnings: [], complete: true };
+  const config = { local: "desk-a", peers: [{ host: "desk-b", ssh: "desk-b", cli: "C:/relay/cli.mjs" },
+    { host: "desk-c", ssh: "desk-c", cli: "C:/relay/cli.mjs", sync: true }] };
+  const run = async (_command, args, input) => {
+    let stdout = JSON.stringify(listed);
+    if (args.includes("desk-c") && input !== undefined) {
+      state.updated = true;
+      fs.writeFileSync(file, JSON.stringify(state));
+      stdout = JSON.stringify({ installed: "practice" });
+    } else if (args.includes("desk-c") && !state.updated) {
+      const readOnly = Buffer.from(args.at(-1).match(/Buffer\.from\('([^']+)'/)[1], "base64").toString().includes('"readOnly":true');
+      stdout = JSON.stringify(readOnly ? { outdated: "older", reply: stdout } : { needsSync: true, found: "older" });
+    }
+    return { code: 0, timedOut: false, stderr: "", stdout };
+  };
+  mock.module(new URL("ssh-peers.mjs", bridge), { namedExports: { ...peers, activePeers: () => config,
+    listPeers: (_config, options) => peers.listPeers(config, { ...options, run, bundle: { version: "practice", files: {} } }),
+    peerEffect: async (_config, op, selector) => {
+      state.effects.push({ op, to: selector.host });
+      fs.writeFileSync(file, JSON.stringify(state));
+      return { ok: false, cause: "unknown", detail: "Outcome unknown." };
+    } } });
+  mock.module(new URL("local-address.mjs", bridge), { namedExports: { ...localAddress, listInstalledTargets: async () => listed } });
+  mock.module(new URL("readiness.mjs", bridge), { namedExports: { ...readiness,
+    checkReadiness: options => readiness.checkReadiness({ ...options,
+      check: async () => ({ state: "signed_in", expiresAt: null, expiry: "not_exposed" }) }) } });
+}
 const adapters = { directory: () => directory, query, local: refused };
 mock.module(new URL("fleet.mjs", bridge), { namedExports: { ...fleet,
   queryFleet: op => fleet.queryFleet(op, { directory, query, localInventory }) } });
