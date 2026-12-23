@@ -45,6 +45,10 @@ test("machines joined by peers.json are ready without the enrollment they never 
   assert.equal(peersReadiness({ config, local, listing: listing("ready") }).ready, true);
   const down = peersReadiness({ config, local, listing: listing("unreachable") });
   assert.deepEqual([down.ready, down.hosts[1].status], [false, "unreachable"]);
+  const tower = row => peersReadiness({ config, local, listing: { hosts: [{ host: "desk", status: "ready" }, { host: "tower", status: "ready", ...row }] } });
+  assert.deepEqual([tower({ complete: false }).ready, tower({ complete: false }).hosts[1].status], [true, "ready"], "an agent relay cannot see does not stop a send");
+  assert.deepEqual([tower({ outdated: true }).ready, tower({ outdated: true }).hosts[1].status], [false, "build_mismatch"]);
+  assert.deepEqual([tower({ settingsBroken: true }).ready, tower({ settingsBroken: true }).hosts[1].status], [false, "inventory_unavailable"]);
   const later = peersReadiness({ config, local, listing: listing("ready"), now: Date.parse(local.validUntil) + 1 });
   assert.deepEqual([later.ready, later.hosts[0].status], [false, "stale"], "an old check is never reported as current");
   assert.equal(peersReadiness({ config, local: null, listing: listing("ready") }).hosts[0].status, "no_readiness");

@@ -34,7 +34,7 @@ export function loadPeers(file = peersFile()) {
   try {
     const config = JSON.parse(text.replace(/^\uFEFF/, ""));
     if (LABEL.test(config.local) && Array.isArray(config.peers) && config.peers.length &&
-        config.peers.every(p => LABEL.test(p.host) && (
+        config.peers.every(p => LABEL.test(p.host) && p.host !== config.local && (
           p.collectOnly === true || (
             ALIAS.test(p.ssh) && CLI_PATH.test(p.cli) &&
             (p.identity === undefined || KEY_PATH.test(p.identity)) &&
@@ -45,7 +45,7 @@ export function loadPeers(file = peersFile()) {
       return config;
     }
   } catch {}
-  throw new Error(`peers.json at ${file} needs {"local", "peers": [{"host", "ssh", "cli", "identity"?, "sync"?}]}`);
+  throw new Error(`peers.json at ${file} needs {"local", "peers": [{"host", "ssh", "cli", "identity"?, "sync"?}]}, and no peer may use the local name`);
 }
 
 // null when this machine is enrolled or has no peers file.
@@ -149,7 +149,10 @@ function hostResult(host, reply) {
   if (!checked && reply.unread !== null) {
     warnings.push("this machine runs an older relay: it does not report agents it cannot list");
   }
-  return { host, status: "ready", targets: reply.targets.map(row), warnings, complete: reply.complete === true && checked };
+  return { host, status: "ready", targets: reply.targets.map(row), warnings, complete: reply.complete === true && checked,
+    // Broken reader settings list no reader at all, and then nothing on that machine can be resolved. A machine without
+    // one provider, or with an agent that relay cannot see, is only incomplete.
+    ...(Array.isArray(reply.inventory) && !reply.inventory.length && { settingsBroken: true }) };
 }
 
 const failed = (host, status, stderr = "") => {
@@ -340,6 +343,7 @@ export async function listPeers(config, { localList, run = runSsh, bundle, onCol
         out = listReply(peer, { ...first, stdout: String(state.reply ?? "") });
         out.warnings.push("this machine's relay copy is out of date; relay list --all-hosts in a terminal updates it");
         out.complete = false;
+        out.outdated = true;
       } else if (state?.needsSync && readOnly) {
         out = failed(peer.host, "relay_not_installed", "run relay list --all-hosts in a terminal to copy the relay there");
       } else if (!state?.needsSync) out = listReply(peer, first);

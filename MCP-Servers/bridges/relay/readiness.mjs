@@ -171,8 +171,10 @@ export async function checkReadiness({ profile = os.homedir(), now = Date.now(),
 export function peersReadiness({ config, listing, local, now = Date.now(), profile = os.homedir(), persist = false }) {
   const current = !validRecord(local) ? "no_readiness" : local.build !== loadedBuild ? "build_mismatch" :
     now > Date.parse(local.validUntil) ? "stale" : local.status;
-  const hosts = listing.hosts.map(({ host, status, detail, warnings }) => ({ host,
-    status: host === config.local ? current : status === "collect_only" ? "ready" : status,
+  const usable = row => row.status === "collect_only" ? "ready" : row.status !== "ready" ? row.status :
+    row.outdated ? "build_mismatch" : row.settingsBroken ? "inventory_unavailable" : "ready";
+  const hosts = listing.hosts.map(({ host, detail, warnings, ...row }) => ({ host,
+    status: host === config.local ? current : usable(row),
     ...(detail && { detail }), ...(warnings?.length && { warnings }) }));
   const report = { v: 1, mode: "ssh_peers", checkedAt: stamp(now), hosts, ready: hosts.every(row => row.status === "ready"),
     local: validRecord(local) ? local : null };

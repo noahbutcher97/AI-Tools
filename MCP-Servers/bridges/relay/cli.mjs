@@ -242,9 +242,14 @@ async function main() {
     // Finding the installation can fail, for example on Windows without ProgramData. A local check still reports then.
     let config = null;
     try { config = activePeers(); } catch (err) { if (options.allHosts) throw err; }
-    const local = await checkReadiness({ target: options.probeTarget, peers: config });
+    const localList = () => listInstalledTargets({ scope: "all", cwd: process.cwd() });
+    // Joined machines list through the installed reader settings, so the check reads those too.
+    const local = await checkReadiness({ target: options.probeTarget, peers: config, ...(config && { list: async () => {
+      const result = await localList();
+      return { targets: result.targets, partial: !result.inventory.length || result.inventory.some(reader => !reader.complete) };
+    } }) });
     const report = !options.allHosts ? local : config ? peersReadiness({ config, local, persist: true,
-      listing: await listPeers(config, { readOnly: true, localList: () => listInstalledTargets({ scope: "all", cwd: process.cwd() }) }),
+      listing: await listPeers(config, { readOnly: true, localList }),
     }) : await fleetReadiness({ local, persist: true });
     console.log(JSON.stringify(report, null, options.json ? 2 : 0));
     process.exitCode = (options.allHosts ? report.ready : local.status === "ready") ? 0 : 3;

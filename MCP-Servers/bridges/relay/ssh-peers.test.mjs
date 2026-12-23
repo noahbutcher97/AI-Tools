@@ -36,6 +36,7 @@ test("a peers file that could change the remote command is refused", (t) => {
     { local: "desk", peers: [{ host: "tower", ssh: "-oProxyCommand=calc", cli: "D:/cli.mjs" }] },
     { local: "desk", peers: [{ host: "tower", ssh: "tower", cli: "D:/cli.mjs\" & del x" }] },
     { local: "desk", peers: [] },
+    { local: "desk", peers: [{ host: "desk", ssh: "tower", cli: "D:/cli.mjs" }] },
   ]) assert.throws(() => loadPeers(file(t, bad)), /peers\.json/);
 });
 
@@ -50,6 +51,14 @@ test("both machines are listed, the peer through its own relay over ssh", async 
   assert.equal(result.complete, true);
   assert.deepEqual(calls[0].slice(-2), ["tower-tailnet", "node \"D:/tools/relay/cli.mjs\" list --scope all --json"]);
   assert.ok(calls[0].includes("BatchMode=yes"));
+});
+
+test("a peer whose reader settings are broken is marked, one without a provider or with an agent relay cannot see is not", async () => {
+  const listed = async extra => (await listPeers(config, { localList: local,
+    run: async () => ({ code: 0, stdout: JSON.stringify({ ...JSON.parse(peerReply()), complete: false, ...extra }) }) })).hosts[1];
+  assert.equal((await listed({ inventory: [] })).settingsBroken, true);
+  assert.equal((await listed({ inventory: [{ kind: "claude", complete: true }, { kind: "codex", complete: false }] })).settingsBroken, undefined);
+  assert.equal((await listed({ inventory: [{ kind: "claude", complete: true }], unread: ["Codex"] })).settingsBroken, undefined);
 });
 
 test("an unreachable peer is named and the listing is incomplete", async () => {
@@ -167,6 +176,7 @@ test("a read-only listing uses an older copy as it is and says so, changing noth
   assert.equal(result.hosts[1].status, "ready");
   assert.deepEqual(result.hosts[1].targets.map(row => row.id), ["b"]);
   assert.match(result.hosts[1].warnings.join(), /out of date/);
+  assert.equal(result.hosts[1].outdated, true);
   assert.equal(result.complete, false);
   assert.deepEqual(fs.readdirSync(dir).map(name => [name, fs.readFileSync(path.join(dir, name), "utf8")]), before);
   await list(false);
