@@ -322,6 +322,52 @@ test("the final Codex survey distinguishes a discoverable ID from an eligible qu
   }
 });
 
+test("a Codex registration removed during the last checks prevents submission", sqlite, async t => {
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), "relay-queue-registration-"));
+  t.after(() => fs.rmSync(profile, { recursive: true, force: true }));
+  t.mock.method(os, "homedir", () => profile);
+  const codexHome = path.join(profile, ".codex");
+  const registration = path.join(profile, ".cross-agent-relay", "codex-threads.json");
+  fs.mkdirSync(path.join(codexHome, "thread-writer-locks"), { recursive: true });
+  fs.mkdirSync(path.dirname(registration));
+  fs.writeFileSync(path.join(codexHome, "thread-writer-locks", native.id + ".lock"), "");
+  fs.writeFileSync(path.join(profile, "machine.json"), JSON.stringify({ host: native.host }));
+  fs.writeFileSync(path.join(profile, "inventory-adapters.json"), JSON.stringify({ enabled: ["codex"] }));
+  addIndexedSession(DatabaseSync, codexHome, native.id, profile);
+  const index = new DatabaseSync(path.join(codexHome, "state_5.sqlite"));
+  if (!index.prepare("PRAGMA table_info(threads)").all().some(row => row.name === "source")) {
+    index.exec("ALTER TABLE threads ADD COLUMN source TEXT");
+  }
+  index.prepare("UPDATE threads SET thread_source = NULL, source = 'cli' WHERE id = ?").run(native.id);
+  index.close();
+  const queue = path.join(codexHome, "queue_1.sqlite");
+  const db = new DatabaseSync(queue);
+  db.exec("CREATE TABLE queued_items(thread_id, created_at_ms)");
+  db.close();
+  const local = createLocalAddresses({ listingReaders: [], runningClients: async () => ({ noReader: [], otherAccounts: [], runningReaders: [] }), root: () => profile, additionalAdapters: [] });
+  for (const removed of [false, true]) {
+    fs.writeFileSync(registration, JSON.stringify({ threads: [native.id] }));
+    let opens = 0;
+    let submissions = 0;
+    const send = createBoundDelivery({ resolve: local.resolve, nativeOptions: {
+      codexHome,
+      async openDb(file) {
+        if (file === queue && ++opens === 2 && removed) fs.rmSync(registration);
+        return new DatabaseSync(file, { readOnly: true });
+      },
+      runQueue(id) {
+        submissions++;
+        return { code: 0, stdout: "Queued message " + native.id + " for thread " + id + "." };
+      },
+    } });
+    const result = await send({ id: native.id }, notice);
+    assert.equal(opens, 2);
+    assert.equal(submissions, removed ? 0 : 1);
+    assert.equal(result.dispatch, removed ? "not_submitted" : "accepted");
+    if (removed) assert.equal(result.cause, "target_not_addressable");
+  }
+});
+
 test("legacy Claude rechecks its name and instance after a proof reservation", async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bound-legacy-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

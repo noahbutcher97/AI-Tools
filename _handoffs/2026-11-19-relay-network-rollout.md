@@ -407,6 +407,23 @@ Both scenarios use the public command parser and renderer with an isolated synth
 
 In the initial model runs, first use stopped after unsuccessful help and local discovery. The recovery operator saw an uncertain probe and stopped without duplicating it. After adding built-in help and showing the status command beside an uncertain probe receipt, fresh runs of both tasks reached visible delivery proof with one simulated wake each. The recovery operator also tried the session ID as a receipt after obtaining proof. Watch for that confusion in the next walkthrough. No real recipient was woken.
 
+### Registering an unclassified Codex session
+
+Relay delivers to a Codex thread only when Codex classifies it as `user`, so messages stay out of its subagents. Some sessions that a person opened carry no classification, and Codex CLI 0.179.0 offers no supported way to add one to an open session (openai/codex#69727). The person who opened such a session can vouch for it on the machine where it runs, in `~/.cross-agent-relay/codex-threads.json`:
+
+```json
+{"threads": ["00000000-0000-4000-8000-000000000001"]}
+```
+
+Register only a session that you opened yourself. Use the full thread ID from `list --scope all --json`. No restart is needed: relay reads the file at every lookup and again in its last eligibility check before it submits. Remove the ID to withdraw it. Removal doesn't recall a message that is already queued or past that check.
+
+- **What it loosens.** For a listed ID, relay takes the person's word in place of Codex's missing classification. Existing grants apply to it like any other thread, so a peer whose receive policy allows `all` can reach it too.
+- **What it doesn't change.** A thread that Codex classifies as anything but `user` stays hidden. A listed thread that Codex's index doesn't show as a `cli` session stays refused, as does one with no rollout or no turns. An invalid file registers nothing and says so.
+- **What it relies on.** Anything running as that person can edit the file. The same account can already run `codex queue` directly, so the file guards against mistakes and is not a security boundary. The `cli` check excludes Codex's own subagents. It can't exclude a thread that an agent forked with a tool, which Codex 0.179.0 records exactly like an unclassified session a person opened.
+- **How to see it.** The listing carries a warning for each thread that is eligible only because it is registered. On an enrolled fleet that warning marks the inventory as partial, as an unregistered, unclassified thread already did. An invalid file does the same.
+
+A successor session has its own ID. It needs its own classification or registration.
+
 ### Independent implementation review
 
 The coordinator received the read-only retrospective on `ec46bad`. The reviewer inspected source, tests and the rollout record without exercising a live desktop or credential. Subsequent dispositions appear with each finding.

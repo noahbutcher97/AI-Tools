@@ -221,7 +221,7 @@ async function deliverLegacy(ctx) {
   async function checkQueueRecipient() {
     const block = await codexQueueBlock(target.id, {
       codexHome, openDb, now: options.now, backlogThresholdMs, checkBinding: async () => {
-        const current = await readCodexTargets(codexHome, options.now ?? Date.now(), openDb);
+        const current = await readCodexTargets(codexHome, options.now ?? Date.now(), openDb, options.registeredThreadsFile);
         const eligible = current.targets.find(row => row.id === target.id);
         if (!eligible?.addressable) return {
           cause: eligible ? SEND_CAUSES.NOT_ADDRESSABLE : SEND_CAUSES.DISAPPEARED,
@@ -363,8 +363,8 @@ export function createCodexAdapter() {
       return auth(out.code === 0 && /^logged in\b/im.test(text) ? "signed_in" : "check_failed");
     },
     deliverLegacy,
-    enumerate({ codexHome = defaultCodexHome(), now, openDb = defaultOpenDb }) {
-      return readCodexTargets(codexHome, now, openDb);
+    enumerate({ codexHome = defaultCodexHome(), now, openDb = defaultOpenDb, registeredThreadsFile }) {
+      return readCodexTargets(codexHome, now, openDb, registeredThreadsFile);
     },
   });
 }
