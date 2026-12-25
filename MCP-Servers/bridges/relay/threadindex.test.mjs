@@ -257,7 +257,7 @@ test("a registered CLI thread without a classification is eligible, and the list
   }
 });
 
-test("registration never makes a spawned agent eligible", needsStore, async t => {
+test("registration never makes a Codex subagent eligible", needsStore, async t => {
   const registeredThreadsFile = registration(t, { threads: [THREAD] });
   const classified = await discover(unclassified(t, { threadSource: "subagent" }), { registeredThreadsFile });
   assert.deepEqual(classified.targets, []);
@@ -291,6 +291,7 @@ test("another ID, a missing file or an invalid file registers nothing", needsSto
     const { targets, warnings } = await discover(home, { registeredThreadsFile: registration(t, content) });
     assert.equal(targets[0].addressable, false, JSON.stringify(content));
     assert.equal(warnings.some(text => /codex-threads\.json is invalid/.test(text)), invalid, JSON.stringify(content));
+    assert.equal(/can't be used/.test(targets[0].reason), invalid, JSON.stringify(content));
   }
 });
 

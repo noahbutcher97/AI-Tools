@@ -24,20 +24,22 @@ function readRegisteredThreads(file, warnings) {
     text = fs.readFileSync(file, "utf8");
   } catch (err) {
     if (err.code !== "ENOENT") warnings.push(`codex-threads.json could not be read (${err.code}), so no session is registered`);
-    return new Set();
+    return { ids: new Set(), unusable: err.code !== "ENOENT" };
   }
   try {
     // PowerShell 5.1 can put a byte order mark in front of UTF-8 text.
     const config = JSON.parse(text.replace(/^\uFEFF/, ""));
     if (exactKeys(config, ["threads"]) && Array.isArray(config.threads) &&
-        config.threads.every(id => matches(UUID, id))) return new Set(config.threads);
+        config.threads.every(id => matches(UUID, id))) return { ids: new Set(config.threads), unusable: false };
   } catch { /* Reported below, without echoing the file. */ }
   warnings.push('codex-threads.json is invalid, so no session is registered; expected {"threads":["<full thread ID>"]}');
-  return new Set();
+  return { ids: new Set(), unusable: true };
 }
 
-// Codex records a spawned agent's source as something other than "cli", so a
-// registration naming one by mistake is still refused. Unreadable means no.
+// Codex 0.179.0 stores its own subagents with a "subagent" source, so one
+// registered by mistake is still refused. A thread that an agent forked with a
+// tool looks the same as a person's session here: only the person can tell them
+// apart. Unreadable means no.
 async function isCliThread(codexHome, id, openDb) {
   try {
     const db = await openDb(path.join(codexHome, "state_5.sqlite"));
@@ -166,7 +168,7 @@ export async function readCodexTargets(codexHome, now, openDb, registeredThreads
     const cwd = indexed?.cwd || null;
     const threadSource = indexed?.threadSource || null;
     const rollout = indexed?.rolloutPath || null;
-    const vouched = !threadSource && registered.has(id) && await isCliThread(codexHome, id, openDb);
+    const vouched = !threadSource && registered.ids.has(id) && await isCliThread(codexHome, id, openDb);
     if (vouched) warnings.push(`codex thread ${id} is eligible because codex-threads.json registers it; Codex has no classification for it`);
     else if (!threadSource) warnings.push(`codex thread ${id} has unknown index provenance`);
 
@@ -191,9 +193,11 @@ export async function readCodexTargets(codexHome, now, openDb, registeredThreads
     let reason = null;
     if (!threadSource && !vouched) {
       addressable = false;
-      reason = registered.has(id)
+      reason = registered.unusable
+        ? "Codex has no thread_source classification for this thread, and ~/.cross-agent-relay/codex-threads.json on this machine can't be used. Run list --scope all --json there to see why."
+        : registered.ids.has(id)
         ? "This thread is registered in codex-threads.json, but Codex's index doesn't show it as a CLI session, so the registration is ignored."
-        : "Codex has no thread_source classification for this thread. Relay requires the current thread to be classified as user before it can receive messages. In Codex CLI 0.179.0, a session forked with the CLI's own fork command carries that classification. For a CLI session that a person opened, that person can register its ID in ~/.cross-agent-relay/codex-threads.json on this machine.";
+        : "Codex has no thread_source classification for this thread. Relay requires the current thread to be classified as user before it can receive messages. In Codex CLI 0.179.0, a session forked with the CLI's own fork command carries that classification. The person who opened this CLI session can register its ID in ~/.cross-agent-relay/codex-threads.json on this machine.";
     } else if (!rollout) {
       // Spec 3.5: `codex queue` rejects exactly this case with "no rollout
       // found for thread id".

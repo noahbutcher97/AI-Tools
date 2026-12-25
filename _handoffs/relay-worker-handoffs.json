@@ -1,5 +1,26 @@
 [
   {
+    "id": "relay-registered-codex-threads-review",
+    "revision": "bed1500a94644e4c9d864f1cd479a7eda16647dc",
+    "coordinator": "relay coordinator",
+    "worker": "independent reviewer",
+    "state": "accepted",
+    "scope": "Read-only review of letting a person register an unclassified Codex thread by exact ID.",
+    "acceptance": "Registration never makes a Codex subagent or a classified non-user thread eligible, is re-read in the last eligibility check on every submitting path, withdraws at once, and fails closed on an invalid file.",
+    "result": {
+      "revision": "bed1500a94644e4c9d864f1cd479a7eda16647dc",
+      "testedRevision": "bed1500a94644e4c9d864f1cd479a7eda16647dc",
+      "verdict": "No code blocker; correct the trust-boundary wording before merge",
+      "evidence": "Every submitting path re-reads the registration in its last eligibility check. Codex source at rust-v0.179.0 gives its own subagents a separate source and a non-null classification. A read-only count of 3,195 indexed threads on one desktop found no subagent or spawned child with source cli.",
+      "limitations": "A thread an agent forks with a tool looks like an unclassified personal session, so the person must confirm the ID. No live registered session, operator walkthrough or v4 remote send was exercised."
+    },
+    "acknowledgment": {
+      "by": "relay coordinator",
+      "disposition": "Wording corrected, and a send refused because the registration file is unusable now says so. The gap between the last check and submission on ordinary local sends predates this change and is deferred.",
+      "next": "Register one session after merge, then check pickup of one message."
+    }
+  },
+  {
     "id": "relay-interactive-fork-eligibility",
     "revision": "93f0bebfb3a6cb750c78844178ab8139a3e12596",
     "coordinator": "relay coordinator",
