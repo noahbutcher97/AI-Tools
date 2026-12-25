@@ -228,3 +228,85 @@ test("a fork is eligible only when the provider classifies that exact thread", n
     }
   }
 });
+
+// ── Sessions registered by a person ──
+
+function registration(t, content) {
+  const dir = tmpdir();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, "codex-threads.json");
+  if (content !== undefined) fs.writeFileSync(file, typeof content === "string" ? content : JSON.stringify(content));
+  return file;
+}
+
+function unclassified(t, row = {}) {
+  const home = codexHome();
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  lock(home);
+  turns(home);
+  index(home, [{ id: THREAD, cwd: "D:\\Work\\Alpha", threadSource: null, rolloutPath: rolloutAtOddPath(home, THREAD), ...row }]);
+  return home;
+}
+
+test("a registered CLI thread without a classification is eligible, and the listing says why", needsStore, async t => {
+  const home = unclassified(t);
+  for (const content of [{ threads: [THREAD] }, `\uFEFF${JSON.stringify({ threads: [THREAD] })}`]) {
+    const { targets, warnings } = await discover(home, { registeredThreadsFile: registration(t, content) });
+    assert.deepEqual(targets.map(row => [row.id, row.addressable, row.reason]), [[THREAD, true, null]]);
+    assert.ok(warnings.some(text => /codex-threads\.json registers it/.test(text)));
+  }
+});
+
+test("registration never makes a spawned agent eligible", needsStore, async t => {
+  const registeredThreadsFile = registration(t, { threads: [THREAD] });
+  const classified = await discover(unclassified(t, { threadSource: "subagent" }), { registeredThreadsFile });
+  assert.deepEqual(classified.targets, []);
+
+  const spawned = await discover(unclassified(t, { source: '{"subagent":{"thread_spawn":{}}}' }), { registeredThreadsFile });
+  assert.equal(spawned.targets[0].addressable, false);
+  assert.match(spawned.targets[0].reason, /registration is ignored/);
+});
+
+test("a registered thread still needs an index row, a rollout and a turn", needsStore, async t => {
+  const registeredThreadsFile = registration(t, { threads: [THREAD] });
+  const absent = codexHome();
+  t.after(() => fs.rmSync(absent, { recursive: true, force: true }));
+  lock(absent);
+  turns(absent);
+  index(absent, []);
+  assert.equal((await discover(absent, { registeredThreadsFile })).targets[0].addressable, false);
+
+  const noRollout = await discover(unclassified(t, { rolloutPath: "" }), { registeredThreadsFile });
+  assert.match(noRollout.targets[0].reason, /no rollout file/);
+});
+
+test("another ID, a missing file or an invalid file registers nothing", needsStore, async t => {
+  const home = unclassified(t);
+  const other = "01a02f38-aea9-7fe1-9aa7-e8f246fb1dfa";
+  for (const [content, invalid] of [
+    [undefined, false], [{ threads: [] }, false], [{ threads: [other] }, false],
+    ["not json", true], [{ threads: THREAD }, true], [{ threads: [THREAD, "partial"] }, true],
+    [{ threads: [THREAD], all: true }, true], [[THREAD], true],
+  ]) {
+    const { targets, warnings } = await discover(home, { registeredThreadsFile: registration(t, content) });
+    assert.equal(targets[0].addressable, false, JSON.stringify(content));
+    assert.equal(warnings.some(text => /codex-threads\.json is invalid/.test(text)), invalid, JSON.stringify(content));
+  }
+});
+
+test("removing a registration refuses the next lookup", needsStore, async t => {
+  const home = unclassified(t);
+  const registeredThreadsFile = registration(t, { threads: [THREAD] });
+  assert.equal((await discover(home, { registeredThreadsFile })).targets[0].addressable, true);
+  fs.writeFileSync(registeredThreadsFile, JSON.stringify({ threads: [] }));
+  assert.equal((await discover(home, { registeredThreadsFile })).targets[0].addressable, false);
+});
+
+test("an index without a readable source refuses a registered thread", needsStore, async t => {
+  const home = unclassified(t);
+  const db = new DatabaseSync(path.join(home, "state_5.sqlite"));
+  db.exec("ALTER TABLE threads DROP COLUMN source");
+  db.close();
+  const { targets } = await discover(home, { registeredThreadsFile: registration(t, { threads: [THREAD] }) });
+  assert.equal(targets[0].addressable, false);
+});
