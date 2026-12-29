@@ -1,3 +1,4 @@
+import { holdWriter } from "./fixtures/writer-lock.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import fs from "node:fs";
@@ -53,7 +54,7 @@ function codexHome() {
 }
 
 function lock(home, id = THREAD) {
-  fs.writeFileSync(path.join(home, "thread-writer-locks", `${id}.lock`), "");
+  holdWriter(path.join(home, "thread-writer-locks", `${id}.lock`));
 }
 
 function turns(home, id = THREAD) {

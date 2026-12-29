@@ -1,3 +1,4 @@
+import { holdWriter } from "./fixtures/writer-lock.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -48,7 +49,7 @@ test("the Windows receive command resolves only in its enrolled host and enabled
   // Resolve checks installation availability but never starts this sentinel.
   fs.writeFileSync(path.join(install, "provider", "codex.exe"), "");
   fs.mkdirSync(path.join(store, "thread-writer-locks"), { recursive: true });
-  fs.writeFileSync(path.join(store, "thread-writer-locks", id + ".lock"), "");
+  holdWriter(path.join(store, "thread-writer-locks", id + ".lock"));
   const claude = path.join(profile, ".claude", "sessions");
   fs.mkdirSync(claude, { recursive: true });
   addIndexedSession(DatabaseSync, store, id, profile);

@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { exactKeys, matches, UUID, digest } from "./delivery-protocol.mjs";
-import { isThreadId, MAX_INPUT, MAX_ITEMS, pinnedFile, stripExtendedPrefix } from "./relay-leaf.mjs";
+import { isHeld, isThreadId, MAX_INPUT, MAX_ITEMS, pinnedFile, stripExtendedPrefix } from "./relay-leaf.mjs";
 
 export function defaultCodexHome() {
   return path.join(os.homedir(), ".codex");
@@ -63,7 +63,7 @@ async function isCliThread(codexHome, id, openDb) {
 // The lock directory also holds `.coordination.lock`, which is not a thread, so
 // the filter is thread-id shaped rather than *.lock.
 
-function readLockedThreadIds(codexHome, warnings) {
+function readLockedThreadIds(codexHome, warnings, { platform = process.platform, isLockHeld = isHeld }) {
   const dir = path.join(codexHome, "thread-writer-locks");
   let entries;
   try {
@@ -75,7 +75,16 @@ function readLockedThreadIds(codexHome, warnings) {
   return entries
     .filter((e) => e.endsWith(".lock"))
     .map((e) => e.slice(0, -".lock".length))
-    .filter(isThreadId);
+    .filter(isThreadId)
+    .filter(id => {
+      if (platform !== "win32") return true;
+      try {
+        return isLockHeld(path.join(dir, id + ".lock"));
+      } catch (err) {
+        warnings.push(`codex writer lock for ${id} could not be tested (${err.code ?? "unknown error"})`);
+        return false;
+      }
+    });
 }
 
 // Codex's own thread index: state_5.sqlite `threads` carries rollout_path, cwd
@@ -152,12 +161,16 @@ async function readTurnStats(codexHome, ids, openDb, warnings) {
   return stats;
 }
 
-export async function readCodexTargets(codexHome, now, openDb, registeredThreadsFile = defaultRegisteredThreadsFile()) {
+export async function readCodexTargets(codexHome, now, openDb, registeredThreadsFile = defaultRegisteredThreadsFile(), options = {}) {
   const warnings = [];
-  const ids = readLockedThreadIds(codexHome, warnings);
+  const ids = readLockedThreadIds(codexHome, warnings, options);
+  const complete = warnings.length === 0;
   // Avoid opening the store when no thread is live.
-  if (!ids.length) return { targets: [], warnings, complete: warnings.length === 0 };
+  if (!ids.length) return { targets: [], warnings, complete };
 
+  // Only compare the host's uptime with a clock close to real time.
+  const wallTime = Date.now();
+  const { bootTimeMs = Math.abs(now - wallTime) <= 60_000 ? wallTime - os.uptime() * 1000 : null } = options;
   const threadIndex = await readThreadIndex(codexHome, openDb, warnings);
   const stats = await readTurnStats(codexHome, ids, openDb, warnings);
   const registered = readRegisteredThreads(registeredThreadsFile, warnings);
@@ -180,7 +193,12 @@ export async function readCodexTargets(codexHome, now, openDb, registeredThreads
     const entry = stats ? stats.get(id) : null;
     const turns = stats ? entry?.turns ?? 0 : null;
     const latest = entry?.latest ?? null;
-    const status = latest?.status === "inProgress" ? "busy" : "idle";
+    let status = latest?.status === "inProgress" ? "busy" : "idle";
+    if (status === "busy" && Number.isFinite(bootTimeMs) && Number.isFinite(latest.started_at) &&
+        latest.started_at * 1000 < bootTimeMs) {
+      status = "unknown";
+      warnings.push(`codex thread ${id}: the inProgress turn predates host boot, so activity is unknown`);
+    }
 
     // thread_turns timestamps are unix SECONDS; the Claude registry is
     // milliseconds. Everything this module emits is milliseconds.
@@ -234,8 +252,7 @@ export async function readCodexTargets(codexHome, now, openDb, registeredThreads
       startedAt: null,
     });
   }
-  // All lock IDs were enumerated. Index and timing warnings describe those rows.
-  return { targets, warnings, complete: true };
+  return { targets, warnings, complete };
 }
 
 // Whether a thread the lock directory no longer lists has ever existed. This is

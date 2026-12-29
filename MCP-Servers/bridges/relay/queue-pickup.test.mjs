@@ -1,3 +1,4 @@
+import { holdWriter } from "./fixtures/writer-lock.mjs";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -43,7 +44,7 @@ function provider(t) {
   };
   store(db => db.exec("CREATE TABLE thread_items(thread_id,turn_id,item_id,rollout_ordinal INTEGER,item_type,item_json)"));
   for (const id of [LOADED, INACTIVE]) {
-    fs.writeFileSync(path.join(codexHome, "thread-writer-locks", id + ".lock"), "");
+    holdWriter(path.join(codexHome, "thread-writer-locks", id + ".lock"));
     addIndexedSession(DatabaseSync, codexHome, id, profile);
     store(db => db.prepare("INSERT INTO thread_items VALUES(?,'turn','anchor',1,'agentMessage','{}')").run(id));
   }

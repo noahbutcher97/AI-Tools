@@ -1,3 +1,4 @@
+import { holdWriter } from "./fixtures/writer-lock.mjs";
 import { recoveryFixture } from "./fixtures/private-spool.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -227,7 +228,7 @@ test("a dry-run through the CLI and MCP checks the indexed Codex fixture without
   const id = "019af000-0000-7000-8000-000000000001";
   const codex = path.join(profile, ".codex");
   fs.mkdirSync(path.join(codex, "thread-writer-locks"), { recursive: true });
-  fs.writeFileSync(path.join(codex, "thread-writer-locks", id + ".lock"), "");
+  holdWriter(path.join(codex, "thread-writer-locks", id + ".lock"));
   addIndexedSession(DatabaseSync, codex, id, profile);
   const env = { HOME: profile, USERPROFILE: profile, ProgramFiles: profile, PATH: profile, RELAY_SPOOL: path.join(profile, "spool.log") };
   const cli = spawnSync(process.execPath, [...profileNodeArgs(env), "cli.mjs", "send",

@@ -1,3 +1,4 @@
+import { holdWriter } from "./fixtures/writer-lock.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import fs from "node:fs";
@@ -97,7 +98,7 @@ test("a listed Codex session outside the workspace still counts as Codex being l
   const codexHome = fs.mkdtempSync(path.join(os.tmpdir(), "relay-codex-"));
   t.after(() => fs.rmSync(codexHome, { recursive: true, force: true }));
   fs.mkdirSync(path.join(codexHome, "thread-writer-locks"));
-  fs.writeFileSync(path.join(codexHome, "thread-writer-locks", "01a09999-0000-7000-a000-000000000000.lock"), "");
+  holdWriter(path.join(codexHome, "thread-writer-locks", "01a09999-0000-7000-a000-000000000000.lock"));
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "relay-unread-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   fs.writeFileSync(path.join(root, "inventory-adapters.json"), JSON.stringify({ enabled: ["codex"] }));

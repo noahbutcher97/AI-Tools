@@ -331,3 +331,18 @@ export function normalizeCapabilities(adapter = {}) {
     envelopeTransports: raw.envelopeTransports ? Object.freeze({ ...raw.envelopeTransports }) : Object.freeze({}),
   });
 }
+
+// libuv's UV_FS_O_EXLOCK: open with no sharing. It fails while anyone else has
+// the file open and writes nothing.
+const NO_SHARING = 0x10000000;
+
+export function isHeld(file) {
+  try {
+    fs.closeSync(fs.openSync(file, fs.constants.O_RDONLY | NO_SHARING));
+    return false;
+  } catch (err) {
+    if (err.code === "EBUSY") return true;
+    if (err.code === "ENOENT") return false;
+    throw err;
+  }
+}

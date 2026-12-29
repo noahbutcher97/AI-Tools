@@ -1,3 +1,4 @@
+import { holdWriter, releaseWriter } from "./fixtures/writer-lock.mjs";
 import { recoveryFixture } from "./fixtures/private-spool.mjs";
 import { addIndexedSession } from "./fixtures/session-index.mjs";
 import assert from "node:assert/strict";
@@ -42,7 +43,7 @@ function codexHome() {
 }
 
 function addLock(home, id) {
-  fs.writeFileSync(path.join(home, "thread-writer-locks", `${id}.lock`), "");
+  holdWriter(path.join(home, "thread-writer-locks", `${id}.lock`));
 }
 
 function addIndexedThread(home, id, meta = {}) {
@@ -167,7 +168,9 @@ test("a thread that exited after being listed is refused, not queued into", need
   // The listing is taken, then the session exits before the send lands.
   const listed = await sendMessage({ to: THREAD, message: MESSAGE, ...h.options, dryRun: true });
   assert.equal(listed.ok, true);
-  fs.rmSync(path.join(home, "thread-writer-locks", `${THREAD}.lock`));
+  const lock = path.join(home, "thread-writer-locks", `${THREAD}.lock`);
+  releaseWriter(lock);
+  fs.rmSync(lock);
 
   const result = await sendMessage({ to: THREAD, message: MESSAGE, ...h.options });
 
@@ -188,6 +191,7 @@ test("a thread that exits mid-flight is caught by the pre-flight re-check", need
   const lock = path.join(home, "thread-writer-locks", `${THREAD}.lock`);
   const h = harness(home, {
     openDb: async (file) => {
+      releaseWriter(lock);
       fs.rmSync(lock, { force: true });
       return new DatabaseSync(file, { readOnly: true });
     },

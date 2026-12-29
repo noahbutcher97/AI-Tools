@@ -1,3 +1,4 @@
+import { holdWriter } from "./fixtures/writer-lock.mjs";
 import { addIndexedSession } from "./fixtures/session-index.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -496,7 +497,7 @@ function codexHome() {
 }
 
 function addLock(home, id) {
-  fs.writeFileSync(path.join(home, "thread-writer-locks", `${id}.lock`), "");
+  holdWriter(path.join(home, "thread-writer-locks", `${id}.lock`));
 }
 
 // The rollout's first record. Only the handful of fields discovery reads are
