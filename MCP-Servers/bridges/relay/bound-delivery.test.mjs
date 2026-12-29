@@ -1,3 +1,4 @@
+import { holdWriter, releaseWriter } from "./fixtures/writer-lock.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -124,7 +125,7 @@ test("the CLI submits only in the Codex profile whose writer it selected", sqlit
   const other = path.join(profile, "other");
   for (const store of [selected, other]) {
     fs.mkdirSync(path.join(store, "thread-writer-locks"), { recursive: true });
-    fs.writeFileSync(path.join(store, "thread-writer-locks", native.id + ".lock"), "");
+    holdWriter(path.join(store, "thread-writer-locks", native.id + ".lock"));
     addIndexedSession(DatabaseSync, store, native.id, store);
   }
   const bin = path.join(profile, "bin");
@@ -154,7 +155,7 @@ function codexFixture(t, { outcome, resolve = () => resolved(native), openDb } =
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const lock = path.join(dir, "thread-writer-locks", native.id + ".lock");
   fs.mkdirSync(path.dirname(lock));
-  fs.writeFileSync(lock, "");
+  holdWriter(lock);
   addIndexedSession(DatabaseSync, dir, native.id, dir);
   const submitted = [];
   const send = createBoundDelivery({ resolve, nativeOptions: {
@@ -195,7 +196,10 @@ test("Codex checks the real writer, provenance and backlog after proof preparati
   for (const scenario of ["writer", "provenance", "backlog"]) {
     const { dir, lock, send, submitted } = codexFixture(t);
     const result = await send(native, { ...notice, beforeSubmit() {
-      if (scenario === "writer") fs.unlinkSync(lock);
+      if (scenario === "writer") {
+        releaseWriter(lock);
+        fs.unlinkSync(lock);
+      }
       if (scenario === "provenance") addIndexedSession(DatabaseSync, dir, native.id, dir, "subagent");
       if (scenario === "backlog") {
         const db = new DatabaseSync(path.join(dir, "queue_1.sqlite"));
@@ -222,7 +226,7 @@ test("a Codex send reserves its receipt after the last check, for the exact queu
   assert.equal((await send(native, { ...notice, dryRun: true, onReceipt: assert.fail })).state, "eligible");
   // A recipient that fails its last check is never sent to and gets no receipt.
   const { lock, send: guarded, submitted: none } = codexFixture(t);
-  const refused = await guarded(native, { ...notice, beforeSubmit() { fs.unlinkSync(lock); }, onReceipt: assert.fail });
+  const refused = await guarded(native, { ...notice, beforeSubmit() { releaseWriter(lock); fs.unlinkSync(lock); }, onReceipt: assert.fail });
   assert.equal(refused.dispatch, "not_submitted");
   assert.deepEqual(none, []);
 });
@@ -270,7 +274,7 @@ test("the final Codex survey distinguishes a discoverable ID from an eligible qu
   t.mock.method(os, "homedir", () => profile);
   const codexHome = path.join(profile, ".codex");
   fs.mkdirSync(path.join(codexHome, "thread-writer-locks"), { recursive: true });
-  fs.writeFileSync(path.join(codexHome, "thread-writer-locks", native.id + ".lock"), "");
+  holdWriter(path.join(codexHome, "thread-writer-locks", native.id + ".lock"));
   fs.writeFileSync(path.join(profile, "machine.json"), JSON.stringify({ host: native.host }));
   fs.writeFileSync(path.join(profile, "inventory-adapters.json"), JSON.stringify({ enabled: ["codex", "peer"] }));
   const queue = path.join(codexHome, "queue_1.sqlite");
@@ -330,7 +334,7 @@ test("a Codex registration removed during the last checks prevents submission", 
   const registration = path.join(profile, ".cross-agent-relay", "codex-threads.json");
   fs.mkdirSync(path.join(codexHome, "thread-writer-locks"), { recursive: true });
   fs.mkdirSync(path.dirname(registration));
-  fs.writeFileSync(path.join(codexHome, "thread-writer-locks", native.id + ".lock"), "");
+  holdWriter(path.join(codexHome, "thread-writer-locks", native.id + ".lock"));
   fs.writeFileSync(path.join(profile, "machine.json"), JSON.stringify({ host: native.host }));
   fs.writeFileSync(path.join(profile, "inventory-adapters.json"), JSON.stringify({ enabled: ["codex"] }));
   addIndexedSession(DatabaseSync, codexHome, native.id, profile);

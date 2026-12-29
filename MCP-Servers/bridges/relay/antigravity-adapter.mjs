@@ -2,9 +2,10 @@
 // and append-only arrival proof. Open Antigravity windows do not observe turns
 // written out-of-band, so messages for live conversations are held per
 // conversation ID and drained by `relay pickup` (from a hook or scheduled check).
+import { isHeld } from "./relay-leaf.mjs";
 import os from "node:os";
 import path from "node:path";
-import { createAntigravityReader, isHeld, ROOTS } from "./antigravity-reader.mjs";
+import { createAntigravityReader, ROOTS } from "./antigravity-reader.mjs";
 import { createHeldQueue, pickupHeldMessages as pickup } from "./held-queue.mjs";
 import { matches, UUID } from "./delivery-protocol.mjs";
 

@@ -9,22 +9,10 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { isHeld } from "./relay-leaf.mjs";
+
 export const ROOTS = Object.freeze(["antigravity-cli", "antigravity"]); // CLI and desktop app
 const CONVERSATION = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.lock$/;
-// libuv's UV_FS_O_EXLOCK: open with no sharing. It fails while anyone else has
-// the file open and writes nothing.
-const NO_SHARING = 0x10000000;
-
-export function isHeld(file) {
-  try {
-    fs.closeSync(fs.openSync(file, fs.constants.O_RDONLY | NO_SHARING));
-    return false;
-  } catch (err) {
-    if (err.code === "EBUSY") return true;
-    if (err.code === "ENOENT") return false;
-    throw err;
-  }
-}
 
 async function defaultOpenDb(file) {
   const { DatabaseSync } = await import("node:sqlite");

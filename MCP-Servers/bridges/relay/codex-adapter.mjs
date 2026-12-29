@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { matches, UUID } from "./delivery-protocol.mjs";
 import { runProvider } from "./provider-process.mjs";
-import { formatDuration, GENERIC_SEND_CAUSES as SEND_CAUSES, isThreadId, normalizeCapabilities, reserveReceipt } from "./relay-leaf.mjs";
+import { isHeld, formatDuration, GENERIC_SEND_CAUSES as SEND_CAUSES, isThreadId, normalizeCapabilities, reserveReceipt } from "./relay-leaf.mjs";
 import { codexProof, defaultCodexHome, defaultOpenDb, readCodexTargets, resolveCodexReference, threadIsInStore } from "./codex-reader.mjs";
 
 export const CODEX_META_KEY = "x-codex-turn-metadata";
@@ -142,6 +142,7 @@ function readQueueBacklog(db, threadId, now, thresholdMs) {
 
 export async function codexQueueBlock(id, {
   codexHome = defaultCodexHome(), openDb = defaultOpenDb, now, backlogThresholdMs = 30_000, checkBinding,
+  platform = process.platform, isLockHeld = isHeld,
 } = {}) {
   const file = path.join(codexHome, "queue_1.sqlite");
   const beforeOpen = checkBinding && queueFileIdentity(file);
@@ -166,11 +167,19 @@ export async function codexQueueBlock(id, {
     detail: `that thread has ${backlog.count} undelivered message(s) pending, the oldest for ${formatDuration(backlog.oldestMs)}; ` +
       "it is not consuming its queue, so this would join the backlog rather than arrive",
   };
-  if (!fs.existsSync(path.join(codexHome, "thread-writer-locks", `${id}.lock`))) return {
+  const lock = path.join(codexHome, "thread-writer-locks", `${id}.lock`);
+  try {
+    if (platform === "win32" ? isLockHeld(lock) : fs.existsSync(lock)) return null;
+  } catch (err) {
+    return {
+      cause: SEND_CAUSES.NOT_ADDRESSABLE,
+      detail: `The Codex writer lock could not be tested (${err.code ?? "unknown error"}).`,
+    };
+  }
+  return {
     cause: SEND_CAUSES.DISAPPEARED,
     detail: "that session ended between listing and sending; re-list to see what is live now",
   };
-  return null;
 }
 
 export async function runRemoteQueue(id, text, binary) {
@@ -208,11 +217,7 @@ async function deliverLegacy(ctx) {
     reference = resolved;
   }
 
-  // Lock presence over-reports liveness — proven, four locks survived with every
-  // Codex process stopped — so the lock check below is necessary but not
-  // sufficient. This adds the one cheap signal that PROVES the opposite: a
-  // message still undelivered past the wake threshold means the thread is not
-  // draining its queue, whatever its lock says.
+  // Even a live writer may have stopped draining its queue.
   const blocked = await codexQueueBlock(target.id, { codexHome, openDb, now, backlogThresholdMs });
   if (blocked) return fail(blocked.cause, blocked.detail, target.kind);
 
@@ -363,8 +368,8 @@ export function createCodexAdapter() {
       return auth(out.code === 0 && /^logged in\b/im.test(text) ? "signed_in" : "check_failed");
     },
     deliverLegacy,
-    enumerate({ codexHome = defaultCodexHome(), now, openDb = defaultOpenDb, registeredThreadsFile }) {
-      return readCodexTargets(codexHome, now, openDb, registeredThreadsFile);
+    enumerate({ codexHome = defaultCodexHome(), now, openDb = defaultOpenDb, registeredThreadsFile, ...options }) {
+      return readCodexTargets(codexHome, now, openDb, registeredThreadsFile, options);
     },
   });
 }

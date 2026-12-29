@@ -1,3 +1,4 @@
+import { holdWriter, releaseWriter } from "./fixtures/writer-lock.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -34,7 +35,7 @@ async function fixture(t) {
   const target = { id, kind: "codex", addressable: true };
   const codexHome = path.join(root, ".codex");
   fs.mkdirSync(path.join(codexHome, "thread-writer-locks"), { recursive: true });
-  fs.writeFileSync(path.join(codexHome, "thread-writer-locks", id + ".lock"), "");
+  holdWriter(path.join(codexHome, "thread-writer-locks", id + ".lock"));
   const adapters = {
     allowed: (peer, to) => peer === "host-a" && (to === null || to === id),
     resolve: async (selector, options) => {
@@ -275,7 +276,11 @@ test("the final queue open precedes exact selection, writer inspection and synch
     f.adapters.check = (to, options) => codexQueueBlock(to, { ...options, codexHome: f.codexHome, openDb: async file => {
       if (prepared) {
         changed = true;
-        if (change === "writer") fs.unlinkSync(path.join(f.codexHome, "thread-writer-locks", id + ".lock"));
+        if (change === "writer") {
+          const lock = path.join(f.codexHome, "thread-writer-locks", id + ".lock");
+          releaseWriter(lock);
+          fs.unlinkSync(lock);
+        }
       }
       return new DatabaseSync(file, { readOnly: true });
     } });
