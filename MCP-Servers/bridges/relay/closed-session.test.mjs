@@ -512,6 +512,8 @@ test("waiting for a held message ends on a message or on a closed window, and ta
   assert.equal((await wait(["open", "closed", "open", "closed", "closed"])).cause, "session_closed", "one closed look is not enough");
   assert.equal((await wait(["unknown"])).cause, "presence_unknown");
   assert.equal((await wait(["open", "unknown", "closed", "closed"])).cause, "session_closed");
+  assert.equal((await wait(["open", "unknown"])).cause, "presence_unknown", "it doesn't wait forever without knowing");
+  assert.equal((await wait(["open", "closed", "closed", "open"], { presenceEvery: 8 })).cause, "session_closed", "the second look follows right away");
   assert.equal((await wait(["open"], { adapter: "none" })).cause, "unsupported_adapter");
   assert.equal((await wait(["open"], { look: async () => ({ ok: false, cause: "invalid_target" }) })).cause, "invalid_target");
   const held = createHeldQueue({ kind: "antigravity", validId: () => true, capabilities: { legacyHeldSubdir: "antigravity", identify: true, pull: true } }, { profile: () => profile });

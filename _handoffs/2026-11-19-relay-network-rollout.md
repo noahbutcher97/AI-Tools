@@ -665,8 +665,10 @@ Live at `38d9564`, a Claude recipient answered and stopped, and a Codex recipien
 
 **Problem.** Nothing outside can wake an open, idle Antigravity window. A message for it is held until the session looks by itself, on a timer or at the end of its next task.
 
-**Change.** `relay pickup --wait`. The session runs it as its own background command. It ends when a message is held for the session, and that end gives the session a turn. It takes nothing out of the queue: the session then runs `relay pickup` and starts the wait again. It also ends once the session's window has closed, seen twice in a row about 16 seconds apart, so that no waiting process stays behind. It refuses to start when relay can't tell whether the window is open.
+**Change.** `relay pickup --wait`. The session runs it as its own background command. It ends when a message is held for the session, and that end gives the session a turn. It takes nothing out of the queue: the session then runs `relay pickup` and starts the wait again. It also ends once the session's window has closed, seen twice in a row (it looks every 16 seconds, and again 2 seconds after the first time), so that no waiting process stays behind. It refuses to start when relay can't tell whether the window is open.
 
 **Evidence.** A script that did the same was tried on Windows with Antigravity, one session: after up to 22 idle minutes, a held message led to a finished task in 13 and 16 seconds, with no model call while idle. A five-minute timer in another session made two model calls per tick and took more than two minutes. The script kept running after its window closed, which is why this one looks for that.
 
-**Limits.** A session that doesn't start the wait again hears nothing until its next turn or timer.
+**Limits.** A session that doesn't start the wait again hears nothing until its next turn or timer. A window that is closed and reopened between two looks keeps its old wait, which may no longer wake it, so a reopened session should start its own.
+
+**Review.** An independent review of `012aa6e` found nothing that blocks. Its four findings are fixed: a slow second look after a close, no end when the window's state stays unknown, a loop when pickup keeps failing, and no word that the wait had ended.

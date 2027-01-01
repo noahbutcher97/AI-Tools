@@ -217,12 +217,13 @@ async function main() {
     const result = options.wait ? await waitForHeldMessages({ id, adapter: selectedAdapter })
       : await pickupHeldMessages({ id, adapter: selectedAdapter, peek: options.peek });
     if (options.wait && result.ok && !options.json) {
-      console.log("A message is waiting. Run relay pickup to read it, then start relay pickup --wait again.");
+      console.log("A message is waiting. Run relay pickup to read it, then start relay pickup --wait again. If pickup fails, report that instead of starting the wait again.");
     } else if (options.json) {
       console.log(JSON.stringify(result, null, 2));
     } else if (!result.ok) {
       console.error(`relay: ${result.cause}`);
       if (result.detail) console.error(`  ${result.detail}`);
+      if (options.wait) console.error("  The wait has ended: this session no longer hears about new messages.");
     } else if (result.messages.length) {
       console.log(result.messages.map(m => m.text).join("\n\n---\n\n"));
     }
