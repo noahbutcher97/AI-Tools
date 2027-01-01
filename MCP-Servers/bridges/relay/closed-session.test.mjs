@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { readAntigravityPresence } from "./antigravity-reader.mjs";
 import { createAntigravityAdapter } from "./antigravity-adapter.mjs";
 import { builtinAdapter } from "./builtin-adapters.mjs";
 import { encodeProjectDir, locateClaudeSession, readClaudePresence } from "./claude-reader.mjs";
@@ -424,6 +425,10 @@ test("an open window that can't be continued later is still reached", async t =>
   assert.equal((await f.send("continue")).cause, "closed_unconfirmed");
   f.state.presence = "closed";
   assert.equal((await f.send("continue")).cause, "session_not_found");
+  f.adapter.closed.locate = async () => { throw Error("locked"); };
+  assert.equal((await f.send("continue")).cause, "inventory_unavailable");
+  f.state.presence = "open";
+  assert.equal((await f.send("continue")).state, "queued");
 });
 
 test("a run keeps showing that it is alive until it ends", async t => {
@@ -464,6 +469,13 @@ test("a continued session keeps its last model, unless the sender or the machine
   assert.deepEqual([named(run("claude")), run("claude").model], [["--model", "last"], "last"]);
   assert.deepEqual(named(run("claude", { model: "other", effort: "high" })), ["--model", "other", "--effort", "high"]);
   assert.deepEqual([named(run("claude", { model: "other", args: ["--model", "owner"] })), run("claude", { args: ["--model=owner"] }).model], [["--model", "owner"], "owner"]);
+  // An answer too long to parse still names its model; one that doesn't is unknown, never an older answer's.
+  const huge = "y".repeat(1200 * 1024);
+  const long = (role, head) => `{"isSidechain":false,"message":{${head}"role":"${role}","content":"${huge}"},"type":"${role}","sessionId":"${id}"}\n`;
+  fs.appendFileSync(transcript, long("assistant", '"model":"newest",') + long("user", ""));
+  assert.equal(run("claude").model, "newest");
+  fs.appendFileSync(transcript, long("assistant", ""));
+  assert.equal(run("claude").model, null);
   assert.deepEqual([named(run("antigravity")), run("antigravity").model], [[], null]);
   assert.deepEqual(named(run("antigravity", { model: "other", effort: "low" })), ["--model", "other", "--effort", "low"]);
 });
@@ -472,11 +484,19 @@ test("a model goes only with continuing, is never a flag, and is reported", asyn
   assert.equal(parseArgs(["send", "--id", id, "--if-closed", "continue", "--model", "m", "--message", "x"]).model, "m");
   assert.throws(() => parseArgs(["send", "--id", id, "--if-closed", "hold", "--model", "m", "--message", "x"]));
   assert.throws(() => parseArgs(["send", "--id", id, "--effort", "high", "--message", "x"]));
+  assert.throws(() => parseArgs(["send", "--id", id, "--model", "", "--message", "x"]));
   const f = fixture(t);
-  assert.equal((await f.send("continue", { model: "--flag" })).cause, "invalid_model");
+  for (const model of ["--flag", ""]) assert.equal((await f.send("continue", { model })).cause, "invalid_model");
   const plan = await f.send("continue", { dryRun: true });
   assert.equal(plan.model, null);
   assert.match(plan.detail, /default applies/);
   f.adapter.closed.submit = async () => "ok";
   assert.equal((await f.send("continue", { model: "m" })).cause, "model_unsupported");
+});
+
+test("an open desktop conversation is found although the command line version left no records", t => {
+  const geminiHome = temp(t);
+  const held = { geminiHome, platform: "win32", isLockHeld: file => file.includes(path.join("antigravity", "presence")) };
+  assert.equal(readAntigravityPresence(id, held), "open");
+  assert.equal(readAntigravityPresence(id, { ...held, isLockHeld: () => false }), "unknown");
 });

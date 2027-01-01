@@ -47,9 +47,9 @@ async function describe(dir, ids, openDb) {
 export function readAntigravityPresence(id, { geminiHome = path.join(os.homedir(), ".gemini"), platform = process.platform, isLockHeld = isHeld } = {}) {
   if (platform !== "win32") return "unknown";
   try {
+    if (ROOTS.some(root => isLockHeld(path.join(geminiHome, root, "presence", id + ".lock")))) return "open";
     // No folder means this version records presence elsewhere, not that it is closed.
-    if (!fs.existsSync(path.join(geminiHome, ROOTS[0], "presence"))) return "unknown";
-    return ROOTS.some(root => isLockHeld(path.join(geminiHome, root, "presence", id + ".lock"))) ? "open" : "closed";
+    return fs.existsSync(path.join(geminiHome, ROOTS[0], "presence")) ? "closed" : "unknown";
   } catch { return "unknown"; }
 }
 

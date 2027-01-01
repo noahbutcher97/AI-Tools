@@ -643,7 +643,7 @@ Live at `38d9564`, a Claude recipient answered and stopped, and a Codex recipien
 
 **Review.** An independent review of `fa3084a` found three ways in which an uncertain answer was read as closed (a corrected clock, an unregistered Claude Code window, a missing Antigravity presence folder), and receipts that claimed more than was known. The clock and the folder are fixed. The unregistered window is narrowed, as described under Limits. A second pass on `0b0e343` found no blocker; its six smaller findings are fixed.
 
-**Evidence.** Relay suite on Linux: 705 tests, 680 passed, 25 skipped, none failed. It includes a run of the command line against a stand-in program that outlives the command.
+**Evidence.** Relay suite on Linux: 706 tests, 681 passed, 25 skipped, none failed. It includes a run of the command line against a stand-in program that outlives the command.
 
 **Live on Windows, `c259a1e`, one run per case.** Closed sessions of all three providers were continued without a window and answered from memory: Claude Code in 12 s, Antigravity in 36 s, Codex in 34 s. A normally closed or killed Claude Code window read as unconfirmed for about two minutes, then as closed. A second send during a run was refused. Hold and pickup worked for Claude Code. An open Antigravity window accepted the message and didn't act on it in almost five minutes. Claude Code and Antigravity came back on the machine's default model, which the model lines above fix. Not tried: a busy, held or killed Codex session, Codex without its daemon running, and a Claude Code session with bypassed prompts.
 
@@ -657,4 +657,6 @@ Live at `38d9564`, a Claude recipient answered and stopped, and a Codex recipien
 
 **Operator walkthrough, `5b4a72d`.** Recovery passed. First use ended `blocked` in three of three runs, with nothing sent: the operator typed `ping --host desk-b --id <id>`, which the practice terminal can't route. This is the gap recorded on 2026-12-07 and still deferred, so first use remains unproven on this revision.
 
-**Known limits.** There is no pickup for a message held for Codex, so one that is no longer wanted stays queued until its thread is next opened.
+**Review of `49dae11`.** Five findings fixed, tested on Linux only: an open desktop conversation is found without the command line version's records, an answer too long to parse still names its model, an empty `--model` is refused, the plain output names the model, and a finished run no longer waits two seconds.
+
+**Known limits.** There is no pickup for a message held for Codex, so one that is no longer wanted stays queued until its thread is next opened. If a worker dies and another program takes its process number, that session can't be continued until the program exits.

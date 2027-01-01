@@ -406,7 +406,7 @@ export function parseArgs(argv = []) {
     options.selector = selector;
   }
   if (options.ifClosed && !options.selector) throw new Error("--if-closed needs the exact session: use --id LITERAL");
-  if ((options.model || options.effort) && options.ifClosed !== "continue") throw new Error("--model and --effort go with --if-closed continue");
+  if ((options.model !== undefined || options.effort !== undefined) && options.ifClosed !== "continue") throw new Error("--model and --effort go with --if-closed continue");
   if (options.ifClosed && options.re) throw new Error("--re can't be combined with --if-closed");
   if (command === "send" && !options.to && !options.selector) throw new Error("send needs a target. See relay send --help.");
   if (command === "ping" && ([options.allHosts, options.statusHandle, options.to, options.selector].filter(Boolean).length !== 1 ||

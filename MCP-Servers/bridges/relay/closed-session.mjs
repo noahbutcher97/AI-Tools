@@ -124,17 +124,18 @@ export function createSessionSend({ adapters, open, reserve, settle, hostLabel =
     if (typeof options.message !== "string" || !options.message.trim()) return refused("invalid_send_fields", "A message is required.");
     const among = kind === undefined ? capable : capable.filter(adapter => adapter.kind === kind);
     if (!among.length) return refused("continue_unsupported");
-    let found, local;
+    let found = [], local, unreadable = false;
     try {
       local = hostLabel();
-      found = await locate(among, id, closedOptions);
-    } catch { return refused("inventory_unavailable", "Saved sessions could not be read. Nothing was sent."); }
+    } catch { return refused("inventory_unavailable", "This machine's name could not be read. Nothing was sent."); }
+    try { found = await locate(among, id, closedOptions); } catch { unreadable = true; }
     if (host !== undefined && host !== local) return refused("nonlocal_host", "A closed session can only be reached on its own machine. Run this there.");
     if (!found.length) {
       // An open window may be one this machine can reach but not continue.
       const look = adapter => { try { return adapter.closed.presence(id, closedOptions); } catch { return "unknown"; } };
       const openIn = among.filter(adapter => look(adapter) === "open");
       if (openIn.length === 1) return open({ ...selector, adapter: openIn[0].kind }, options);
+      if (unreadable) return refused("inventory_unavailable", "Saved sessions could not be read. Nothing was sent.");
       // Not found doesn't mean gone while the one provider asked can't tell.
       return refused(kind !== undefined && look(among[0]) !== "closed" ? "closed_unconfirmed" : "session_not_found");
     }
@@ -171,13 +172,13 @@ export function createSessionSend({ adapters, open, reserve, settle, hostLabel =
         const planned = adapter.closed.invocation({ id, cwd: session.cwd, text, args, model, effort }, { ...closedOptions, profile });
         if (!planned) return no("launcher_unavailable");
         const uses = planned.model ?? null;
-        const noModel = uses ? "" : " Relay doesn't know the model it last used, so this machine's default applies. Name one with --model.";
-        if (dryRun) return { ok: true, ...sent, dispatch: "not_submitted", state: "eligible", model: uses, detail: "The session is closed and can be continued." + noModel };
+        const aboutModel = uses ? ` It runs on the model ${uses}.` : " Relay doesn't know the model it last used, so this machine's default applies. Name one with --model.";
+        if (dryRun) return { ok: true, ...sent, dispatch: "not_submitted", state: "eligible", model: uses, detail: "The session is closed and can be continued." + aboutModel };
         const handle = RUN_PREFIX + randomUUID();
         await onHandle?.(handle);
         const outcome = await start({ run: handle.slice(RUN_PREFIX.length), adapter: adapter.kind, id, cwd: session.cwd, text, args, model: uses ?? undefined, effort, profile, messageId });
         if (outcome === "started") return { ok: true, ...sent, dispatch: "accepted", state: "continuing", model: uses, handle,
-          detail: "The session was closed. It is now working on the message without a window." + noModel + " Check its receipt for the end: relay ping --status " + handle };
+          detail: "The session was closed. It is now working on the message without a window." + aboutModel + " Check its receipt for the end: relay ping --status " + handle };
         if (Object.hasOwn(details, outcome)) return no(outcome);
         return { ok: false, ...sent, cause: "unknown", dispatch: "unknown", handle,
           detail: "Relay could not confirm the start. Don't send it again before checking: relay ping --status " + handle };

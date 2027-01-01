@@ -69,6 +69,7 @@ export async function continueSession({ run, adapter: kind, id, cwd, text, args,
         child.once("spawn", () => { started = true; notify("started"); child.stdin.end(command.stdin); });
         child.once("exit", (code, signal) => {
           const done = () => resolve({ code: code ?? signal ?? "unknown" });
+          if (child.stderr.closed) return done();
           const timer = setTimeout(done, drainMs);
           child.stderr.once("close", () => { clearTimeout(timer); done(); });
         });

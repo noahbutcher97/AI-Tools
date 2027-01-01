@@ -108,6 +108,7 @@ const MODE_MARK = Buffer.from('"type":"permission-mode"');
 const MODE_RECORD_MAX = 4096;
 const ANSWER_MARK = Buffer.from('"type":"assistant"');
 const ANSWER_RECORD_MAX = 256 * 1024;
+const HEAD_BYTES = 4096;
 
 export function permissionClassOf(mode) {
   if (mode === "bypassPermissions") return "bypass";
@@ -128,13 +129,23 @@ export function readClaudePermissionMode(target, options = {}) {
 // The model that wrote the session's last answer, or null. Claude Code marks
 // its own notices, such as an API error, with the model "<synthetic>".
 export function readClaudeModel(target, options = {}) {
-  return lastInTranscript(target, options, { mark: ANSWER_MARK, max: ANSWER_RECORD_MAX, pick: record =>
+  return lastInTranscript(target, options, { mark: ANSWER_MARK, max: ANSWER_RECORD_MAX, pickLong: longAnswer, pick: record =>
     record.type === "assistant" && record.sessionId === target.id && !record.isSidechain &&
       typeof record.message?.model === "string" && /^[A-Za-z0-9]/.test(record.message.model) ? { value: record.message.model } : null });
 }
 
-// The value `pick` takes from the newest transcript record it accepts.
-function lastInTranscript(target, options, { mark, max, pick }) {
+// An answer too long to parse names its model before its text. Quotes inside a
+// text are escaped, so these patterns match only the record's own fields. One
+// whose model can't be read counts as unknown: an older one may be wrong.
+function longAnswer(head) {
+  if (/"isSidechain":\s*true/.test(head)) return null;
+  const model = /"message":\s*\{\s*"model":\s*"([A-Za-z0-9][^"\\]*)"/.exec(head)?.[1];
+  return model ? { value: model } : /"(type|role)":\s*"assistant"/.test(head) ? { value: null } : null;
+}
+
+// The value `pick` takes from the newest transcript record it accepts. A line
+// over `max` is skipped, or judged by `pickLong` from its first bytes.
+function lastInTranscript(target, options, { mark, max, pick, pickLong }) {
   if (!isThreadId(target?.id) || !target.cwd) return null;
   const folder = encodeProjectDir(target.cwd);
   if (!folder) return null;
@@ -163,6 +174,11 @@ function lastInTranscript(target, options, { mark, max, pick }) {
           let record;
           try { record = JSON.parse(buf.toString("utf8", lo, hi)); } catch { record = null; }
           const found = record && pick(record);
+          if (found) return found.value;
+        }
+        if (pickLong && (overlong || hi - lo > max)) {
+          const head = Buffer.alloc(HEAD_BYTES);
+          const found = pickLong(head.toString("utf8", 0, fs.readSync(fd, head, 0, HEAD_BYTES, start + lo)));
           if (found) return found.value;
         }
         overlong = false;
