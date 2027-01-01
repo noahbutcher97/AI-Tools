@@ -94,6 +94,9 @@ const sendHelp = `Usage: relay send <target> | --id LITERAL [--adapter KEY] [--h
   the permissions it was last used with, including bypassed prompts. A sender
   can't change them. The machine's owner can, per provider and folder, in
   ~/.cross-agent-relay/continue.json.
+  A continued session keeps the model it last used, where its provider records
+  one. --model NAME and --effort LEVEL set them for this run. The owner's own
+  settings win. The result names the model, or says that it isn't known.
 
 ${literalTargetHelp}`;
 
@@ -365,7 +368,7 @@ async function runSend(options) {
   };
   const result = options.selector
     ? await addressedEffect("send", options.selector, { ...sendOptions, requestId: options.requestId, onHandle: printReceipt,
-      ...(options.ifClosed && { ifClosed: options.ifClosed }) })
+      ...(options.ifClosed && { ifClosed: options.ifClosed, model: options.model, effort: options.effort }) })
     : await sendAddressed({ ...sendOptions, to: options.to, requestId: options.requestId }, { onHandle: printReceipt });
 
   if (options.json) {

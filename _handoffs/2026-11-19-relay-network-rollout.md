@@ -632,6 +632,8 @@ Live at `38d9564`, a Claude recipient answered and stopped, and a Codex recipien
 - A continued Claude Code or Antigravity session runs in a detached worker, so the command returns once it has started. Its receipt (`continued.<id>`) reads pending, delivered, finished, failed or unknown through `relay ping --status`. Codex continues its thread through its own local daemon and keeps its ordinary receipt.
 - Delivered means that the message was found in the session's own record. Finished means only that the program ended normally, which is all that is known for Antigravity.
 - A continued session works unattended. A Claude Code session keeps the permission mode recorded in its transcript, bypassed prompts included. The machine's owner can set launch arguments per provider and folder in `~/.cross-agent-relay/continue.json`. A sender can't pass any. A rule for Codex is refused, because its daemon takes none.
+- A continued session keeps its model: Claude Code's is read from the last answer in its transcript. Antigravity's saved conversation doesn't tell relay its model, so the sender names it with `--model` and `--effort`; otherwise the result says that the machine's default applies. The owner's launch arguments win. Codex keeps both by itself.
+- A running worker touches its record every 20 seconds. A record that has been silent for two minutes reads as unknown, because its process number may belong to another program.
 - The caller's session variables and config folder don't reach the continued session.
 
 **Built-in limit.** A session is continued only after its process is confirmed gone, checked again right before the start and with one continuation per session at a time. Codex's own daemon is the single writer of its threads, so for Codex there is one check. Live trials had shown why: continuing an open Claude Code session split its history and lost work, and an open Antigravity window did not show what the second process did. When relay can't tell, it refuses. No option lifts this. When to use each choice is left to the workspace's own rules.
@@ -640,6 +642,12 @@ Live at `38d9564`, a Claude recipient answered and stopped, and a Codex recipien
 
 **Review.** An independent review of `fa3084a` found three ways in which an uncertain answer was read as closed (a corrected clock, an unregistered Claude Code window, a missing Antigravity presence folder), and receipts that claimed more than was known. The clock and the folder are fixed. The unregistered window is narrowed, as described under Limits. A second pass on `0b0e343` found no blocker; its six smaller findings are fixed.
 
-**Evidence.** Relay suite on Linux: 700 tests, 675 passed, 25 skipped, none failed. It includes a run of the command line against a stand-in program that outlives the command.
+**Evidence.** Relay suite on Linux: 705 tests, 680 passed, 25 skipped, none failed. It includes a run of the command line against a stand-in program that outlives the command.
 
-**Pending.** Live runs of all three providers on Windows, the full suite on Windows and the operator walkthrough.
+**Live on Windows, `c259a1e`, one run per case.** Closed sessions of all three providers were continued without a window and answered from memory: Claude Code in 12 s, Antigravity in 36 s, Codex in 34 s. A normally closed or killed Claude Code window read as unconfirmed for about two minutes, then as closed. A second send during a run was refused. Hold and pickup worked for Claude Code. An open Antigravity window accepted the message and didn't act on it in almost five minutes. Claude Code and Antigravity came back on the machine's default model, which the model lines above fix. Not tried: a busy, held or killed Codex session, Codex without its daemon running, and a Claude Code session with bypassed prompts.
+
+**Windows suite, `c259a1e`.** 700 tests, 694 passed, 5 skipped, 1 failed: the new test for a leftover program could not delete its own folder while that program was still in it. Fixed in `2287927`.
+
+**Flaky on hosted Windows.** Two `run-handoff` tests failed once on `2287927` with `not_started` and passed on a re-run of the same commit. This change doesn't touch the code they test. The likely cause is their start deadline on a slow runner; that is not proven.
+
+**Pending.** A live Windows run of the model lines, and the operator walkthrough.

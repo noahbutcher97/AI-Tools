@@ -106,6 +106,8 @@ const MODE_MARK = Buffer.from('"type":"permission-mode"');
 // Real records are under 200 bytes. A longer line is skipped unread, so one
 // huge line costs a single pass rather than a re-join per chunk.
 const MODE_RECORD_MAX = 4096;
+const ANSWER_MARK = Buffer.from('"type":"assistant"');
+const ANSWER_RECORD_MAX = 256 * 1024;
 
 export function permissionClassOf(mode) {
   if (mode === "bypassPermissions") return "bypass";
@@ -118,6 +120,21 @@ export function readClaudePermissionClass(target, options = {}) {
 
 // The mode itself, or null when the transcript records none.
 export function readClaudePermissionMode(target, options = {}) {
+  return lastInTranscript(target, options, { mark: MODE_MARK, max: MODE_RECORD_MAX, pick: record =>
+    record.type === "permission-mode" && record.sessionId === target.id
+      ? { value: permissionClassOf(record.permissionMode) ? record.permissionMode : null } : null });
+}
+
+// The model that wrote the session's last answer, or null. Claude Code marks
+// its own notices, such as an API error, with the model "<synthetic>".
+export function readClaudeModel(target, options = {}) {
+  return lastInTranscript(target, options, { mark: ANSWER_MARK, max: ANSWER_RECORD_MAX, pick: record =>
+    record.type === "assistant" && record.sessionId === target.id && !record.isSidechain &&
+      typeof record.message?.model === "string" && /^[A-Za-z0-9]/.test(record.message.model) ? { value: record.message.model } : null });
+}
+
+// The value `pick` takes from the newest transcript record it accepts.
+function lastInTranscript(target, options, { mark, max, pick }) {
   if (!isThreadId(target?.id) || !target.cwd) return null;
   const folder = encodeProjectDir(target.cwd);
   if (!folder) return null;
@@ -142,16 +159,17 @@ export function readClaudePermissionMode(target, options = {}) {
         const newline = hi > 0 ? buf.lastIndexOf(10, hi - 1) : -1;
         if (newline === -1 && start > 0) break;
         const lo = newline + 1;
-        if (!overlong && hi - lo <= MODE_RECORD_MAX && buf.subarray(lo, hi).includes(MODE_MARK)) {
+        if (!overlong && hi - lo <= max && buf.subarray(lo, hi).includes(mark)) {
           let record;
           try { record = JSON.parse(buf.toString("utf8", lo, hi)); } catch { record = null; }
-          if (record?.type === "permission-mode" && record.sessionId === target.id) return permissionClassOf(record.permissionMode) ? record.permissionMode : null;
+          const found = record && pick(record);
+          if (found) return found.value;
         }
         overlong = false;
         if (newline === -1) break;
         hi = newline;
       }
-      carry = overlong || hi > MODE_RECORD_MAX ? null : Buffer.from(buf.subarray(0, hi));
+      carry = overlong || hi > max ? null : Buffer.from(buf.subarray(0, hi));
       end = start;
     }
     return null;

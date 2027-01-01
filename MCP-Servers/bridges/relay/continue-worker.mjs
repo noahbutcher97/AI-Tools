@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { lockDir, runFile } from "./closed-session.mjs";
+import { BEAT_MS, lockDir, runFile } from "./closed-session.mjs";
 import { withWriter } from "./held-queue.mjs";
 import { allInstalledAdapters } from "./installed-readers.mjs";
 import { writeNewPrivateFile } from "./private-file.mjs";
@@ -38,18 +38,19 @@ export function childEnvironment(adapters, env = process.env) {
   return Object.fromEntries(Object.entries(env).filter(([name]) => !drop.some(pattern => pattern.test(name))));
 }
 
-export async function continueSession({ run, adapter: kind, id, cwd, text, args, profile, messageId }, notify, {
-  adapters = allInstalledAdapters, launch = spawn, options = {}, now = Date.now, drainMs = DRAIN_MS } = {}) {
+export async function continueSession({ run, adapter: kind, id, cwd, text, args, model, effort, profile, messageId }, notify, {
+  adapters = allInstalledAdapters, launch = spawn, options = {}, now = Date.now, drainMs = DRAIN_MS, beatMs = BEAT_MS } = {}) {
   const adapter = adapters.find(row => row.kind === kind);
   if (!adapter?.closed?.invocation) return notify("continue_unsupported");
-  let locked = false, started = false;
+  let locked = false, started = false, beat;
   try {
     await withWriter(lockDir(profile, kind, id), async () => {
       locked = true;
-      const command = adapter.closed.invocation({ id, cwd, text, args }, { ...options, profile });
+      const command = adapter.closed.invocation({ id, cwd, text, args, model, effort }, { ...options, profile });
       if (!command) return notify("launcher_unavailable");
       const base = { adapter: kind, id, worker: process.pid, startedAt: new Date(now()).toISOString() };
       await record(profile, run, { ...base, state: "running" });
+      beat = setInterval(() => { const at = new Date(); try { fs.utimesSync(runFile(profile, run), at, at); } catch { /* next time */ } }, beatMs);
       prune(path.dirname(runFile(profile, run)), now());
       const withdraw = cause => { fs.rmSync(runFile(profile, run), { force: true }); notify(cause); };
       // Last look, right before the start: the window may have been opened since.
@@ -83,7 +84,7 @@ export async function continueSession({ run, adapter: kind, id, cwd, text, args,
   } catch {
     // Once started, a lost final record reads as a run that was cut off.
     if (!started) notify(!locked && fs.existsSync(path.join(lockDir(profile, kind, id), ".writer")) ? "continuation_running" : "not_started");
-  }
+  } finally { clearInterval(beat); }
 }
 
 if (process.send && process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {

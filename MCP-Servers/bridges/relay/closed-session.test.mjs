@@ -11,6 +11,7 @@ import { encodeProjectDir, locateClaudeSession, readClaudePresence } from "./cla
 import { parseArgs } from "./client.mjs";
 import { continuedStatus, createSessionSend, launchArgs, RUN_PREFIX, runFile } from "./closed-session.mjs";
 import { childEnvironment, continueSession } from "./continue-worker.mjs";
+import { findExecutable } from "./relay-leaf.mjs";
 import { addIndexedSession } from "./fixtures/session-index.mjs";
 import { holdWriter, releaseWriter } from "./fixtures/writer-lock.mjs";
 import { allInstalledAdapters, pickupHeldMessages } from "./installed-readers.mjs";
@@ -84,6 +85,7 @@ test("an open session gets the message through the ordinary route, whatever the 
     const f = fixture(t, { presence: "open" });
     assert.equal((await f.send(choice, { allowDelegate: true })).state, "queued");
     assert.equal(f.state.opened[0].options.allowDelegate, true);
+    assert.equal(f.state.opened[0].selector.adapter, "sample");
     assert.equal(f.state.started.length, 0);
   }
 });
@@ -139,6 +141,7 @@ test("a failed run, a cut-off run and an unknown receipt are never reported as d
   assert.equal(continuedStatus(handle, { profile: f.profile, alive: () => false }).state, "unknown");
   assert.equal(continuedStatus(handle, { profile: f.profile, alive: () => true }).state, "pending");
   assert.equal(continuedStatus(handle, { profile: f.profile, alive: () => true, bootTimeMs: Date.now() + 1000 }).state, "unknown");
+  assert.equal(continuedStatus(handle, { profile: f.profile, alive: () => true, now: Date.now() + 180000, bootTimeMs: 0 }).state, "unknown", "another program can have the worker's process ID");
   assert.equal(continuedStatus(RUN_PREFIX + id, { profile: f.profile }).state, "proof_unavailable");
   assert.equal(continuedStatus(RUN_PREFIX + "../../x", { profile: f.profile }).state, "proof_unavailable");
 });
@@ -280,7 +283,7 @@ test("a Claude session is continued from the folder its transcript belongs to, i
   const profile = temp(t);
   const bin = path.join(profile, "bin");
   fs.mkdirSync(bin);
-  fs.writeFileSync(path.join(bin, process.platform === "win32" ? "claude.exe" : "claude"), "");
+  fs.writeFileSync(path.join(bin, process.platform === "win32" ? "claude.exe" : "claude"), "", { mode: 0o755 });
   for (const mode of ["bypassPermissions", "default"]) {
     const { cwd } = savedClaude(profile, { mode });
     assert.deepEqual(await locateClaudeSession(id, claudeOptions(profile)), { cwd });
@@ -349,7 +352,7 @@ test("Antigravity continues only its CLI's own conversations, with the lock free
   assert.equal(closed.presence(id, { isLockHeld: () => false }), "unknown", "presence is recorded elsewhere");
   const bin = path.join(geminiHome, "bin");
   fs.mkdirSync(bin);
-  fs.writeFileSync(path.join(bin, process.platform === "win32" ? "agy.exe" : "agy"), "");
+  fs.writeFileSync(path.join(bin, process.platform === "win32" ? "agy.exe" : "agy"), "", { mode: 0o755 });
   assert.deepEqual(closed.invocation({ id, text: "body", args: ["--own"] }, { pathValue: bin }).args, ["--own", "--conversation", id, "-p", "body"]);
 });
 
@@ -404,4 +407,67 @@ test("the command line continues a closed session, outlives the command and repo
   const open = await run(["send", "--id", id, "--adapter", "claude", "--if-closed", "continue", "--message", "again", "--json"]);
   assert.equal(open.code, 1);
   assert.equal(fs.existsSync(path.join(cwd, "seen.json")), false);
+});
+
+test("an open window that can't be continued later is still reached", async t => {
+  const f = fixture(t, { presence: "open" });
+  f.adapter.closed.locate = async () => null;
+  assert.equal((await f.send("continue")).state, "queued");
+  f.state.presence = "closed";
+  assert.equal((await f.send("continue")).cause, "session_not_found");
+});
+
+test("a run keeps showing that it is alive until it ends", async t => {
+  const f = fixture(t, { script: "setTimeout(()=>{},1500)" });
+  const run = "22222222-2222-4333-8444-555555555555", file = path.join(f.profile, ".cross-agent-relay", "continued", run + ".json");
+  const done = continueSession({ run, adapter: "sample", id, cwd: f.cwd, text: "hello", args: [], profile: f.profile }, () => {}, { adapters: [f.adapter], beatMs: 50 });
+  await until(() => fs.existsSync(file));
+  const first = fs.statSync(file).mtimeMs;
+  await until(() => { try { return fs.statSync(file).mtimeMs > first + 100 && JSON.parse(fs.readFileSync(file, "utf8")).state === "running"; } catch { return false; } });
+  await done;
+  assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).state, "finished");
+});
+
+test("launch rules tell folders apart by case where the file system does, and a program must be executable", posix, t => {
+  const dir = temp(t);
+  for (const name of ["Work", "work", ".cross-agent-relay", "one", "two"]) fs.mkdirSync(path.join(dir, name), { recursive: true });
+  fs.writeFileSync(path.join(dir, ".cross-agent-relay", "continue.json"), JSON.stringify({ rules: [
+    { adapter: "sample", under: path.join(dir, "Work"), args: ["--a"] }, { adapter: "sample", under: path.join(dir, "work"), args: ["--b"] }] }));
+  assert.deepEqual(launchArgs(dir, "sample", path.join(dir, "work", "x")), ["--b"]);
+  fs.writeFileSync(path.join(dir, "one", "tool"), "", { mode: 0o644 });
+  fs.writeFileSync(path.join(dir, "two", "tool"), "", { mode: 0o755 });
+  assert.equal(findExecutable("tool", { platform: "linux", pathValue: path.join(dir, "one") + ":" + path.join(dir, "two") }), path.join(dir, "two", "tool"));
+});
+
+test("a continued session keeps its last model, unless the sender or the machine's owner names one", t => {
+  const profile = temp(t);
+  const bin = path.join(profile, "bin");
+  fs.mkdirSync(bin);
+  for (const name of ["claude", "agy"]) fs.writeFileSync(path.join(bin, process.platform === "win32" ? name + ".exe" : name), "", { mode: 0o755 });
+  const { cwd } = savedClaude(profile);
+  const transcript = path.join(profile, ".claude", "projects", encodeProjectDir(cwd), id + ".jsonl");
+  const options = { ...claudeOptions(profile), pathValue: bin };
+  const run = (kind, more) => (kind === "antigravity" ? createAntigravityAdapter({ geminiHome: profile }) : builtinAdapter(kind)).closed.invocation({ id, cwd, text: "body", ...more }, options);
+  const named = plan => plan.args.flatMap((arg, i) => /^--(model|effort)$/.test(arg) ? [arg, plan.args[i + 1]] : []);
+  assert.equal(run("claude").model, null);
+  const answer = (model, more) => JSON.stringify({ type: "assistant", sessionId: id, message: { model }, ...more }) + "\n";
+  fs.appendFileSync(transcript, answer("first") + answer("last", { text: "x".repeat(9000) }) + answer("helper", { isSidechain: true }) + answer("<synthetic>"));
+  assert.deepEqual([named(run("claude")), run("claude").model], [["--model", "last"], "last"]);
+  assert.deepEqual(named(run("claude", { model: "other", effort: "high" })), ["--model", "other", "--effort", "high"]);
+  assert.deepEqual([named(run("claude", { model: "other", args: ["--model", "owner"] })), run("claude", { args: ["--model=owner"] }).model], [["--model", "owner"], "owner"]);
+  assert.deepEqual([named(run("antigravity")), run("antigravity").model], [[], null]);
+  assert.deepEqual(named(run("antigravity", { model: "other", effort: "low" })), ["--model", "other", "--effort", "low"]);
+});
+
+test("a model goes only with continuing, is never a flag, and is reported", async t => {
+  assert.equal(parseArgs(["send", "--id", id, "--if-closed", "continue", "--model", "m", "--message", "x"]).model, "m");
+  assert.throws(() => parseArgs(["send", "--id", id, "--if-closed", "hold", "--model", "m", "--message", "x"]));
+  assert.throws(() => parseArgs(["send", "--id", id, "--effort", "high", "--message", "x"]));
+  const f = fixture(t);
+  assert.equal((await f.send("continue", { model: "--flag" })).cause, "invalid_model");
+  const plan = await f.send("continue", { dryRun: true });
+  assert.equal(plan.model, null);
+  assert.match(plan.detail, /default applies/);
+  f.adapter.closed.submit = async () => "ok";
+  assert.equal((await f.send("continue", { model: "m" })).cause, "model_unsupported");
 });

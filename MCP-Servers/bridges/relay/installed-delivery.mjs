@@ -53,8 +53,8 @@ export function createInstalledDelivery({ resolve = resolveLocalAddress, resolve
     return withArrival(result, receipt?.handle);
   }
 
-  async function sendLocal({ onHandle, ...options }, host) {
-    const selector = { id: options.to, ...(host && { host }) };
+  async function sendLocal({ onHandle, ...options }, host, adapter) {
+    const selector = { id: options.to, ...(host && { host }), ...(adapter && { adapter }) };
     const initial = await resolve(selector);
     if (!initial.ok && initial.state !== "missing") return refused(initial);
     return withReceipt({ onHandle, dryRun: options.dryRun }, onReceipt => initial.ok && !usesDelegate(initial.target.adapter)
@@ -100,7 +100,7 @@ export function createInstalledDelivery({ resolve = resolveLocalAddress, resolve
   }
 
   const sendSession = createSessionSend({ adapters: [...builtinAdapters, ...adapters], profile, hostLabel: localHostLabel, ...sessionOptions,
-    open: ({ id, host }, options) => sendLocal({ ...options, to: id }, host),
+    open: ({ id, host, adapter }, options) => sendLocal({ ...options, to: id }, host, adapter),
     reserve: ({ onHandle }) => receiptReserver({ profile, proofAdapters, checkProofBinding, onHandle }),
     settle: withArrival });
 

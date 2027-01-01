@@ -205,7 +205,7 @@ export async function resolveReference(options = {}) {
 // ignored: a mistyped --scope that silently fell back to the caller's own
 // workspace would report an empty machine and look like a broken relay.
 const COMMANDS = new Set(["list", "resolve", "send", "ping", "doctor", "run", "watch", "pickup", "collect"]);
-const VALUE_FLAGS = new Set(["--scope", "--cwd", "--message", "--from", "--re", "--conversation", "--kind", "--in-reply-to", "--if-closed"]);
+const VALUE_FLAGS = new Set(["--scope", "--cwd", "--message", "--from", "--re", "--conversation", "--kind", "--in-reply-to", "--if-closed", "--model", "--effort"]);
 const BOOLEAN_FLAGS = new Set(["--json", "--dry-run", "--via-delegate"]);
 
 function readSelectorOption(token, args, selector) {
@@ -380,6 +380,9 @@ export function parseArgs(argv = []) {
         throw new Error(`kind must be "request", "reply" or "notice", got "${value}"`);
       }
       options.kind = value;
+    } else if (flag === "--model" || flag === "--effort") {
+      if (command !== "send") throw new Error(`${flag} is an option of send`);
+      options[flag.slice(2)] = value;
     } else if (flag === "--if-closed") {
       if (!["report", "hold", "continue"].includes(value)) throw new Error(`--if-closed must be "report", "hold" or "continue", got "${value}"`);
       if (command !== "send") throw new Error("--if-closed is an option of send");
@@ -403,6 +406,7 @@ export function parseArgs(argv = []) {
     options.selector = selector;
   }
   if (options.ifClosed && !options.selector) throw new Error("--if-closed needs the exact session: use --id LITERAL");
+  if ((options.model || options.effort) && options.ifClosed !== "continue") throw new Error("--model and --effort go with --if-closed continue");
   if (options.ifClosed && options.re) throw new Error("--re can't be combined with --if-closed");
   if (command === "send" && !options.to && !options.selector) throw new Error("send needs a target. See relay send --help.");
   if (command === "ping" && ([options.allHosts, options.statusHandle, options.to, options.selector].filter(Boolean).length !== 1 ||
