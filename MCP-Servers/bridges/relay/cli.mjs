@@ -17,6 +17,7 @@
 
 import { formatTargets, parseArgs, SEND_CAUSES } from "./client.mjs";
 import { allInstalledAdapters, pickupHeldMessages } from "./installed-readers.mjs";
+import { waitForHeldMessages } from "./wait-held.mjs";
 import { ackOutboundHeld, collectAllPeers, collectFromPeer, listOutboundHeld } from "./peer-collect.mjs";
 import { sendLocal } from "./installed-delivery.mjs";
 import { listInstalledTargets } from "./local-address.mjs";
@@ -45,7 +46,7 @@ const help = `Usage: relay <command> [options]
   ping <target>                Wake the session once and check for delivery
   ping --id LITERAL            Probe an exact local or remote session (see ping --help)
   ping --status <receipt>      Check a send's or probe's receipt without waking the session again
-  pickup [--id LITERAL]        Drain held relay messages for a live conversation (--peek to inspect)
+  pickup [--id LITERAL]        Drain held relay messages for a live conversation (--peek to inspect, --wait to wait for one)
   collect [--host PEER]        Pull held replies from SSH peers and deliver locally (--watch polls every 60s)
   doctor                       Check readiness; --all-hosts includes peers
   watch --notify <id> <condition-id>  Activate an approved watch
@@ -109,10 +110,14 @@ const pingHelp = `Usage: relay ping <target> | --id LITERAL [--adapter KEY] [--h
 
 ${literalTargetHelp}`;
 
-const pickupHelp = `Usage: relay pickup [--id UUID] [--adapter KEY] [--peek] [--json]
+const pickupHelp = `Usage: relay pickup [--id UUID] [--adapter KEY] [--peek | --wait] [--json]
   Drains held messages for a live conversation and records arrival proof.
   Omit --id only when the shell identifies one session for the selected
-  adapter. Pass --peek to inspect waiting messages without consuming them.`;
+  adapter. Pass --peek to inspect waiting messages without consuming them.
+  --wait ends as soon as a message is waiting, without consuming it, or once
+  the session's window has closed. Run it as the session's own background
+  command if no outside message can wake that session: its end gives the
+  session a turn. Then run relay pickup, and start --wait again.`;
 
 // node:sqlite is experimental and announces itself on every load. The warning
 // is noise here and would be noise in a bridge log, so it is filtered while
@@ -209,12 +214,16 @@ async function main() {
       process.exitCode = 2;
       return;
     }
-    const result = await pickupHeldMessages({ id, adapter: selectedAdapter, peek: options.peek });
-    if (options.json) {
+    const result = options.wait ? await waitForHeldMessages({ id, adapter: selectedAdapter })
+      : await pickupHeldMessages({ id, adapter: selectedAdapter, peek: options.peek });
+    if (options.wait && result.ok && !options.json) {
+      console.log("A message is waiting. Run this same command without --wait to read it, then start it with --wait again. If reading fails, report that instead of waiting again.");
+    } else if (options.json) {
       console.log(JSON.stringify(result, null, 2));
     } else if (!result.ok) {
       console.error(`relay: ${result.cause}`);
       if (result.detail) console.error(`  ${result.detail}`);
+      if (options.wait) console.error("  The wait has ended: this session no longer hears about new messages.");
     } else if (result.messages.length) {
       console.log(result.messages.map(m => m.text).join("\n\n---\n\n"));
     }

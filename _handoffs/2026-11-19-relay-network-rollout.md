@@ -660,3 +660,25 @@ Live at `38d9564`, a Claude recipient answered and stopped, and a Codex recipien
 **Review of `49dae11`.** Five findings fixed, tested on Linux only: an open desktop conversation is found without the command line version's records, an answer too long to parse still names its model, an empty `--model` is refused, the plain output names the model, and a finished run no longer waits two seconds.
 
 **Known limits.** There is no pickup for a message held for Codex, so one that is no longer wanted stays queued until its thread is next opened. If a worker dies and another program takes its process number, that session can't be continued until the program exits.
+
+## 2027-01-01: Let an idle session wait for its held messages
+
+**Problem.** Nothing outside can wake an open, idle Antigravity window. A message for it is held until the session looks by itself, on a timer or at the end of its next task.
+
+**Change.** `relay pickup --wait`. The session runs it as its own background command. It ends when a message is held for the session, and that end gives the session a turn. It takes nothing out of the queue: the session then runs `relay pickup` and starts the wait again. It also ends once the session's window has closed, seen twice in a row (it looks every 16 seconds, and again 2 seconds after the first time), so that no waiting process stays behind. It refuses to start when relay can't tell whether the window is open.
+
+**Evidence.** A script that did the same was tried on Windows with Antigravity, one session: after up to 22 idle minutes, a held message led to a finished task in 13 and 16 seconds, with no model call while idle. A five-minute timer in another session made two model calls per tick and took more than two minutes. The script kept running after its window closed, which is why this one looks for that.
+
+**Limits.** A session that doesn't start the wait again hears nothing until its next turn or timer. A window that is closed and reopened between two looks keeps its old wait, which may no longer wake it, so a reopened session should start its own.
+
+**Review.** An independent review of `012aa6e` found nothing that blocks. Its four findings are fixed: a slow second look after a close, no end when the window's state stays unknown, a loop when pickup keeps failing, and no word that the wait had ended.
+
+**Found in the live test, fixed.** With `012aa6e` on Windows, an open idle window noticed each message in 11 to 19 seconds. But a session that was closed and continued by relay five seconds later started the wait again in its run without a window. That run then never ended, the wait left over from the closed window stayed too, and the next message gave both copies of the session a turn at once. Now a wait refuses to start while relay is continuing the session, and relay doesn't continue a session that was waiting within the last two minutes (`closed_unconfirmed`, nothing sent). The end of a wait can still give a closed session a turn, which is what the two minutes are for; the length is a choice, not a measurement.
+
+**Review of `7b7dbde`.** Fixed: a wait that outlives a sleeping machine stays silent while relay continues the session, a dead worker's lock stops counting after two minutes even when its process ID is in use again, and a mark dated in the future no longer blocks. Open: if the worker is killed but the session's program survives, a wait can start in that run after two minutes. A turn that a wait's end gives a closed session could in theory last longer than two minutes.
+
+**Live at `d60aa54`, Windows, Antigravity 1.6.6, one run per case.** The Windows relay suite: 711 run, 705 passed, 6 skipped. Continuing a session five seconds after its window closed was refused. Almost four minutes later it was continued, its own new wait was refused, and the run ended by itself within 30 seconds. A wait whose window had closed ended after 7 and 21 seconds.
+
+**Operator walkthrough at `d60aa54`: unassisted.** A fresh Antigravity session got only the goal, to stay idle but notice messages, and the path of the command line. It found `--wait` in the help, read both messages and started the wait again each time. It made no wrong claim.
+
+**Open, found in the same test: a continued Antigravity session can lose memory.** Two sessions were continued without a window and did their task. When their windows were opened again 3 to 6 minutes later, neither knew of it. A likely cause, not proven, is that Antigravity's shared background server keeps its own copy of the session. Until that is solved, use `--if-closed hold` for Antigravity rather than `continue`. Its timers also outlive the window and can give a closed session turns.

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -10,12 +11,14 @@ import { createAntigravityAdapter } from "./antigravity-adapter.mjs";
 import { builtinAdapter } from "./builtin-adapters.mjs";
 import { encodeProjectDir, locateClaudeSession, readClaudePresence } from "./claude-reader.mjs";
 import { parseArgs } from "./client.mjs";
-import { continuedStatus, createSessionSend, launchArgs, RUN_PREFIX, runFile } from "./closed-session.mjs";
+import { continuedStatus, continuing, createSessionSend, heldLock, launchArgs, RUN_PREFIX, runFile, waitedLately, waitFile } from "./closed-session.mjs";
 import { childEnvironment, continueSession } from "./continue-worker.mjs";
 import { findExecutable } from "./relay-leaf.mjs";
 import { addIndexedSession } from "./fixtures/session-index.mjs";
 import { holdWriter, releaseWriter } from "./fixtures/writer-lock.mjs";
+import { createHeldQueue } from "./held-queue.mjs";
 import { allInstalledAdapters, pickupHeldMessages } from "./installed-readers.mjs";
+import { waitForHeldMessages } from "./wait-held.mjs";
 
 let DatabaseSync;
 try { ({ DatabaseSync } = await import("node:sqlite")); } catch { /* skipped below */ }
@@ -499,4 +502,78 @@ test("an open desktop conversation is found although the command line version le
   const held = { geminiHome, platform: "win32", isLockHeld: file => file.includes(path.join("antigravity", "presence")) };
   assert.equal(readAntigravityPresence(id, held), "open");
   assert.equal(readAntigravityPresence(id, { ...held, isLockHeld: () => false }), "unknown");
+});
+
+test("waiting for a held message ends on a message or on a closed window, and takes nothing", async t => {
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), "relay-wait-"));
+  t.after(() => fs.rmSync(profile, { recursive: true, force: true }));
+  const id = "00000000-0000-4000-8000-0000000000aa";
+  const adapters = looks => [{ kind: "antigravity", closed: { presence: () => looks.length > 1 ? looks.shift() : looks[0] } }];
+  const wait = (looks, more) => waitForHeldMessages({ id, adapter: "antigravity", profile, presenceEvery: 1, pause: async () => {}, adapters: adapters(looks), ...more });
+  assert.equal((await wait(["open", "closed", "open", "closed", "closed"])).cause, "session_closed", "one closed look is not enough");
+  assert.equal((await wait(["unknown"])).cause, "presence_unknown");
+  assert.equal((await wait(["open", "unknown", "closed", "closed"])).cause, "session_closed");
+  assert.equal((await wait(["open", "unknown"])).cause, "presence_unknown", "it doesn't wait forever without knowing");
+  assert.equal((await wait(["open", "closed", "closed", "open"], { presenceEvery: 8 })).cause, "session_closed", "the second look follows right away");
+  assert.equal((await wait(["open"], { adapter: "none" })).cause, "unsupported_adapter");
+  assert.equal((await wait(["open"], { look: async () => ({ ok: false, cause: "invalid_target" }) })).cause, "invalid_target");
+  const held = createHeldQueue({ kind: "antigravity", validId: () => true, capabilities: { legacyHeldSubdir: "antigravity", identify: true, pull: true } }, { profile: () => profile });
+  let rounds = 0;
+  const found = await wait(["open"], { pause: async () => { if (++rounds === 3) assert.ok((await held.submit({ id, adapter: "antigravity" }, "hello")).ok !== false); } });
+  assert.deepEqual([found.ok, found.messages.length, rounds], [true, 1, 3]);
+  assert.equal((await pickupHeldMessages({ adapter: "antigravity", id, profile })).messages.length, 1, "still there to pick up");
+});
+
+test("a session that waited for messages in the last two minutes is not continued", async t => {
+  const f = fixture(t);
+  const wait = await waitForHeldMessages({ id, adapter: "sample", adapters: [f.adapter], profile: f.profile, pause: async () => {}, look: async () => ({ ok: true, messages: [], remaining: 0 }) });
+  assert.equal(wait.cause, "session_closed");
+  const refused = await f.send("continue");
+  assert.deepEqual([refused.cause, refused.dispatch, f.state.started.length], ["closed_unconfirmed", "not_submitted", 0]);
+  // The worker looks again, for a wait that began after the first check.
+  const job = { run: randomUUID(), adapter: "sample", id, cwd: f.cwd, text: "x", args: [], profile: f.profile };
+  const states = [];
+  await continueSession(job, state => states.push(state), { adapters: [f.adapter] });
+  assert.deepEqual(states, ["closed_unconfirmed"]);
+  const old = new Date(Date.now() - 3 * 60 * 1000);
+  fs.utimesSync(waitFile(f.profile, "sample", id), old, old);
+  assert.equal((await f.send("continue")).state, "continuing");
+  await f.state.run;
+});
+
+test("a session that relay is continuing can't start a wait", async t => {
+  const f = fixture(t, { script: "setTimeout(() => {}, 1500)" });
+  assert.equal(waitedLately(f.profile, "sample", id), false);
+  assert.equal((await f.send("continue")).state, "continuing");
+  const wait = await waitForHeldMessages({ id, adapter: "sample", adapters: [f.adapter], profile: f.profile, look: async () => assert.fail("it must not look") });
+  assert.equal(wait.cause, "continuation_running");
+  await f.state.run;
+});
+
+test("a wait keeps its mark fresh to its end, and stays silent while relay continues the session", async t => {
+  const f = fixture(t, { presence: "open" });
+  const old = new Date(Date.now() - 3 * 60 * 1000), file = waitFile(f.profile, "sample", id), lock = heldLock(f.profile, "sample", id);
+  const fresh = [];
+  const looks = [];
+  let round = 0;
+  const found = await waitForHeldMessages({ id, adapter: "sample", adapters: [f.adapter], profile: f.profile,
+    look: async () => { looks.push(round); fresh.push(waitedLately(f.profile, "sample", id)); fs.utimesSync(file, old, old); return { ok: true, messages: round >= 1 ? ["x"] : [], remaining: 0 }; },
+    pause: async () => { round++; if (round === 1) fs.mkdirSync(lock, { recursive: true }); if (round === 4) fs.rmSync(lock, { recursive: true }); } });
+  assert.deepEqual([found.ok, looks, fresh], [true, [0, 4], [true, true]]);
+  assert.equal(waitedLately(f.profile, "sample", id), true, "the end counts too");
+  const ahead = new Date(Date.now() + 60 * 60 * 1000);
+  fs.utimesSync(file, ahead, ahead);
+  assert.equal(waitedLately(f.profile, "sample", id), false, "a corrected clock doesn't block the session");
+});
+
+test("the lock of a dead worker stops counting, and a working one keeps it fresh", async t => {
+  const f = fixture(t, { script: "setTimeout(() => {}, 1500)" });
+  const lock = heldLock(f.profile, "sample", id), old = new Date(Date.now() - 3 * 60 * 1000);
+  const run = continueSession({ run: randomUUID(), adapter: "sample", id, cwd: f.cwd, text: "x", args: [], profile: f.profile }, () => {}, { adapters: [f.adapter], beatMs: 200 });
+  await until(() => continuing(f.profile, "sample", id));
+  fs.utimesSync(lock, old, old);
+  assert.equal(continuing(f.profile, "sample", id), false);
+  await until(() => continuing(f.profile, "sample", id));
+  await run;
+  assert.equal(continuing(f.profile, "sample", id), false);
 });

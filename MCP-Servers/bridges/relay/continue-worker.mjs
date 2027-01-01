@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { BEAT_MS, lockDir, runFile } from "./closed-session.mjs";
+import { BEAT_MS, heldLock, lockDir, runFile, waitedLately } from "./closed-session.mjs";
 import { withWriter } from "./held-queue.mjs";
 import { allInstalledAdapters } from "./installed-readers.mjs";
 import { writeNewPrivateFile } from "./private-file.mjs";
@@ -50,12 +50,16 @@ export async function continueSession({ run, adapter: kind, id, cwd, text, args,
       if (!command) return notify("launcher_unavailable");
       const base = { adapter: kind, id, worker: process.pid, startedAt: new Date(now()).toISOString() };
       await record(profile, run, { ...base, state: "running" });
-      beat = setInterval(() => { const at = new Date(); try { fs.utimesSync(runFile(profile, run), at, at); } catch { /* next time */ } }, beatMs);
+      beat = setInterval(() => {
+        const at = new Date();
+        for (const file of [runFile(profile, run), heldLock(profile, kind, id)]) try { fs.utimesSync(file, at, at); } catch { /* next time */ }
+      }, beatMs);
       prune(path.dirname(runFile(profile, run)), now());
       const withdraw = cause => { fs.rmSync(runFile(profile, run), { force: true }); notify(cause); };
       // Last look, right before the start: the window may have been opened since.
       const presence = adapter.closed.presence(id, options);
       if (presence !== "closed") return withdraw(presence === "running" ? "continuation_running" : "closed_unconfirmed");
+      if (waitedLately(profile, kind, id)) return withdraw("closed_unconfirmed");
       let child;
       try {
         child = launch(command.command, command.args, { cwd, shell: false, windowsHide: true, stdio: ["pipe", "ignore", "pipe"],
