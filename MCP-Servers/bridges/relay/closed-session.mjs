@@ -127,6 +127,8 @@ async function continueInWindow({ adapter, id, text, binding, profile, planned, 
       const presence = adapter.closed.presence(id, closedOptions);
       if (presence !== "closed" || waitedLately(profile, adapter.kind, id)) return { refused: presence === "running" ? "continuation_running" : "closed_unconfirmed" };
       await markWait(profile, adapter.kind, id);
+      // A wait left over from the closed window sees that its session was replaced, even if it slept through all of this.
+      fs.writeFileSync(waitFile(profile, adapter.kind, id), randomUUID());
       const receipt = reserve();
       try { await receipt.reserve(binding, text); } catch { /* sent without a receipt */ }
       const handle = receipt.handle ?? undefined;
@@ -140,7 +142,7 @@ async function continueInWindow({ adapter, id, text, binding, profile, planned, 
       }
       return { state: "unseen", handle };
     }, { waitMs: 1000 });
-  } catch { return stored ? { state: "unseen" } : { refused: entered ? "hold_failed" : "continuation_running" }; }
+  } catch { return stored ? { state: "unseen" } : { refused: !entered && fs.existsSync(heldLock(profile, adapter.kind, id)) ? "continuation_running" : "hold_failed" }; }
 }
 
 // The adapters that hold this exact saved session.

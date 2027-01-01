@@ -484,6 +484,10 @@ test("a window that isn't seen is never opened twice, and its message stays stor
   fs.writeFileSync(path.join(early.profile, ".cross-agent-relay", "continued", "waits"), "no folder");
   const refusal = await early.send();
   assert.deepEqual([refusal.ok, refusal.dispatch, early.log], [false, "not_submitted", []], "a mark that can't be made stops it before anything is stored");
+  const noLock = windowed(t);
+  fs.mkdirSync(path.join(noLock.profile, ".cross-agent-relay", "continued"), { recursive: true });
+  fs.writeFileSync(path.join(noLock.profile, ".cross-agent-relay", "continued", "locks"), "no folder");
+  assert.equal((await noLock.send()).cause, "hold_failed", "no one else is continuing it");
   const lost = windowed(t, { stores: false });
   assert.equal((await lost.send()).cause, "hold_failed");
   assert.deepEqual(lost.log, ["receipt", "held"], "no window without the message");
@@ -624,6 +628,16 @@ test("a wait that relay replaced with a new window never ends on that window's m
     pause: async () => { if (++rounds === 1) fs.mkdirSync(lock, { recursive: true }); if (rounds === 3) fs.rmSync(lock, { recursive: true }); } });
   assert.equal(wait.cause, "session_closed");
   assert.ok(looks > 2);
+});
+
+test("a wait that slept through the whole replacement stays silent too", async t => {
+  const f = windowed(t), old = new Date(Date.now() - 3 * 60 * 1000), file = waitFile(f.profile, "sample", id);
+  let rounds = 0;
+  const wait = await waitForHeldMessages({ id, adapter: "sample", profile: f.profile, presenceEvery: 1,
+    adapters: [{ kind: "sample", closed: { presence: () => rounds < 6 ? "open" : "closed" } }],
+    look: async () => ({ ok: true, messages: f.held, remaining: 0 }),
+    pause: async () => { if (++rounds === 1) { fs.utimesSync(file, old, old); assert.equal((await f.send()).state, "continuing"); } } });
+  assert.deepEqual([f.held.length, wait.cause], [1, "session_closed"]);
 });
 
 test("a session that relay is continuing can't start a wait", async t => {
