@@ -1,10 +1,8 @@
-import fs from "node:fs";
 import os from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
 
-import { continuing, waitFile } from "./closed-session.mjs";
+import { continuing, markWait } from "./closed-session.mjs";
 import { allInstalledAdapters, pickupHeldMessages } from "./installed-readers.mjs";
-import { preparePrivateFile } from "./private-file.mjs";
 
 // For a session that no outside message can wake: run as its background command,
 // this ends when a message is held for it, and the end gives the session a turn.
@@ -19,10 +17,9 @@ export async function waitForHeldMessages({ id, adapter, adapters = allInstalled
   const presence = adapters.find(row => row.kind === adapter)?.closed?.presence;
   const no = (cause, detail) => ({ ok: false, cause, detail });
   if (!presence) return no("unsupported_adapter", `Relay can't tell when a session of adapter "${adapter}" closes, so it doesn't wait for one.`);
-  const file = waitFile(profile, adapter, id);
-  const touch = () => { const at = new Date(); fs.utimesSync(file, at, at); };
+  let touch;
   const lost = () => no("storage_unavailable", "Relay can't keep the record that this session is waiting, so it doesn't wait.");
-  try { try { touch(); } catch { await preparePrivateFile(file); touch(); } } catch { return lost(); }
+  try { touch = await markWait(profile, adapter, id); } catch { return lost(); }
   if (continuing(profile, adapter, id)) return no("continuation_running", "Relay is running this session without a window, and a wait would keep that run from ending. Finish the work and end.");
   try { return await watch(); } finally { try { touch(); } catch { /* the last one still counts */ } }
 

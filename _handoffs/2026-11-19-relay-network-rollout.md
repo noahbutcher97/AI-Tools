@@ -681,4 +681,14 @@ Live at `38d9564`, a Claude recipient answered and stopped, and a Codex recipien
 
 **Operator walkthrough at `d60aa54`: unassisted.** A fresh Antigravity session got only the goal, to stay idle but notice messages, and the path of the command line. It found `--wait` in the help, read both messages and started the wait again each time. It made no wrong claim.
 
-**Open, found in the same test: a continued Antigravity session can lose memory.** Two sessions were continued without a window and did their task. When their windows were opened again 3 to 6 minutes later, neither knew of it. A likely cause, not proven, is that Antigravity's shared background server keeps its own copy of the session. Until that is solved, use `--if-closed hold` for Antigravity rather than `continue`. Its timers also outlive the window and can give a closed session turns.
+**Open, found in the same test: a continued Antigravity session can lose memory.** Two sessions were continued without a window and did their task. When their windows were opened again 3 to 6 minutes later, neither knew of it. A likely cause, not proven, is that Antigravity's shared background server keeps its own copy of the session. Solved by the change below. Its timers also outlive the window and can give a closed session turns.
+
+### A closed Antigravity session is continued in a minimized window
+
+**Why.** Run without a window, it does the work and then forgets it (above). Opened again in an ordinary minimized window, both test sessions kept what they had done, in two of two.
+
+**Change.** For a provider whose adapter has `closed.window`, `--if-closed continue` stores the message, opens the session in its own minimized console without taking the focus, and waits up to 45 seconds to see it open. The window's first prompt holds no message text, only the `relay pickup` command that fetches it. The run without a window is gone for Antigravity. Windows only, and only from a signed-in desktop: from an SSH session or a service the result is `no_desktop` and the message stays stored. The window stays open afterwards, so the session can start `relay pickup --wait` in it.
+
+**Never two windows.** The sender holds the session's lock until the window is seen and marks the session for two minutes, so a second send is refused (`closed_unconfirmed`) while a slow window may still open.
+
+**Limits.** Permissions come from the machine's own settings, so a session may stop at a prompt in a window that nobody is looking at.

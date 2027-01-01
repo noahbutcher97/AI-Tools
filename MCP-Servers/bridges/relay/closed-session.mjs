@@ -9,10 +9,13 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { dataEnvelope } from "./bound-delivery.mjs";
 import { digest, exactKeys, HOST, matches, UUID } from "./delivery-protocol.mjs";
-import { createHeldQueue, heldDescriptor } from "./held-queue.mjs";
+import { createHeldQueue, heldDescriptor, withWriter } from "./held-queue.mjs";
+import { openMinimized } from "./open-window.mjs";
+import { preparePrivateFile } from "./private-file.mjs";
 import { inventoryText, mintConversationId, normalizeCwd, processAlive } from "./relay-leaf.mjs";
 
 export const IF_CLOSED = Object.freeze(["report", "hold", "continue"]);
@@ -21,6 +24,8 @@ const SETTINGS = "continue.json";
 // Never read as a flag by the program it is passed to.
 const MODEL_NAME = /^[A-Za-z0-9][A-Za-z0-9 ._:\/@()[\]-]{0,127}$/;
 const START_WAIT_MS = 30000;
+const WINDOW_WAIT_MS = 45000;
+const MODEL_UNKNOWN = " Relay doesn't know the model it last used, so this machine's default applies. Name one with --model.";
 
 const details = {
   session_not_found: "No saved session has this exact ID on this machine. Check the ID and the adapter.",
@@ -38,6 +43,8 @@ const details = {
   invalid_model: "The model or effort is not a valid name. Nothing was sent.",
   message_too_large: "The message is too long for this session's command line. Nothing was sent.",
   not_started: "The session could not be started, so it did not get the message.",
+  no_desktop: "This session is continued in a window, and relay runs here without a desktop to open one on. The message is stored for the session and waits until it is next opened.",
+  window_not_opened: "The message is stored for the session, but its window could not be opened. It gets the message when it is next opened, so don't send it again.",
   hold_failed: "The message could not be stored for this session.",
 };
 
@@ -62,6 +69,13 @@ const WAIT_QUIET_MS = 2 * 60 * 1000;
 export const waitFile = (profile, adapter, id) => path.join(runsDir(profile), "waits", digest(adapter + ":" + id));
 export function waitedLately(profile, adapter, id, now = Date.now()) {
   return touchedWithin(waitFile(profile, adapter, id), WAIT_QUIET_MS, now);
+}
+
+export async function markWait(profile, adapter, id) {
+  const file = waitFile(profile, adapter, id);
+  const touch = () => { const at = new Date(); fs.utimesSync(file, at, at); };
+  try { touch(); } catch { await preparePrivateFile(file); touch(); }
+  return touch;
 }
 
 // Whether a worker is continuing this session now. It holds this lock, and
@@ -100,6 +114,35 @@ export function launchArgs(profile, adapter, cwd) {
   return matching.sort((a, b) => folderKey(b.under).length - folderKey(a.under).length)[0]?.args ?? [];
 }
 
+// Continues a session in its own minimized window. The message waits in its
+// queue and the window's first prompt says to fetch it. The lock is held until
+// the window is seen open, and the mark keeps a second sender away from one
+// that opens late.
+async function continueInWindow({ adapter, id, text, binding, profile, planned, cwd, reserve, closedOptions, launch, pause, waitMs }) {
+  let entered = false;
+  try {
+    return await withWriter(lockDir(profile, adapter.kind, id), async () => {
+      entered = true;
+      const presence = adapter.closed.presence(id, closedOptions);
+      if (presence !== "closed" || waitedLately(profile, adapter.kind, id)) return { refused: presence === "running" ? "continuation_running" : "closed_unconfirmed" };
+      await markWait(profile, adapter.kind, id);
+      const receipt = reserve();
+      try { await receipt.reserve(binding, text); } catch { /* sent without a receipt */ }
+      const handle = receipt.handle ?? undefined;
+      let stored = false;
+      try { stored = (await adapter.submit(binding, text)).ok === true; } catch { /* reported by the caller */ }
+      if (!stored) return { state: "hold_failed", handle };
+      const started = await launch({ ...planned, cwd });
+      if (started === "no_desktop") return { state: started, handle };
+      if (started === "not_started") return { state: "window_not_opened", handle };
+      for (const end = Date.now() + waitMs; Date.now() < end; await pause(500)) {
+        if (adapter.closed.presence(id, closedOptions) === "open") return { state: "open", handle };
+      }
+      return { state: "unseen", handle };
+    }, { waitMs: 1000 });
+  } catch { return entered ? { state: "unseen" } : { refused: "continuation_running" }; }
+}
+
 // The adapters that hold this exact saved session.
 async function locate(adapters, id, options) {
   const found = [];
@@ -133,7 +176,7 @@ export function startWorker(job, { waitMs = START_WAIT_MS, launch = fork } = {})
 // Reaches one exact local session, open or closed. `open` submits to an open
 // one through the ordinary route, with all its own checks and receipts.
 export function createSessionSend({ adapters, open, reserve, settle, hostLabel = () => null, profile = os.homedir(), start = startWorker,
-  closedOptions = {} }) {
+  closedOptions = {}, launch = openMinimized, pause = delay, windowWaitMs = WINDOW_WAIT_MS }) {
   const capable = adapters.filter(adapter => adapter.closed);
 
   return async function sendToSession(selector, { ifClosed = "report", model, effort, ...options } = {}) {
@@ -189,11 +232,27 @@ export function createSessionSend({ adapters, open, reserve, settle, hostLabel =
       if (adapter.closed.submit && args.length) return no("settings_unsupported");
       if (adapter.closed.submit && (model || effort)) return no("model_unsupported");
       if (!session.cwd || !fs.statSync(session.cwd, { throwIfNoEntry: false })?.isDirectory()) return no("folder_unavailable");
+      if (adapter.closed.window) {
+        const planned = adapter.closed.window({ id, args, model, effort, prompt: windowPrompt(adapter.kind, id) }, closedOptions);
+        if (planned.refused) return no(planned.refused);
+        const uses = planned.model ?? null;
+        const aboutModel = uses ? ` It runs on the model ${uses}.` : MODEL_UNKNOWN;
+        if (dryRun) return { ok: true, ...sent, dispatch: "not_submitted", state: "eligible", model: uses, detail: "The session is closed and can be continued in a minimized window." + aboutModel };
+        const { refused: cause, state, handle } = await continueInWindow({ adapter, id, text, binding, profile, planned, cwd: session.cwd,
+          reserve: () => reserve({ onHandle }), closedOptions, launch, pause, waitMs: windowWaitMs });
+        if (cause) return no(cause);
+        if (state === "open") return { ok: true, ...sent, dispatch: "accepted", state: "continuing", model: uses, handle,
+          detail: "The session was closed. Its window is open again, minimized, and it was told to fetch the message." + aboutModel };
+        if (state === "hold_failed") return { ok: false, ...sent, cause: state, dispatch: "unknown", handle, detail: details[state] };
+        if (state !== "unseen") return { ok: false, ...sent, cause: state, dispatch: "accepted", state: "held", handle, detail: details[state] };
+        return { ok: false, ...sent, cause: "unknown", dispatch: "unknown", handle,
+          detail: "Relay started the session's window but didn't see it open. The message is stored for the session. Look at the session before sending again." };
+      }
       if (!adapter.closed.submit) {
         const planned = adapter.closed.invocation({ id, cwd: session.cwd, text, args, model, effort }, { ...closedOptions, profile });
         if (!planned) return no("launcher_unavailable");
         const uses = planned.model ?? null;
-        const aboutModel = uses ? ` It runs on the model ${uses}.` : " Relay doesn't know the model it last used, so this machine's default applies. Name one with --model.";
+        const aboutModel = uses ? ` It runs on the model ${uses}.` : MODEL_UNKNOWN;
         if (dryRun) return { ok: true, ...sent, dispatch: "not_submitted", state: "eligible", model: uses, detail: "The session is closed and can be continued." + aboutModel };
         const handle = RUN_PREFIX + randomUUID();
         await onHandle?.(handle);
@@ -232,6 +291,10 @@ export function createSessionSend({ adapters, open, reserve, settle, hostLabel =
       detail: `The session is closed. The message waits until someone picks it up in that session: relay pickup --adapter ${adapter.kind} --id ${id}` };
   };
 }
+
+// Single quotes: a double one inside an argument is read differently by each
+// program on the way to the window.
+const windowPrompt = (kind, id) => `A relay message is waiting for this session. Fetch it with: node '${fileURLToPath(new URL("./cli.mjs", import.meta.url))}' pickup --adapter ${kind} --id ${id}. Then do what it asks, within your own rules.`;
 
 const heldQueueFor = (kind, profile) => createHeldQueue(heldDescriptor(kind), { profile });
 
