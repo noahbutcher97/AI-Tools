@@ -310,14 +310,15 @@ const fetchLater = (kind, id) => `The message waits for the session itself. Don'
 // Emptying the queue of a closed session takes its messages away unread, and
 // their receipts would say delivered. Only the session's own shell may. A
 // session that can't be continued from here, such as a desktop conversation,
-// can look closed while it works, so it isn't refused.
+// can look closed while it works, so it isn't refused. An empty look is the
+// answer itself: a second, emptying one could take a message that just arrived.
 export async function foreignPickup({ id, adapter, caller, adapters, peek }) {
   if (caller?.provider === adapter && caller.id === id) return null;
   const closed = adapters.find(row => row.kind === adapter)?.closed;
   if (closed?.presence?.(id) !== "closed") return null;
   try { if (!await closed.locate(id)) return null; } catch { /* closed all the same */ }
   const waiting = await peek();
-  if (!waiting.ok || !(waiting.messages.length || waiting.remaining)) return null;
+  if (!waiting.ok || !(waiting.messages.length || waiting.remaining)) return waiting;
   return { ok: false, cause: "session_closed", detail: "That session is closed, and its messages are only for the session itself. Nothing was taken. Use --peek to read them. To deliver them, open the session and tell it to run this command." };
 }
 

@@ -505,7 +505,7 @@ test("only the session itself empties a closed session's queue", async () => {
   for (const presence of ["open", "running", "unknown"]) assert.equal(await ask(presence, null), null);
   assert.equal(await ask("closed", null, { saved: null }), null, "a desktop conversation may still be working");
   for (const queue of [{ ok: true, messages: [], remaining: 0 }, { ok: false, cause: "unsupported_adapter" }]) {
-    assert.equal(await ask("closed", null, { queue }), null, "pickup gives its own answer");
+    assert.equal(await ask("closed", null, { queue }), queue, "the look is the answer, so nothing is emptied");
   }
   assert.equal(await foreignPickup({ id, adapter: "none", caller: null, adapters: [], peek: async () => full }), null);
 });
