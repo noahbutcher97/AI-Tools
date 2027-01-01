@@ -653,4 +653,8 @@ Live at `38d9564`, a Claude recipient answered and stopped, and a Codex recipien
 
 **Live on Windows, `d960c2e`.** A Claude Code session kept its model, and an Antigravity session kept the one named with `--model` and `--effort`. A Codex thread started with `workspace-write` came back with full access, which the refusal above now prevents. In 87 threads compared, the index matched the newest turn on full or restricted access. A finished Codex thread read as open for about one minute, then as closed. Whether a Claude Code session keeps its effort is not known; a sender can name it.
 
-**Pending.** A live Windows check of the refusal, and the operator walkthrough.
+**Live on Windows, `5b4a72d`.** A closed `workspace-write` Codex thread was refused as `permissions_not_kept`; its queue, index row and transcript were unchanged. Hold was accepted, and the thread took no turn in the three minutes watched. A full-access thread was continued and kept its access, model and effort.
+
+**Operator walkthrough, `5b4a72d`.** Recovery passed. First use ended `blocked` in three of three runs, with nothing sent: the operator typed `ping --host desk-b --id <id>`, which the practice terminal can't route. This is the gap recorded on 2026-12-07 and still deferred, so first use remains unproven on this revision.
+
+**Known limits.** There is no pickup for a message held for Codex, so one that is no longer wanted stays queued until its thread is next opened.
