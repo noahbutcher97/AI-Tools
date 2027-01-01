@@ -2,10 +2,10 @@
 // and append-only arrival proof. Open Antigravity windows do not observe turns
 // written out-of-band, so messages for live conversations are held per
 // conversation ID and drained by `relay pickup` (from a hook or scheduled check).
-import { isHeld } from "./relay-leaf.mjs";
+import { findExecutable, isHeld } from "./relay-leaf.mjs";
 import os from "node:os";
 import path from "node:path";
-import { createAntigravityReader, ROOTS } from "./antigravity-reader.mjs";
+import { createAntigravityReader, locateAntigravityConversation, readAntigravityPresence, ROOTS } from "./antigravity-reader.mjs";
 import { createHeldQueue, pickupHeldMessages as pickup } from "./held-queue.mjs";
 import { matches, UUID } from "./delivery-protocol.mjs";
 
@@ -49,6 +49,18 @@ export function createAntigravityAdapter({
   return {
     ...descriptor,
     ...queue,
+    closed: Object.freeze({
+      locate: (id, options) => locateAntigravityConversation(id, { geminiHome: getGeminiHome(), ...(openDb && { openDb }), ...options }),
+      presence: (id, options) => readAntigravityPresence(id, { geminiHome: getGeminiHome(), platform, ...options }),
+      identityEnv: ["ANTIGRAVITY_CONVERSATION_ID"],
+      // It has no stdin prompt, so the text is an argument and bounded by the
+      // Windows command line. Permissions come only from this machine's settings.
+      maxEnvelopeChars: Math.floor((32767 - 2048) / 2),
+      invocation({ id, text, args = [] }, options = {}) {
+        const command = findExecutable("agy", options);
+        return command && { command, args: [...args, "--conversation", id, "-p", text], stdin: "" };
+      },
+    }),
     identify(env) {
       return { id: env.ANTIGRAVITY_CONVERSATION_ID };
     },

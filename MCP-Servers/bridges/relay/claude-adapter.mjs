@@ -2,9 +2,10 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { runProvider } from "./provider-process.mjs";
-import { buildRelayEnvelopeWithVia, GENERIC_SEND_CAUSES as SEND_CAUSES, normalizeCapabilities, reserveReceipt } from "./relay-leaf.mjs";
+import { buildRelayEnvelopeWithVia, findExecutable, GENERIC_SEND_CAUSES as SEND_CAUSES, normalizeCapabilities, reserveReceipt } from "./relay-leaf.mjs";
 import {
-  claudeProof, defaultClaudeSessionsDir, readClaudeTargets, readClaudePermissionClass, resolveClaudeReference,
+  claudeProof, defaultClaudeSessionsDir, locateClaudeSession, readClaudePermissionMode, readClaudePresence, readClaudeTargets,
+  readClaudePermissionClass, resolveClaudeReference,
 } from "./claude-reader.mjs";
 
 const delegateTransport = Object.freeze({
@@ -292,11 +293,29 @@ async function deliverLegacy(ctx) {
     Object.hasOwn(DELEGATE_PERMISSION_MODES, permissionClass ?? "") ? permissionClass : "bypass");
 }
 
+// Continuing a closed session without a window. It keeps the permission mode
+// the session last recorded, unless this machine's own settings name one.
+const PERMISSION_FLAGS = ["--permission-mode", "--dangerously-skip-permissions"];
+const closed = Object.freeze({
+  locate: locateClaudeSession,
+  presence: readClaudePresence,
+  identityEnv: ["CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_ENTRYPOINT"],
+  invocation({ id, cwd, text, args = [] }, options = {}) {
+    const command = findExecutable("claude", options);
+    if (!command) return null;
+    let mode = null;
+    try { mode = readClaudePermissionMode({ id, cwd }, options); } catch { /* the provider's default applies */ }
+    const own = args.some(arg => PERMISSION_FLAGS.includes(arg.split("=")[0])) || !mode ? [] : ["--permission-mode", mode];
+    return { command, args: ["-p", "--resume", id, ...own, ...args], stdin: text };
+  },
+});
+
 export function createClaudeAdapter() {
   return Object.freeze({
     kind: "claude",
     capabilities,
     proof: claudeProof,
+    closed,
     identify(env) {
       return { id: env.CLAUDE_CODE_SESSION_ID };
     },

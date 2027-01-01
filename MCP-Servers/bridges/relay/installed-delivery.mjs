@@ -1,10 +1,11 @@
 import os from "node:os";
-import { builtinAdapter } from "./builtin-adapters.mjs";
+import { builtinAdapter, builtinAdapters } from "./builtin-adapters.mjs";
 import { createBoundDelivery } from "./bound-delivery.mjs";
+import { createSessionSend } from "./closed-session.mjs";
 import { sendMessage } from "./client.mjs";
 import { installedReaders } from "./installed-readers.mjs";
 import { normalizeCapabilities } from "./relay-leaf.mjs";
-import { permitsLocalProof, resolveLocalAddress, resolveLocalAlias } from "./local-address.mjs";
+import { localHostLabel, permitsLocalProof, resolveLocalAddress, resolveLocalAlias } from "./local-address.mjs";
 import { localPing, localStatus, pingBound as probe, receiptReserver, waitForReceipt } from "./local-ping.mjs";
 
 function refused(result) {
@@ -37,7 +38,7 @@ function legacyGuard(resolve, resolveAlias, selector, initial) {
 // and message fields only. Status uses the same proof readers in a fresh process.
 export function createInstalledDelivery({ resolve = resolveLocalAddress, resolveAlias = resolve === resolveLocalAddress ? resolveLocalAlias : null,
   checkProofBinding = permitsLocalProof, adapters = installedReaders,
-  sendLegacy = sendMessage, pingLegacy = localPing, profile = os.homedir(), receiptWaitMs = 2000 } = {}) {
+  sendLegacy = sendMessage, pingLegacy = localPing, profile = os.homedir(), receiptWaitMs = 2000, sessionOptions = {} } = {}) {
   const sendBound = createBoundDelivery({ resolve, adapters });
   const proofAdapters = new Map(adapters.filter(adapter => adapter.proof).map(adapter => [adapter.kind, adapter.proof]));
   const proofDetail = kind => normalizeCapabilities(adapters.find(adapter => adapter.kind === kind)).proofDetail;
@@ -98,7 +99,12 @@ export function createInstalledDelivery({ resolve = resolveLocalAddress, resolve
     return pingBound(selector, { ...options, expectedBinding: initial.target });
   }
 
-  return { sendBound, sendExact, pingBound, status, sendLocal, pingLocal };
+  const sendSession = createSessionSend({ adapters: [...builtinAdapters, ...adapters], profile, hostLabel: localHostLabel, ...sessionOptions,
+    open: ({ id, host }, options) => sendLocal({ ...options, to: id }, host),
+    reserve: ({ onHandle }) => receiptReserver({ profile, proofAdapters, checkProofBinding, onHandle }),
+    settle: withArrival });
+
+  return { sendBound, sendExact, pingBound, status, sendLocal, pingLocal, sendSession };
 }
 
-export const { sendBound, sendExact, pingBound, status: localReceiptStatus, sendLocal, pingLocal } = createInstalledDelivery();
+export const { sendBound, sendExact, pingBound, status: localReceiptStatus, sendLocal, pingLocal, sendSession } = createInstalledDelivery();

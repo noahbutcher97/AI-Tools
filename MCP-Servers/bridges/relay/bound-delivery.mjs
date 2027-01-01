@@ -31,7 +31,7 @@ function escapeJsonLine(line) {
   });
 }
 
-function dataEnvelope(binding, { message, kind, conversation, messageId, inReplyTo, identity, origin,
+export function dataEnvelope(binding, { message, kind, conversation, messageId, inReplyTo, identity, origin,
   originTarget, reference, openedNew = false }) {
   const from = { id: identity?.id ?? origin ?? null, provider: identity?.provider ?? originTarget?.kind ?? null,
     verified: Boolean(identity?.id), channel: identity?.channel ?? null, host: identity?.host };

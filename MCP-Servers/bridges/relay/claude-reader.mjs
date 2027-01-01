@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { matches, UUID, digest } from "./delivery-protocol.mjs";
-import { inventoryText, isThreadId, MAX_INPUT, pinnedFile } from "./relay-leaf.mjs";
+import { inventoryText, isThreadId, MAX_INPUT, pinnedFile, processAlive } from "./relay-leaf.mjs";
 
 export function defaultClaudeSessionsDir() {
   return path.join(os.homedir(), ".claude", "sessions");
@@ -113,6 +113,11 @@ export function permissionClassOf(mode) {
 }
 
 export function readClaudePermissionClass(target, options = {}) {
+  return permissionClassOf(readClaudePermissionMode(target, options));
+}
+
+// The mode itself, or null when the transcript records none.
+export function readClaudePermissionMode(target, options = {}) {
   if (!isThreadId(target?.id) || !target.cwd) return null;
   const folder = encodeProjectDir(target.cwd);
   if (!folder) return null;
@@ -140,7 +145,7 @@ export function readClaudePermissionClass(target, options = {}) {
         if (!overlong && hi - lo <= MODE_RECORD_MAX && buf.subarray(lo, hi).includes(MODE_MARK)) {
           let record;
           try { record = JSON.parse(buf.toString("utf8", lo, hi)); } catch { record = null; }
-          if (record?.type === "permission-mode" && record.sessionId === target.id) return permissionClassOf(record.permissionMode);
+          if (record?.type === "permission-mode" && record.sessionId === target.id) return permissionClassOf(record.permissionMode) ? record.permissionMode : null;
         }
         overlong = false;
         if (newline === -1) break;
@@ -151,6 +156,56 @@ export function readClaudePermissionClass(target, options = {}) {
     }
     return null;
   } finally { fs.closeSync(fd); }
+}
+
+// Whether a session is running, from the process behind its registry entry.
+// The entry outlives a window that was closed or killed, so the file alone
+// proves nothing. Anything that can't be read for a live process is unknown:
+// continuing a session whose window is open splits its history.
+export function readClaudePresence(id, {
+  claudeSessionsDir = defaultClaudeSessionsDir(), alive = processAlive, bootTimeMs = Date.now() - os.uptime() * 1000,
+} = {}) {
+  let entries;
+  try { entries = fs.readdirSync(claudeSessionsDir); } catch { return "unknown"; }
+  let presence = "closed";
+  for (const entry of entries) {
+    if (!entry.endsWith(".json")) continue;
+    let session = null;
+    try { session = JSON.parse(fs.readFileSync(path.join(claudeSessionsDir, entry), "utf8")); } catch { /* judged by its process */ }
+    const pid = Number(session?.pid ?? entry.slice(0, -".json".length));
+    // A process started before this boot is gone, whatever holds its number now.
+    const live = Number.isSafeInteger(pid) && pid > 0
+      ? !(Number.isFinite(session?.startedAt) && session.startedAt < bootTimeMs) && alive(pid) : true;
+    if (!live) continue;
+    if (!session?.sessionId) { if (presence === "closed") presence = "unknown"; continue; }
+    if (session.sessionId !== id) continue;
+    if (session.entrypoint !== "sdk-cli") return "open";
+    presence = "running";
+  }
+  return presence;
+}
+
+// The saved session and the folder it must be continued in, or null.
+export async function locateClaudeSession(id, options = {}) {
+  const root = projectsDir(options);
+  let folders;
+  try { folders = fs.readdirSync(root); } catch (err) { if (err.code === "ENOENT") return null; throw err; }
+  const found = folders.filter(folder => fs.existsSync(path.join(root, folder, id + ".jsonl")));
+  if (!found.length) return null;
+  if (found.length > 1) return { cwd: null };
+  const { createInterface } = await import("node:readline");
+  const stream = fs.createReadStream(path.join(root, found[0], id + ".jsonl"), { encoding: "utf8" });
+  const lines = createInterface({ input: stream, crlfDelay: Infinity });
+  try {
+    for await (const line of lines) {
+      if (!line.includes('"cwd"')) continue;
+      let record;
+      try { record = JSON.parse(line); } catch { continue; }
+      // A session can change folder, but its transcript stays where it began.
+      if (record?.sessionId === id && typeof record.cwd === "string" && encodeProjectDir(record.cwd) === found[0]) return { cwd: record.cwd };
+    }
+  } finally { lines.close(); stream.destroy(); }
+  return { cwd: null };
 }
 
 export async function resolveClaudeReference(target, options, re, limit) {

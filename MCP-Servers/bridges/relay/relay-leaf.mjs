@@ -332,6 +332,23 @@ export function normalizeCapabilities(adapter = {}) {
   });
 }
 
+// Whether a process exists. Access denied means it exists under another account.
+export function processAlive(pid) {
+  try { process.kill(pid, 0); return true; } catch (err) { return err.code !== "ESRCH"; }
+}
+
+// First shell-free executable of these names on PATH. A batch or script wrapper
+// is not returned: it would put the message through a shell's quoting.
+export function findExecutable(name, { platform = process.platform, pathValue = process.env.PATH || "" } = {}) {
+  const windows = platform === "win32";
+  for (const dir of pathValue.split(windows ? ";" : ":")) {
+    if (!dir) continue;
+    const file = path.join(dir, windows ? name + ".exe" : name);
+    if (fs.existsSync(file)) return file;
+  }
+  return null;
+}
+
 // libuv's UV_FS_O_EXLOCK: open with no sharing. It fails while anyone else has
 // the file open and writes nothing.
 const NO_SHARING = 0x10000000;

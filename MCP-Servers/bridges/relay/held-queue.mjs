@@ -75,7 +75,7 @@ async function ensurePrivateDir(dir) {
 // Serialize quota checks, orphan recovery and ack retries across local processes.
 // Publish a nonempty directory by rename. Only the unique owner token can
 // release it, including when a later caller recovers a dead owner's lock.
-async function withWriter(root, work) {
+export async function withWriter(root, work, { waitMs = 15000 } = {}) {
   if (!fs.existsSync(root)) await ensurePrivateDir(root);
   const lock = path.join(root, ".writer");
   const token = process.pid + "-" + randomUUID();
@@ -87,7 +87,7 @@ async function withWriter(root, work) {
     const fd = fs.openSync(path.join(candidate, token), "wx", 0o600);
     created = true;
     fs.closeSync(fd);
-    const deadline = performance.now() + 15000;
+    const deadline = performance.now() + waitMs;
     for (;;) {
       try {
         fs.renameSync(candidate, lock);
@@ -287,6 +287,9 @@ function admission(box, bytes, now) {
 function touch(box, time) {
   if (box.limited) fs.utimesSync(box.dir, new Date(time), new Date(time));
 }
+
+// The queue of a provider that has none of its own, keyed by exact session ID.
+export const heldDescriptor = kind => ({ kind, validId: id => matches(UUID, id), capabilities: { identify: true, pull: true } });
 
 export function createHeldQueue(adapter, { profile = os.homedir, now = Date.now } = {}) {
   const home = () => typeof profile === "function" ? profile() : profile;

@@ -205,7 +205,7 @@ export async function resolveReference(options = {}) {
 // ignored: a mistyped --scope that silently fell back to the caller's own
 // workspace would report an empty machine and look like a broken relay.
 const COMMANDS = new Set(["list", "resolve", "send", "ping", "doctor", "run", "watch", "pickup", "collect"]);
-const VALUE_FLAGS = new Set(["--scope", "--cwd", "--message", "--from", "--re", "--conversation", "--kind", "--in-reply-to"]);
+const VALUE_FLAGS = new Set(["--scope", "--cwd", "--message", "--from", "--re", "--conversation", "--kind", "--in-reply-to", "--if-closed"]);
 const BOOLEAN_FLAGS = new Set(["--json", "--dry-run", "--via-delegate"]);
 
 function readSelectorOption(token, args, selector) {
@@ -380,6 +380,10 @@ export function parseArgs(argv = []) {
         throw new Error(`kind must be "request", "reply" or "notice", got "${value}"`);
       }
       options.kind = value;
+    } else if (flag === "--if-closed") {
+      if (!["report", "hold", "continue"].includes(value)) throw new Error(`--if-closed must be "report", "hold" or "continue", got "${value}"`);
+      if (command !== "send") throw new Error("--if-closed is an option of send");
+      options.ifClosed = value;
     } else if (flag === "--from") {
       // A claim, not a fact: relay cannot authenticate its caller, and the
       // delegate destroys transport identity anyway. Stamped as unverified.
@@ -398,6 +402,8 @@ export function parseArgs(argv = []) {
     if (repeatedFlag) throw new Error(`duplicate option ${repeatedFlag}`);
     options.selector = selector;
   }
+  if (options.ifClosed && !options.selector) throw new Error("--if-closed needs the exact session: use --id LITERAL");
+  if (options.ifClosed && options.re) throw new Error("--re can't be combined with --if-closed");
   if (command === "send" && !options.to && !options.selector) throw new Error("send needs a target. See relay send --help.");
   if (command === "ping" && ([options.allHosts, options.statusHandle, options.to, options.selector].filter(Boolean).length !== 1 ||
       options.requestId && !options.selector ||

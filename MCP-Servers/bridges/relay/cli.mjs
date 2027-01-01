@@ -40,6 +40,8 @@ const help = `Usage: relay <command> [options]
                                Look up an exact session ID locally or on one enrolled host
   send <target> --message TEXT Send a notice; --dry-run previews the destination
   send --id LITERAL            Send to an exact local or remote session (see send --help)
+  send --id LITERAL --if-closed continue
+                               Reach a local session even if it is closed (also hold, report)
   ping <target>                Wake the session once and check for delivery
   ping --id LITERAL            Probe an exact local or remote session (see ping --help)
   ping --status <receipt>      Check a send's or probe's receipt without waking the session again
@@ -79,6 +81,16 @@ const sendHelp = `Usage: relay send <target> | --id LITERAL [--adapter KEY] [--h
   If recovery is unavailable, stdout includes unsavedMessage. Keep that output private.
   If the write is uncertain, check the reported file and any receipt before retrying.
   --request-id UUID reuses a remote request. Keep the original receipt for status.
+
+  --if-closed CHOICE reaches one exact session (--id) whether it is open or closed.
+  It works on the machine the session is on. An open session gets the message as
+  usual; some open sessions also need --via-delegate. For a closed one:
+    report    send nothing and say that it is closed
+    hold      store the message until the session is next opened or picks it up
+    continue  run the session without a window, in its own folder, on this message
+  Relay continues a session only once its process is confirmed gone. What an
+  unattended session may do is set by the machine's owner, never by a sender, in
+  ~/.cross-agent-relay/continue.json. Its receipt reports the end of the run.
 
 ${literalTargetHelp}`;
 
@@ -349,7 +361,8 @@ async function runSend(options) {
     inReplyTo: options.inReplyTo,
   };
   const result = options.selector
-    ? await addressedEffect("send", options.selector, { ...sendOptions, requestId: options.requestId, onHandle: printReceipt })
+    ? await addressedEffect("send", options.selector, { ...sendOptions, requestId: options.requestId, onHandle: printReceipt,
+      ...(options.ifClosed && { ifClosed: options.ifClosed }) })
     : await sendAddressed({ ...sendOptions, to: options.to, requestId: options.requestId }, { onHandle: printReceipt });
 
   if (options.json) {

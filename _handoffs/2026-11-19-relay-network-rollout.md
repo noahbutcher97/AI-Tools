@@ -621,3 +621,21 @@ Live at `38d9564`, a Claude recipient answered and stopped, and a Codex recipien
 **Evidence.** The hold notice and the attachment record were read from real transcripts of 2.1.354. The relay suite ran on Linux: 658 tests, 634 passed, 24 skipped, none failed. The proof and send receipt tests also passed on Windows.
 
 **Unexercised.** No held send was run live against this code. Also unexercised: the full suite on Windows, the SSH peer route, and the operator walkthrough for the new wording. A hold that happens after the two-second wait shows only in a later `ping --status`.
+
+## 2027-01-01: Reach a session whose window is closed
+
+**Problem.** Relay could only reach an open session. Every provider can continue a saved session without a window, so a sender had to know each provider's own command, and nothing stopped them from continuing a session that was still open.
+
+**Change.** `relay send --id <session> --if-closed report|hold|continue`, and `if_closed` on the MCP send tool.
+- An open session gets the message through the ordinary route, whatever the choice.
+- `report` says that the session is closed and sends nothing. `hold` leaves the message for the session. `continue` runs the session without a window, with the message as its prompt.
+- A continued Claude Code or Antigravity session runs in a detached worker, so the command returns once it has started. Its receipt (`continued.<id>`) reads pending, delivered, failed or unknown through `relay ping --status`. Codex continues its thread through its own local daemon and keeps its ordinary receipt.
+- A Claude Code session keeps the permission mode recorded in its transcript. The machine's owner can set launch arguments per provider and folder in `~/.cross-agent-relay/continue.json`. A sender can't pass any.
+
+**Built-in limit.** A session is continued only after its process is confirmed gone, checked again right before the start and with one continuation per session at a time. Live trials had shown why: continuing an open Claude Code session split its history and lost work, and an open Antigravity window did not show what the second process did. When relay can't tell, it refuses. No option lifts this. When to use each choice is left to the workspace's own rules.
+
+**Limits.** Only a session on the same machine can be continued. A window opened in the moment between the last check and the provider's start is not detected.
+
+**Evidence.** Relay suite on Linux: 698 tests, 673 passed, 25 skipped, none failed. It includes a run of the command line against a stand-in program that outlives the command.
+
+**Pending.** Live runs of all three providers on Windows, the full suite on Windows and the operator walkthrough.

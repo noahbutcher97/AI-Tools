@@ -273,6 +273,32 @@ export async function threadIsInStore(codexHome, id, openDb) {
   }
 }
 
+// Whether a thread is loaded somewhere, from its writer lock. Codex keeps the
+// lock files of closed threads, so only a held lock counts.
+export function readCodexPresence(id, { codexHome = defaultCodexHome(), platform = process.platform, isLockHeld = isHeld } = {}) {
+  const lock = path.join(codexHome, "thread-writer-locks", id + ".lock");
+  try {
+    if (!fs.existsSync(path.dirname(lock))) return "unknown";
+    return (platform === "win32" ? isLockHeld(lock) : fs.existsSync(lock)) ? "open" : "closed";
+  } catch { return "unknown"; }
+}
+
+// A saved thread that a person's session may receive messages in, or null. The
+// same provenance rule as for an open thread: never one of Codex's subagents.
+export async function locateCodexThread(id, { codexHome = defaultCodexHome(), openDb = defaultOpenDb,
+  registeredThreadsFile = defaultRegisteredThreadsFile() } = {}) {
+  const warnings = [];
+  const index = await readThreadIndex(codexHome, openDb, warnings);
+  if (!index) {
+    if (warnings.length) throw new Error("thread index unreadable");
+    return null;
+  }
+  const row = index.get(id.toLowerCase());
+  if (!row?.rolloutPath) return null;
+  const vouched = !row.threadSource && readRegisteredThreads(registeredThreadsFile, warnings).ids.has(id) && await isCliThread(codexHome, id, openDb);
+  return { cwd: row.cwd, ...(row.threadSource !== "user" && !vouched && { refused: "Codex doesn't classify this thread as a person's session, so relay won't continue it." }) };
+}
+
 export function openStore(codexHome, openDb) {
   const file = path.join(codexHome, "thread_history_1.sqlite");
   if (!fs.existsSync(file)) throw new Error(`thread store not found at ${file}`);

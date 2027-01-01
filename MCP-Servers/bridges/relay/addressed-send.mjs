@@ -1,4 +1,5 @@
 import { localReceiptStatus, pingLocal, sendLocal } from "./installed-delivery.mjs";
+import { continuedStatus, RUN_PREFIX } from "./closed-session.mjs";
 import { boundRemoteStatus } from "./addressed-effect.mjs";
 import { activePeers, peerEffect } from "./ssh-peers.mjs";
 import { heldOutboundStatus, holdOutbound, isPeerHeldHandle } from "./peer-collect.mjs";
@@ -114,7 +115,7 @@ const qualify = (host, result) => typeof result?.handle === "string" && result.h
 // to a command cut off before it sent anything. Pending alone never means
 // that: a queued or held message stays pending until the recipient takes it,
 // and sending again would deliver it twice. The next step is therefore a person
-// at the recipient, not another submission: the relay resumes no session. A probe's receipt gets no such
+// at the recipient, or a send that says to continue a closed session. A probe's receipt gets no such
 // advice, since probing again is a second wake.
 export const SEND_PENDING = "A queued message, or one held for the recipient's approval, stays pending until the recipient takes it in." +
   " Only a command cut off before it reported a result may have sent nothing: check the recipient's session for a queued or held message before sending again." +
@@ -130,6 +131,7 @@ const unsent = result => result?.state === "pending" && !result.held && result.k
 export async function sendStatus(handle, { directory = loadDirectory, query = requestHost,
   peers = activePeers, viaPeer = peerEffect, heldStatus = heldOutboundStatus } = {}) {
   if (isPeerHeldHandle(handle)) return heldStatus(handle);
+  if (typeof handle === "string" && handle.startsWith(RUN_PREFIX)) return continuedStatus(handle);
   const peer = peerAddress(handle, peers);
   if (peer && !peer.local && (peer.rest.startsWith("local-proof.") || isPeerHeldHandle(peer.rest))) {
     return unsent(qualify(peer.host, await viaPeer(peer.config, "status", { host: peer.host }, { handle: peer.rest })));
