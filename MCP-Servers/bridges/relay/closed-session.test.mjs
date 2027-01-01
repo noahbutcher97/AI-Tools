@@ -642,6 +642,19 @@ test("a wait that slept through the whole replacement stays silent too", async t
   assert.deepEqual([f.held.length, wait.cause], [1, "session_closed"]);
 });
 
+test("a wait that was replaced while it read the queue stays silent", async t => {
+  const f = windowed(t), old = new Date(Date.now() - 3 * 60 * 1000), file = waitFile(f.profile, "sample", id);
+  let rounds = 0;
+  const wait = await waitForHeldMessages({ id, adapter: "sample", profile: f.profile, presenceEvery: 1,
+    adapters: [{ kind: "sample", closed: { presence: () => rounds < 4 ? "open" : "closed" } }],
+    look: async () => {
+      if (!f.held.length) { fs.utimesSync(file, old, old); assert.equal((await f.send()).state, "continuing"); }
+      return { ok: true, messages: f.held, remaining: 0 };
+    },
+    pause: async () => { rounds++; } });
+  assert.deepEqual([f.held.length, wait.cause], [1, "session_closed"]);
+});
+
 test("a session that relay is continuing can't start a wait", async t => {
   const f = fixture(t, { script: "setTimeout(() => {}, 1500)" });
   assert.equal(waitedLately(f.profile, "sample", id), false);

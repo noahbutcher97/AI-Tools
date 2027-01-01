@@ -33,9 +33,10 @@ export async function waitForHeldMessages({ id, adapter, adapters = allInstalled
       // This machine slept, say, and relay took the session for closed. Ending now would wake a second copy of it,
       // and so would a message found later, which is for the window or run that replaced this one.
       if (continuing(profile, adapter, id)) { replaced = true; await pause(pauseMs); continue; }
+      const found = await look({ ...options, profile, id, adapter, peek: true });
+      // Read after the queue: the new value is written before that window's message is stored.
       const now = window();
       if (now !== null && now !== own) replaced = true;
-      const found = await look({ ...options, profile, id, adapter, peek: true });
       if (!replaced && found.ok && (found.messages.length || found.remaining)) return found;
       failed = found.ok ? 0 : failed + 1;
       if (failed && (found.cause !== "storage_unavailable" || failed > 30)) return found;
