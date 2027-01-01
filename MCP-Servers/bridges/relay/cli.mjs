@@ -217,7 +217,7 @@ async function main() {
     const result = options.wait ? await waitForHeldMessages({ id, adapter: selectedAdapter })
       : await pickupHeldMessages({ id, adapter: selectedAdapter, peek: options.peek });
     if (options.wait && result.ok && !options.json) {
-      console.log("A message is waiting. Run relay pickup to read it, then start relay pickup --wait again. If pickup fails, report that instead of starting the wait again.");
+      console.log("A message is waiting. Run this same command without --wait to read it, then start it with --wait again. If reading fails, report that instead of waiting again.");
     } else if (options.json) {
       console.log(JSON.stringify(result, null, 2));
     } else if (!result.ok) {
