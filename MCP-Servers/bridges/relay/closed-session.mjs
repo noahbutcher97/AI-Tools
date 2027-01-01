@@ -33,7 +33,7 @@ const details = {
   session_closed: "The session is closed. Nothing was sent. Choose hold or continue to reach it.",
   closed_unconfirmed: "Relay could not confirm that this session's process is gone, so it did not continue it. Nothing was sent. If it was closed or finished a moment ago, try again in two minutes.",
   waiting: "This session started or ran a wait for its messages in the last two minutes, and the end of a wait can still give it a turn, so relay did not continue it. Nothing was sent. Try again in two minutes.",
-  continuation_running: "This session is already running without a window from an earlier message. Nothing was sent. Try again when it has finished.",
+  continuation_running: "Relay is already continuing this session for an earlier message. Nothing was sent. Try again later.",
   folder_unavailable: "The folder this session worked in is missing or unknown, so it can't be continued. Nothing was sent.",
   continue_unsupported: "Relay has no way to continue a closed session of this kind. Nothing was sent.",
   launcher_unavailable: "The program for this session was not found on PATH. Nothing was sent.",

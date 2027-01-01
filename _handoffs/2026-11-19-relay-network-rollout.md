@@ -691,4 +691,6 @@ Live at `38d9564`, a Claude recipient answered and stopped, and a Codex recipien
 
 **Never two windows.** The sender holds the session's lock until the window is seen and marks the session for two minutes, so a second send is refused (`closed_unconfirmed`) while a slow window may still open.
 
-**Limits.** Permissions come from the machine's own settings, so a session may stop at a prompt in a window that nobody is looking at.
+**Limits.** Permissions come from the machine's own settings, so a session may stop at a prompt in a window that nobody is looking at. The same goes for its folder's trust question, which Antigravity asks for each folder separately. A session that stopped mid-wait because the machine slept, and wakes only after the new window is open, is untested.
+
+**Live at `2a286ec` and `8f5c23a`, Windows, Antigravity 1.6.7, test sessions only.** The Windows relay suite at `8f5c23a`: 716 run, 710 passed, 6 skipped. A closed session was continued in one minimized window that took no focus: the send returned after 4 to 6 seconds, the task was done after about 16 and 22, and the receipt says delivered. Closed and continued again, from a hidden scheduled task, it remembered its earlier work, and the window outlived the task. A send to the open window was queued without a second one, a send five seconds after closing was refused, and of two sends at once one opened a window. The session had none of the sender's own variables. A wait left over from the closed window stayed silent and ended by itself.
