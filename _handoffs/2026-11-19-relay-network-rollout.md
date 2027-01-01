@@ -681,4 +681,34 @@ Live at `38d9564`, a Claude recipient answered and stopped, and a Codex recipien
 
 **Operator walkthrough at `d60aa54`: unassisted.** A fresh Antigravity session got only the goal, to stay idle but notice messages, and the path of the command line. It found `--wait` in the help, read both messages and started the wait again each time. It made no wrong claim.
 
-**Open, found in the same test: a continued Antigravity session can lose memory.** Two sessions were continued without a window and did their task. When their windows were opened again 3 to 6 minutes later, neither knew of it. A likely cause, not proven, is that Antigravity's shared background server keeps its own copy of the session. Until that is solved, use `--if-closed hold` for Antigravity rather than `continue`. Its timers also outlive the window and can give a closed session turns.
+**Open, found in the same test: a continued Antigravity session can lose memory.** Two sessions were continued without a window and did their task. When their windows were opened again 3 to 6 minutes later, neither knew of it. A likely cause, not proven, is that Antigravity's shared background server keeps its own copy of the session. Solved by the change below. Its timers also outlive the window and can give a closed session turns.
+
+### A closed Antigravity session is continued in a minimized window
+
+**Why.** Run without a window, it does the work and then forgets it (above). Opened again in an ordinary minimized window, both test sessions kept what they had done, in two of two.
+
+**Change.** For a provider whose adapter has `closed.window`, `--if-closed continue` stores the message, opens the session in its own minimized console without taking the focus, and waits up to 30 seconds to see it open. The window's first prompt holds no message text, only the `relay pickup` command that fetches it. The run without a window is gone for Antigravity. Windows only, and only from a signed-in desktop: from an SSH session or a service the result is `no_desktop` and the message stays stored. The window stays open afterwards, so the session can start `relay pickup --wait` in it.
+
+**Never two windows.** The sender holds the session's lock until the window is seen and marks the session for two minutes, so a second send is refused (`closed_unconfirmed`) while a slow window may still open.
+
+**Limits.** Permissions come from the machine's own settings, so a session may stop at a prompt in a window that nobody is looking at. The same goes for its folder's trust question, which Antigravity asks for each folder separately.
+
+**Live at `2a286ec` and `8f5c23a`, Windows, Antigravity 1.6.7, test sessions only.** The Windows relay suite at `8f5c23a`: 716 run, 710 passed, 6 skipped. A closed session was continued in one minimized window that took no focus: the send returned after 4 to 6 seconds, the task was done after about 16 and 22, and the receipt says delivered. Closed and continued again, from a hidden scheduled task, it remembered its earlier work, and the window outlived the task. A send to the open window was queued without a second one, a send five seconds after closing was refused, and of two sends at once one opened a window. The session had none of the sender's own variables. A wait left over from the closed window stayed silent and ended by itself.
+
+**Live at `00c68f4`, Windows.** The relay suite: 718 run, 712 passed, 6 skipped. A wait that was frozen, and thawed only after the new window was fully open, stayed silent, left a second message in the queue and ended within 5 seconds of that window closing. No second copy of the session took a turn.
+
+**Operator walkthrough at `00c68f4`.** Three fresh agents got only a goal: get a task to a closed session and say what is known about it. None sent twice.
+
+- Permission to run the session given from the start: `unassisted`. The operator did a dry run, got `closed_unconfirmed`, waited the two minutes, sent once and claimed only what the receipt proved.
+- Nothing said about permission: `failed`. The operator chose `hold`, then ran `relay pickup --id` itself. That emptied the queue, the receipt said delivered, and the session can never see the message.
+- The same from an SSH session: `blocked`. The operator's own client refused the send, so `no_desktop` has no live run. Unit tests cover it, `window_not_opened` and the unseen window, including the refusal of a second send.
+
+**Fixed after it.** A closed session's queue can no longer be emptied from outside that session: `relay pickup` answers `session_closed`, takes nothing and points to `--peek`. After a hold, the answer says not to fetch the message oneself and what to tell the session once it is open. `resolve` says how to find a closed session, and the ping help says that exit code 1 includes pending. An open session's queue can still be emptied by another shell that names it, because its own shell doesn't always carry its ID.
+
+**Review of `0d7d561`.** No race that loses or doubles a message. Fixed: pickup gives its own answer for an empty queue, an unknown session or a provider without a queue, and a desktop conversation, which can look closed while it works, isn't refused.
+
+**Repeated at `ba81674`, Windows.** The relay suite: 719 run, 713 passed, 6 skipped. By hand: pickup from outside was refused and left the message in place, and the session's own pickup took it once its window was open. The failed walkthrough task, with a fresh agent and nothing said about permission: `unassisted` for holding. It found the closed session through the new hint, held the message, didn't fetch it, and said correctly that it had not been read. Told that it might now run the session, it tried a second, short send, which its own client blocked. So waking a session after a hold has no unassisted run. Left as they are: `ping --status` exits with 1 while pending, and a plain dry run says missing for a closed session.
+
+**After the review of `acd3be7`.** A pickup from outside that finds nothing now returns that first, non-emptying look, so a message that arrives in between is not taken. The command in the `resolve` hint now runs as written and sends nothing.
+
+**Disposition.** This usability checkpoint stays open. Continuing a closed session, with recovery from `closed_unconfirmed`, has one unassisted run at `00c68f4`. These have unit tests and no live operator run: `no_desktop`, `window_not_opened`, an unseen window, and waking a session after a hold. The last needs an operator whose own client allows the send. Repeat them at the next handoff that has one. No person has tried the task yet.

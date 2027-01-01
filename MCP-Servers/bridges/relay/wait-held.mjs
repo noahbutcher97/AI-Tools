@@ -2,9 +2,8 @@ import fs from "node:fs";
 import os from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
 
-import { continuing, waitFile } from "./closed-session.mjs";
+import { continuing, markWait, waitFile } from "./closed-session.mjs";
 import { allInstalledAdapters, pickupHeldMessages } from "./installed-readers.mjs";
-import { preparePrivateFile } from "./private-file.mjs";
 
 // For a session that no outside message can wake: run as its background command,
 // this ends when a message is held for it, and the end gives the session a turn.
@@ -19,20 +18,26 @@ export async function waitForHeldMessages({ id, adapter, adapters = allInstalled
   const presence = adapters.find(row => row.kind === adapter)?.closed?.presence;
   const no = (cause, detail) => ({ ok: false, cause, detail });
   if (!presence) return no("unsupported_adapter", `Relay can't tell when a session of adapter "${adapter}" closes, so it doesn't wait for one.`);
-  const file = waitFile(profile, adapter, id);
-  const touch = () => { const at = new Date(); fs.utimesSync(file, at, at); };
+  // Relay writes a new value here when it opens another window for this session.
+  const window = () => { try { return fs.readFileSync(waitFile(profile, adapter, id), "utf8"); } catch { return null; } };
+  let touch;
   const lost = () => no("storage_unavailable", "Relay can't keep the record that this session is waiting, so it doesn't wait.");
-  try { try { touch(); } catch { await preparePrivateFile(file); touch(); } } catch { return lost(); }
+  try { touch = await markWait(profile, adapter, id); } catch { return lost(); }
   if (continuing(profile, adapter, id)) return no("continuation_running", "Relay is running this session without a window, and a wait would keep that run from ending. Finish the work and end.");
   try { return await watch(); } finally { try { touch(); } catch { /* the last one still counts */ } }
 
   async function watch() {
-    for (let round = 0, closed = 0, unknown = 0, failed = 0, untouched = 0; ; round++) {
+    const own = window();
+    for (let round = 0, replaced = false, closed = 0, unknown = 0, failed = 0, untouched = 0; ; round++) {
       try { touch(); untouched = 0; } catch { if (++untouched > 30) return lost(); }
-      // This machine slept, say, and relay took the session for closed. Ending now would wake a second copy of it.
-      if (continuing(profile, adapter, id)) { await pause(pauseMs); continue; }
+      // This machine slept, say, and relay took the session for closed. Ending now would wake a second copy of it,
+      // and so would a message found later, which is for the window or run that replaced this one.
+      if (continuing(profile, adapter, id)) { replaced = true; await pause(pauseMs); continue; }
       const found = await look({ ...options, profile, id, adapter, peek: true });
-      if (found.ok && (found.messages.length || found.remaining)) return found;
+      // Read after the queue: the new value is written before that window's message is stored.
+      const now = window();
+      if (now !== null && now !== own) replaced = true;
+      if (!replaced && found.ok && (found.messages.length || found.remaining)) return found;
       failed = found.ok ? 0 : failed + 1;
       if (failed && (found.cause !== "storage_unavailable" || failed > 30)) return found;
       if (closed || round % presenceEvery === 0) {

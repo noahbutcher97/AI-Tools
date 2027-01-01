@@ -164,7 +164,7 @@ server.registerTool("relay_send", {
       .optional()
       .describe("The message id being answered, quoted from a relay header."),
     if_closed: z.enum(["report", "hold", "continue"]).optional().describe(
-      "With an exact local id: what to do if that session is closed. report sends nothing and says so, hold stores the message until the session picks it up, continue runs the session without a window on this message, unattended and with the permissions it was last used with. An open session gets the message as usual."),
+      "With an exact local id: what to do if that session is closed. report sends nothing and says so, hold stores the message until the session itself fetches it, continue runs the session on this message. Without a window, it runs unattended and with the permissions it was last used with. A provider that needs a window gets a minimized one: that session uses this machine's settings instead, and may stop there at a permission or folder question until someone answers. An open session gets the message as usual."),
     model: z.string().max(128).optional().describe("Only with if_closed continue: the model for this run. Left out, the session keeps the one it last used, where its provider records it."),
     effort: z.string().max(128).optional().describe("Only with if_closed continue: the effort level for this run."),
   }).strict(),

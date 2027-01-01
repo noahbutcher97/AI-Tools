@@ -53,14 +53,16 @@ export function createAntigravityAdapter({
       locate: (id, options) => locateAntigravityConversation(id, { geminiHome: getGeminiHome(), ...(openDb && { openDb }), ...options }),
       presence: (id, options) => readAntigravityPresence(id, { geminiHome: getGeminiHome(), platform, ...options }),
       callerEnv: /^ANTIGRAVITY_CONVERSATION_ID$/i,
-      // It has no stdin prompt, so the text is an argument and bounded by the
-      // Windows command line. Permissions come only from this machine's settings.
-      maxEnvelopeChars: Math.floor((32767 - 2048) / 2),
-      invocation({ id, text, args = [], model, effort }, options = {}) {
-        const command = findExecutable("agy", options);
+      // A run without a window does the work, but a window opened later shows
+      // none of it (seen on 1.6.6). In a window the conversation keeps it.
+      // Permissions come only from this machine's settings.
+      window({ id, prompt, args = [], model, effort }, options = {}) {
+        if ((options.platform ?? platform) !== "win32") return { refused: "continue_unsupported" };
+        const command = findExecutable("agy", { platform, ...options });
+        if (!command) return { refused: "launcher_unavailable" };
         // Its saved conversation doesn't tell relay which model it used.
         const choice = modelFlags(args, { model, effort });
-        return command && { command, args: [...args, ...choice.args, "--conversation", id, "-p", text], stdin: "", model: choice.model };
+        return { command, args: [...args, ...choice.args, "--conversation", id, "--prompt-interactive", prompt], model: choice.model };
       },
     }),
     identify(env) {

@@ -11,11 +11,12 @@ import { createAntigravityAdapter } from "./antigravity-adapter.mjs";
 import { builtinAdapter } from "./builtin-adapters.mjs";
 import { encodeProjectDir, locateClaudeSession, readClaudePresence } from "./claude-reader.mjs";
 import { parseArgs } from "./client.mjs";
-import { continuedStatus, continuing, createSessionSend, heldLock, launchArgs, RUN_PREFIX, runFile, waitedLately, waitFile } from "./closed-session.mjs";
+import { continuedStatus, continuing, createSessionSend, foreignPickup, heldLock, launchArgs, RUN_PREFIX, runFile, waitedLately, waitFile } from "./closed-session.mjs";
 import { childEnvironment, continueSession } from "./continue-worker.mjs";
 import { findExecutable } from "./relay-leaf.mjs";
 import { addIndexedSession } from "./fixtures/session-index.mjs";
 import { holdWriter, releaseWriter } from "./fixtures/writer-lock.mjs";
+import { openMinimized, quoteArgument } from "./open-window.mjs";
 import { createHeldQueue } from "./held-queue.mjs";
 import { allInstalledAdapters, pickupHeldMessages } from "./installed-readers.mjs";
 import { waitForHeldMessages } from "./wait-held.mjs";
@@ -364,7 +365,14 @@ test("Antigravity continues only its CLI's own conversations, with the lock free
   const bin = path.join(geminiHome, "bin");
   fs.mkdirSync(bin);
   fs.writeFileSync(path.join(bin, process.platform === "win32" ? "agy.exe" : "agy"), "", { mode: 0o755 });
-  assert.deepEqual(closed.invocation({ id, text: "body", args: ["--own"] }, { pathValue: bin }).args, ["--own", "--conversation", id, "-p", "body"]);
+  // findExecutable looks for agy.exe and splits on ";" for win32, so a POSIX test has none.
+  const plan = more => closed.window({ id, prompt: "fetch", args: ["--own"], ...more }, { pathValue: bin });
+  if (process.platform === "win32") {
+    assert.deepEqual(plan().args, ["--own", "--conversation", id, "--prompt-interactive", "fetch"]);
+    assert.deepEqual([plan().model, plan({ model: "other" }).model], [null, "other"]);
+    assert.deepEqual(plan({ model: "other", effort: "low" }).args.slice(0, 5), ["--own", "--model", "other", "--effort", "low"]);
+  } else assert.equal(plan().refused, "launcher_unavailable");
+  assert.equal(createAntigravityAdapter({ geminiHome, platform: "linux" }).closed.window({ id, prompt: "fetch" }).refused, "continue_unsupported");
 });
 
 test("the caller's identity never reaches the continued session", () => {
@@ -434,6 +442,95 @@ test("an open window that can't be continued later is still reached", async t =>
   assert.equal((await f.send("continue")).state, "queued");
 });
 
+// A provider whose sessions are continued in a window.
+function windowed(t, { opens = true, launched = "started", stores = true } = {}) {
+  const profile = temp(t);
+  const log = [], held = [], state = { presence: "closed" };
+  const adapter = { kind: "sample", submit: async (binding, text) => { log.push("held"); held.push(text); return { ok: stores }; }, closed: {
+    locate: async () => ({ cwd: profile }), presence: () => state.presence, callerEnv: /^SAMPLE_SESSION_ID$/,
+    window: ({ args, prompt, model }) => ({ command: "program", args: [...args, prompt], model: model ?? null }),
+  } };
+  const send = createSessionSend({ adapters: [adapter], profile, hostLabel: () => "host-a", open: async () => ({ ok: true, state: "queued" }),
+    reserve: () => ({ handle: "local-proof.fixture", async reserve() { log.push("receipt"); } }), settle: async result => result,
+    start: async () => assert.fail("never without a window"), pause: async () => {}, windowWaitMs: 50,
+    launch: async job => { log.push("window"); state.job = job; state.locked = heldLock(profile, "sample", id);
+      state.lockedThen = fs.existsSync(state.locked); if (opens) state.presence = "open"; return launched; } });
+  return { profile, log, held, state, send: extra => send({ id, adapter: "sample" }, { message: "hello", ifClosed: "continue", ...extra }) };
+}
+
+test("a session that forgets without its window is continued in one, and fetches the stored message", async t => {
+  const f = windowed(t);
+  const result = await f.send({ model: "m" });
+  assert.deepEqual([result.ok, result.state, result.model, result.handle], [true, "continuing", "m", "local-proof.fixture"]);
+  assert.deepEqual(f.log, ["receipt", "held", "window"], "the message is there before the window asks for it");
+  assert.match(f.held[0], /"message":"hello"/);
+  assert.equal(f.state.job.cwd, f.profile);
+  const prompt = f.state.job.args.at(-1);
+  assert.ok(prompt.includes(`pickup --adapter sample --id ${id}`) && !/["\n]|hello/.test(prompt), prompt);
+  assert.deepEqual([f.state.lockedThen, fs.existsSync(f.state.locked)], [true, false]);
+});
+
+test("a window that isn't seen is never opened twice, and its message stays stored", async t => {
+  for (const [options, cause, state] of [[{ opens: false }, "unknown", undefined], [{ opens: false, launched: "unknown" }, "unknown", undefined],
+    [{ opens: false, launched: "not_started" }, "window_not_opened", "held"], [{ opens: false, launched: "no_desktop" }, "no_desktop", "held"]]) {
+    const f = windowed(t, options);
+    const result = await f.send();
+    assert.deepEqual([result.ok, result.cause, result.state, f.held.length], [false, cause, state, 1]);
+    assert.equal((await f.send()).cause, "closed_unconfirmed", "it may still open");
+    assert.equal(f.held.length, 1);
+  }
+  const early = windowed(t);
+  fs.mkdirSync(path.join(early.profile, ".cross-agent-relay", "continued"), { recursive: true });
+  fs.writeFileSync(path.join(early.profile, ".cross-agent-relay", "continued", "waits"), "no folder");
+  const refusal = await early.send();
+  assert.deepEqual([refusal.ok, refusal.dispatch, early.log], [false, "not_submitted", []], "a mark that can't be made stops it before anything is stored");
+  const noLock = windowed(t);
+  fs.mkdirSync(path.join(noLock.profile, ".cross-agent-relay", "continued"), { recursive: true });
+  fs.writeFileSync(path.join(noLock.profile, ".cross-agent-relay", "continued", "locks"), "no folder");
+  assert.equal((await noLock.send()).cause, "hold_failed", "no one else is continuing it");
+  const lost = windowed(t, { stores: false });
+  assert.equal((await lost.send()).cause, "hold_failed");
+  assert.deepEqual(lost.log, ["receipt", "held"], "no window without the message");
+  assert.equal((await lost.send()).cause, "hold_failed", "it is tried again at once");
+  assert.equal(lost.held.length, 2);
+});
+
+test("only the session itself empties a closed session's queue", async () => {
+  const full = { ok: true, messages: [{}], remaining: 0 };
+  const ask = (presence, caller, { saved = {}, queue = full } = {}) => foreignPickup({ id, adapter: "sample", caller, peek: async () => queue,
+    adapters: [{ kind: "sample", closed: { presence: () => presence, locate: async () => saved } }] });
+  assert.equal((await ask("closed", null)).cause, "session_closed");
+  assert.equal((await ask("closed", { provider: "sample", id: "other" })).cause, "session_closed");
+  assert.equal(await ask("closed", { provider: "sample", id }), null);
+  for (const presence of ["open", "running", "unknown"]) assert.equal(await ask(presence, null), null);
+  assert.equal(await ask("closed", null, { saved: null }), null, "a desktop conversation may still be working");
+  for (const queue of [{ ok: true, messages: [], remaining: 0 }, { ok: false, cause: "unsupported_adapter" }]) {
+    assert.equal(await ask("closed", null, { queue }), queue, "the look is the answer, so nothing is emptied");
+  }
+  assert.equal(await foreignPickup({ id, adapter: "none", caller: null, adapters: [], peek: async () => full }), null);
+});
+
+test("two senders open one window", async t => {
+  const f = windowed(t);
+  const results = await Promise.all([f.send(), f.send()]);
+  assert.equal(results.filter(result => result.state === "continuing").length, 1);
+  assert.equal(f.log.filter(step => step === "window").length, 1);
+  const dry = windowed(t);
+  assert.equal((await dry.send({ dryRun: true })).state, "eligible");
+  assert.deepEqual(dry.log, []);
+});
+
+test("the window's command line keeps each argument whole", async () => {
+  assert.deepEqual(["plain", "two words", 'a "b"', "C:\\dir x\\", ""].map(quoteArgument), ["plain", '"two words"', '"a \\"b\\""', '"C:\\dir x\\\\"', '""']);
+  let seen;
+  const open = code => openMinimized({ command: "C:\\p q\\x.exe", args: ["--say", "one two"], cwd: "C:\\w" },
+    { env: { SystemRoot: "C:\\Windows" }, run: async (command, args, options) => { seen = { command, args, ...options }; return { code }; } });
+  assert.deepEqual([await open(0), await open(3), await open(1)], ["started", "no_desktop", "not_started"]);
+  assert.deepEqual(JSON.parse(seen.stdin), { commandLine: 'C:\\Windows\\System32\\conhost.exe "C:\\p q\\x.exe" --say "one two"', cwd: "C:\\w" });
+  assert.deepEqual(seen.env, { SystemRoot: "C:\\Windows", PSModulePath: "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\Modules" });
+  assert.equal(await openMinimized({ command: "x", args: [], cwd: "." }, { run: async () => { throw Error("cut off"); } }), "unknown");
+});
+
 test("a run keeps showing that it is alive until it ends", async t => {
   const f = fixture(t, { script: "setTimeout(()=>{},1500)" });
   const run = "22222222-2222-4333-8444-555555555555", file = path.join(f.profile, ".cross-agent-relay", "continued", run + ".json");
@@ -464,7 +561,7 @@ test("a continued session keeps its last model, unless the sender or the machine
   const { cwd } = savedClaude(profile);
   const transcript = path.join(profile, ".claude", "projects", encodeProjectDir(cwd), id + ".jsonl");
   const options = { ...claudeOptions(profile), pathValue: bin };
-  const run = (kind, more) => (kind === "antigravity" ? createAntigravityAdapter({ geminiHome: profile }) : builtinAdapter(kind)).closed.invocation({ id, cwd, text: "body", ...more }, options);
+  const run = (kind, more) => builtinAdapter(kind).closed.invocation({ id, cwd, text: "body", ...more }, options);
   const named = plan => plan.args.flatMap((arg, i) => /^--(model|effort)$/.test(arg) ? [arg, plan.args[i + 1]] : []);
   assert.equal(run("claude").model, null);
   const answer = (model, more) => JSON.stringify({ type: "assistant", sessionId: id, message: { model }, ...more }) + "\n";
@@ -479,8 +576,6 @@ test("a continued session keeps its last model, unless the sender or the machine
   assert.equal(run("claude").model, "newest");
   fs.appendFileSync(transcript, long("assistant", ""));
   assert.equal(run("claude").model, null);
-  assert.deepEqual([named(run("antigravity")), run("antigravity").model], [[], null]);
-  assert.deepEqual(named(run("antigravity", { model: "other", effort: "low" })), ["--model", "other", "--effort", "low"]);
 });
 
 test("a model goes only with continuing, is never a flag, and is reported", async t => {
@@ -541,6 +636,40 @@ test("a session that waited for messages in the last two minutes is not continue
   await f.state.run;
 });
 
+test("a wait that relay replaced with a new window never ends on that window's message", async t => {
+  const profile = temp(t), lock = heldLock(profile, "sample", id);
+  let rounds = 0, looks = 0;
+  const wait = await waitForHeldMessages({ id, adapter: "sample", profile, presenceEvery: 1,
+    adapters: [{ kind: "sample", closed: { presence: () => rounds < 8 ? "open" : "closed" } }],
+    look: async () => { looks++; return rounds ? { ok: true, messages: [{}], remaining: 0 } : { ok: true, messages: [], remaining: 0 }; },
+    pause: async () => { if (++rounds === 1) fs.mkdirSync(lock, { recursive: true }); if (rounds === 3) fs.rmSync(lock, { recursive: true }); } });
+  assert.equal(wait.cause, "session_closed");
+  assert.ok(looks > 2);
+});
+
+test("a wait that slept through the whole replacement stays silent too", async t => {
+  const f = windowed(t), old = new Date(Date.now() - 3 * 60 * 1000), file = waitFile(f.profile, "sample", id);
+  let rounds = 0;
+  const wait = await waitForHeldMessages({ id, adapter: "sample", profile: f.profile, presenceEvery: 1,
+    adapters: [{ kind: "sample", closed: { presence: () => rounds < 6 ? "open" : "closed" } }],
+    look: async () => ({ ok: true, messages: f.held, remaining: 0 }),
+    pause: async () => { if (++rounds === 1) { fs.utimesSync(file, old, old); assert.equal((await f.send()).state, "continuing"); } } });
+  assert.deepEqual([f.held.length, wait.cause], [1, "session_closed"]);
+});
+
+test("a wait that was replaced while it read the queue stays silent", async t => {
+  const f = windowed(t), old = new Date(Date.now() - 3 * 60 * 1000), file = waitFile(f.profile, "sample", id);
+  let rounds = 0;
+  const wait = await waitForHeldMessages({ id, adapter: "sample", profile: f.profile, presenceEvery: 1,
+    adapters: [{ kind: "sample", closed: { presence: () => rounds < 4 ? "open" : "closed" } }],
+    look: async () => {
+      if (!f.held.length) { fs.utimesSync(file, old, old); assert.equal((await f.send()).state, "continuing"); }
+      return { ok: true, messages: f.held, remaining: 0 };
+    },
+    pause: async () => { rounds++; } });
+  assert.deepEqual([f.held.length, wait.cause], [1, "session_closed"]);
+});
+
 test("a session that relay is continuing can't start a wait", async t => {
   const f = fixture(t, { script: "setTimeout(() => {}, 1500)" });
   assert.equal(waitedLately(f.profile, "sample", id), false);
@@ -558,8 +687,8 @@ test("a wait keeps its mark fresh to its end, and stays silent while relay conti
   let round = 0;
   const found = await waitForHeldMessages({ id, adapter: "sample", adapters: [f.adapter], profile: f.profile,
     look: async () => { looks.push(round); fresh.push(waitedLately(f.profile, "sample", id)); fs.utimesSync(file, old, old); return { ok: true, messages: round >= 1 ? ["x"] : [], remaining: 0 }; },
-    pause: async () => { round++; if (round === 1) fs.mkdirSync(lock, { recursive: true }); if (round === 4) fs.rmSync(lock, { recursive: true }); } });
-  assert.deepEqual([found.ok, looks, fresh], [true, [0, 4], [true, true]]);
+    pause: async () => { round++; if (round === 1) fs.mkdirSync(lock, { recursive: true }); if (round === 4) { fs.rmSync(lock, { recursive: true }); f.state.presence = "closed"; } } });
+  assert.deepEqual([found.cause, looks[0], looks[1], fresh.every(Boolean)], ["session_closed", 0, 4, true]);
   assert.equal(waitedLately(f.profile, "sample", id), true, "the end counts too");
   const ahead = new Date(Date.now() + 60 * 60 * 1000);
   fs.utimesSync(file, ahead, ahead);
