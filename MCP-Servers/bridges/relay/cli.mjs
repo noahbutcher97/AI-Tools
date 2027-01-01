@@ -90,9 +90,9 @@ const sendHelp = `Usage: relay send <target> | --id LITERAL [--adapter KEY] [--h
     hold      store the message. A provider with its own queue runs it when the
               session is next opened; otherwise it waits for relay pickup
     continue  run the session without a window, in its own folder, on this message
-              Antigravity forgets what it did without a window, so its session
-              opens in a minimized one (Windows only), fetches the message with
-              relay pickup, and stays open
+              A provider that forgets what it did without a window gets a
+              minimized one instead (Windows only). The session fetches the
+              message there with relay pickup, and its window stays open
   Relay continues a session only once its process is confirmed gone. If it runs
   without a window, don't open it before the receipt says the run has ended. It
   works unattended with the permissions it was last used with, including bypassed
