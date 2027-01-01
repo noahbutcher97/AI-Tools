@@ -15,7 +15,9 @@ import { childEnvironment, continueSession } from "./continue-worker.mjs";
 import { findExecutable } from "./relay-leaf.mjs";
 import { addIndexedSession } from "./fixtures/session-index.mjs";
 import { holdWriter, releaseWriter } from "./fixtures/writer-lock.mjs";
+import { createHeldQueue } from "./held-queue.mjs";
 import { allInstalledAdapters, pickupHeldMessages } from "./installed-readers.mjs";
+import { waitForHeldMessages } from "./wait-held.mjs";
 
 let DatabaseSync;
 try { ({ DatabaseSync } = await import("node:sqlite")); } catch { /* skipped below */ }
@@ -499,4 +501,22 @@ test("an open desktop conversation is found although the command line version le
   const held = { geminiHome, platform: "win32", isLockHeld: file => file.includes(path.join("antigravity", "presence")) };
   assert.equal(readAntigravityPresence(id, held), "open");
   assert.equal(readAntigravityPresence(id, { ...held, isLockHeld: () => false }), "unknown");
+});
+
+test("waiting for a held message ends on a message or on a closed window, and takes nothing", async t => {
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), "relay-wait-"));
+  t.after(() => fs.rmSync(profile, { recursive: true, force: true }));
+  const id = "00000000-0000-4000-8000-0000000000aa";
+  const adapters = looks => [{ kind: "antigravity", closed: { presence: () => looks.length > 1 ? looks.shift() : looks[0] } }];
+  const wait = (looks, more) => waitForHeldMessages({ id, adapter: "antigravity", profile, presenceEvery: 1, pause: async () => {}, adapters: adapters(looks), ...more });
+  assert.equal((await wait(["open", "closed", "open", "closed", "closed"])).cause, "session_closed", "one closed look is not enough");
+  assert.equal((await wait(["unknown"])).cause, "presence_unknown");
+  assert.equal((await wait(["open", "unknown", "closed", "closed"])).cause, "session_closed");
+  assert.equal((await wait(["open"], { adapter: "none" })).cause, "unsupported_adapter");
+  assert.equal((await wait(["open"], { look: async () => ({ ok: false, cause: "invalid_target" }) })).cause, "invalid_target");
+  const held = createHeldQueue({ kind: "antigravity", validId: () => true, capabilities: { legacyHeldSubdir: "antigravity", identify: true, pull: true } }, { profile: () => profile });
+  let rounds = 0;
+  const found = await wait(["open"], { pause: async () => { if (++rounds === 3) assert.ok((await held.submit({ id, adapter: "antigravity" }, "hello")).ok !== false); } });
+  assert.deepEqual([found.ok, found.messages.length, rounds], [true, 1, 3]);
+  assert.equal((await pickupHeldMessages({ adapter: "antigravity", id, profile })).messages.length, 1, "still there to pick up");
 });

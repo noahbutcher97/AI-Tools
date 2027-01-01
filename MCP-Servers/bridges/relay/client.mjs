@@ -245,6 +245,7 @@ function parsePickupArgs(args) {
   const selector = {};
   let json = false;
   let peek = false;
+  let wait = false;
   while (args.length) {
     const token = args.shift();
     if (token === "--json") {
@@ -257,11 +258,17 @@ function parsePickupArgs(args) {
       peek = true;
       continue;
     }
+    if (token === "--wait") {
+      if (wait) throw new Error("duplicate pickup option --wait");
+      wait = true;
+      continue;
+    }
     if (!readSelectorOption(token, args, selector) || Object.hasOwn(selector, "host")) {
       throw new Error("unknown pickup option. See relay pickup --help.");
     }
   }
-  return { command: "pickup", id: selector.id, adapter: selector.adapter, peek, json };
+  if (peek && wait) throw new Error("Use --peek or --wait, not both.");
+  return { command: "pickup", id: selector.id, adapter: selector.adapter, peek, json, ...(wait && { wait }) };
 }
 
 function parseCollectArgs(args) {

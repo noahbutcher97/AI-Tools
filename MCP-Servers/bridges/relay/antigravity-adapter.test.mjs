@@ -258,6 +258,9 @@ test("parseArgs supports pickup and rejects host, unknown flags, or --peek on ot
   assert.deepEqual(parseArgs(["pickup", "--adapter=antigravity"]), {
     command: "pickup", id: undefined, adapter: "antigravity", peek: false, json: false,
   });
+  assert.equal(parseArgs(["pickup", "--wait"]).wait, true);
+  assert.throws(() => parseArgs(["pickup", "--wait", "--wait"]), /duplicate pickup option/);
+  assert.throws(() => parseArgs(["pickup", "--wait", "--peek"]), /--peek or --wait/);
   assert.throws(() => parseArgs(["pickup", "--host", "host-b"]), /unknown pickup option/);
   assert.throws(() => parseArgs(["pickup", "--message", "hi"]), /unknown pickup option/);
   assert.throws(() => parseArgs(["pickup", "--peek", "--peek"]), /duplicate pickup option/);

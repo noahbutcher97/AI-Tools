@@ -660,3 +660,13 @@ Live at `38d9564`, a Claude recipient answered and stopped, and a Codex recipien
 **Review of `49dae11`.** Five findings fixed, tested on Linux only: an open desktop conversation is found without the command line version's records, an answer too long to parse still names its model, an empty `--model` is refused, the plain output names the model, and a finished run no longer waits two seconds.
 
 **Known limits.** There is no pickup for a message held for Codex, so one that is no longer wanted stays queued until its thread is next opened. If a worker dies and another program takes its process number, that session can't be continued until the program exits.
+
+## 2027-01-01: Let an idle session wait for its held messages
+
+**Problem.** Nothing outside can wake an open, idle Antigravity window. A message for it is held until the session looks by itself, on a timer or at the end of its next task.
+
+**Change.** `relay pickup --wait`. The session runs it as its own background command. It ends when a message is held for the session, and that end gives the session a turn. It takes nothing out of the queue: the session then runs `relay pickup` and starts the wait again. It also ends once the session's window has closed, seen twice in a row about 16 seconds apart, so that no waiting process stays behind. It refuses to start when relay can't tell whether the window is open.
+
+**Evidence.** A script that did the same was tried on Windows with Antigravity, one session: after up to 22 idle minutes, a held message led to a finished task in 13 and 16 seconds, with no model call while idle. A five-minute timer in another session made two model calls per tick and took more than two minutes. The script kept running after its window closed, which is why this one looks for that.
+
+**Limits.** A session that doesn't start the wait again hears nothing until its next turn or timer.
