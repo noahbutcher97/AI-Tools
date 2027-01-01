@@ -225,7 +225,8 @@ async function main() {
       return;
     }
     const result = options.wait ? await waitForHeldMessages({ id, adapter: selectedAdapter })
-      : (!options.peek && foreignPickup({ id, adapter: selectedAdapter, caller: identity, adapters: allInstalledAdapters }))
+      : (!options.peek && await foreignPickup({ id, adapter: selectedAdapter, caller: identity, adapters: allInstalledAdapters,
+        peek: () => pickupHeldMessages({ id, adapter: selectedAdapter, peek: true }) }))
         || await pickupHeldMessages({ id, adapter: selectedAdapter, peek: options.peek });
     if (options.wait && result.ok && !options.json) {
       console.log("A message is waiting. Run this same command without --wait to read it, then start it with --wait again. If reading fails, report that instead of waiting again.");

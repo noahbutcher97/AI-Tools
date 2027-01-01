@@ -495,13 +495,19 @@ test("a window that isn't seen is never opened twice, and its message stays stor
   assert.equal(lost.held.length, 2);
 });
 
-test("only the session itself empties a closed session's queue", () => {
-  const ask = (presence, caller) => foreignPickup({ id, adapter: "sample", caller, adapters: [{ kind: "sample", closed: { presence: () => presence } }] });
-  assert.equal(ask("closed", null).cause, "session_closed");
-  assert.equal(ask("closed", { provider: "sample", id: "other" }).cause, "session_closed");
-  assert.equal(ask("closed", { provider: "sample", id }), null);
-  for (const presence of ["open", "running", "unknown"]) assert.equal(ask(presence, null), null);
-  assert.equal(foreignPickup({ id, adapter: "none", caller: null, adapters: [] }), null);
+test("only the session itself empties a closed session's queue", async () => {
+  const full = { ok: true, messages: [{}], remaining: 0 };
+  const ask = (presence, caller, { saved = {}, queue = full } = {}) => foreignPickup({ id, adapter: "sample", caller, peek: async () => queue,
+    adapters: [{ kind: "sample", closed: { presence: () => presence, locate: async () => saved } }] });
+  assert.equal((await ask("closed", null)).cause, "session_closed");
+  assert.equal((await ask("closed", { provider: "sample", id: "other" })).cause, "session_closed");
+  assert.equal(await ask("closed", { provider: "sample", id }), null);
+  for (const presence of ["open", "running", "unknown"]) assert.equal(await ask(presence, null), null);
+  assert.equal(await ask("closed", null, { saved: null }), null, "a desktop conversation may still be working");
+  for (const queue of [{ ok: true, messages: [], remaining: 0 }, { ok: false, cause: "unsupported_adapter" }]) {
+    assert.equal(await ask("closed", null, { queue }), null, "pickup gives its own answer");
+  }
+  assert.equal(await foreignPickup({ id, adapter: "none", caller: null, adapters: [], peek: async () => full }), null);
 });
 
 test("two senders open one window", async t => {

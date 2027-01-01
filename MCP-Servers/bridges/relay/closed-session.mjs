@@ -32,7 +32,7 @@ const details = {
   session_not_found: "No saved session has this exact ID on this machine. Check the ID and the adapter.",
   session_closed: "The session is closed. Nothing was sent. Choose hold or continue to reach it.",
   closed_unconfirmed: "Relay could not confirm that this session's process is gone, so it did not continue it. Nothing was sent. If it was closed or finished a moment ago, try again in two minutes.",
-  waiting: "This session started or ran a wait for its messages in the last two minutes, and the end of a wait can still give it a turn, so relay did not continue it. Nothing was sent. Try again in two minutes.",
+  waiting: "This session waited for its messages in the last two minutes, or relay tried to open it, and either can still give it a turn, so relay did not continue it. Nothing was sent. Try again in two minutes.",
   continuation_running: "Relay is already continuing this session for an earlier message. Nothing was sent. Try again later.",
   folder_unavailable: "The folder this session worked in is missing or unknown, so it can't be continued. Nothing was sent.",
   continue_unsupported: "Relay has no way to continue a closed session of this kind. Nothing was sent.",
@@ -308,10 +308,16 @@ const windowPrompt = (kind, id) => `A relay message is waiting for this session.
 const fetchLater = (kind, id) => `The message waits for the session itself. Don't send it again, and don't fetch it yourself, or the session never gets it. Once its window is open again, tell it to run: relay pickup --adapter ${kind} --id ${id}`;
 
 // Emptying the queue of a closed session takes its messages away unread, and
-// their receipts would say delivered. Only the session's own shell may.
-export function foreignPickup({ id, adapter, caller, adapters }) {
+// their receipts would say delivered. Only the session's own shell may. A
+// session that can't be continued from here, such as a desktop conversation,
+// can look closed while it works, so it isn't refused.
+export async function foreignPickup({ id, adapter, caller, adapters, peek }) {
   if (caller?.provider === adapter && caller.id === id) return null;
-  if (adapters.find(row => row.kind === adapter)?.closed?.presence?.(id) !== "closed") return null;
+  const closed = adapters.find(row => row.kind === adapter)?.closed;
+  if (closed?.presence?.(id) !== "closed") return null;
+  try { if (!await closed.locate(id)) return null; } catch { /* closed all the same */ }
+  const waiting = await peek();
+  if (!waiting.ok || !(waiting.messages.length || waiting.remaining)) return null;
   return { ok: false, cause: "session_closed", detail: "That session is closed, and its messages are only for the session itself. Nothing was taken. Use --peek to read them. To deliver them, open the session and tell it to run this command." };
 }
 
