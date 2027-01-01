@@ -327,7 +327,7 @@ async function submitClosed(id, text, { resume, runQueue = defaultRunQueue, code
 const closed = Object.freeze({
   locate: locateCodexThread,
   presence: readCodexPresence,
-  identityEnv: ["CODEX_THREAD_ID", "CODEX_SESSION_ID"],
+  callerEnv: /^CODEX_(THREAD|SESSION)_ID$/i,
   submit: submitClosed,
   resumeFailedDetail: "Codex stored the message but could not continue the thread. Start its local daemon with: codex app-server daemon start. The message runs when the thread is next opened or continued, so don't send it again.",
 });

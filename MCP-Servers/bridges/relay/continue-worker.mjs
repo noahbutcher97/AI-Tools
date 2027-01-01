@@ -12,6 +12,8 @@ import { allInstalledAdapters } from "./installed-readers.mjs";
 import { writeNewPrivateFile } from "./private-file.mjs";
 
 const ERROR_TAIL = 2000;
+// A program the session leaves running can hold its output open for hours.
+const DRAIN_MS = 2000;
 const KEEP_MS = 30 * 24 * 60 * 60 * 1000;
 
 async function record(profile, run, data) {
@@ -32,12 +34,12 @@ function prune(dir, now) {
 // Relay speaks for another session here. The caller's own identity must not
 // reach the continued one through the environment.
 export function childEnvironment(adapters, env = process.env) {
-  const drop = new Set(adapters.flatMap(adapter => adapter.closed?.identityEnv ?? []).map(name => name.toUpperCase()));
-  return Object.fromEntries(Object.entries(env).filter(([name]) => !drop.has(name.toUpperCase())));
+  const drop = adapters.map(adapter => adapter.closed?.callerEnv).filter(Boolean);
+  return Object.fromEntries(Object.entries(env).filter(([name]) => !drop.some(pattern => pattern.test(name))));
 }
 
-export async function continueSession({ run, adapter: kind, id, cwd, text, args, profile }, notify, {
-  adapters = allInstalledAdapters, launch = spawn, options = {}, now = Date.now } = {}) {
+export async function continueSession({ run, adapter: kind, id, cwd, text, args, profile, messageId }, notify, {
+  adapters = allInstalledAdapters, launch = spawn, options = {}, now = Date.now, drainMs = DRAIN_MS } = {}) {
   const adapter = adapters.find(row => row.kind === kind);
   if (!adapter?.closed?.invocation) return notify("continue_unsupported");
   let locked = false, started = false;
@@ -64,10 +66,18 @@ export async function continueSession({ run, adapter: kind, id, cwd, text, args,
       const exit = await new Promise(resolve => {
         child.once("error", () => resolve(null));
         child.once("spawn", () => { started = true; notify("started"); child.stdin.end(command.stdin); });
-        child.once("close", (code, signal) => resolve({ code: code ?? signal ?? "unknown" }));
+        child.once("exit", (code, signal) => {
+          const done = () => resolve({ code: code ?? signal ?? "unknown" });
+          const timer = setTimeout(done, drainMs);
+          child.stderr.once("close", () => { clearTimeout(timer); done(); });
+        });
       });
+      child.stderr.destroy();
       if (!exit) return withdraw("not_started");
-      await record(profile, run, { ...base, state: "finished", endedAt: new Date(now()).toISOString(), exitCode: exit.code,
+      let arrived, opened;
+      try { arrived = await adapter.closed.arrived?.(id, messageId, { ...options, profile }); } catch { /* reads as not checked */ }
+      try { opened = adapter.closed.presence(id, options) === "open"; } catch { /* reads as not seen */ }
+      await record(profile, run, { ...base, state: "finished", ...(arrived !== undefined && { arrived }), ...(opened && { opened }), endedAt: new Date(now()).toISOString(), exitCode: exit.code,
         ...(exit.code !== 0 && errors.trim() && { errors: errors.trim() }) });
     }, { waitMs: 1000 });
   } catch {

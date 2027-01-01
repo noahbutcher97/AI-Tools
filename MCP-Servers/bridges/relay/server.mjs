@@ -164,7 +164,7 @@ server.registerTool("relay_send", {
       .optional()
       .describe("The message id being answered, quoted from a relay header."),
     if_closed: z.enum(["report", "hold", "continue"]).optional().describe(
-      "With an exact local id: what to do if that session is closed. report sends nothing and says so, hold stores the message until the session is next opened or picks it up, continue runs the session without a window on this message. An open session gets the message as usual."),
+      "With an exact local id: what to do if that session is closed. report sends nothing and says so, hold stores the message until the session picks it up, continue runs the session without a window on this message, unattended and with the permissions it was last used with. An open session gets the message as usual."),
   }).strict(),
   // NOT read-only: it queues a message into another agent's session. Claiming
   // otherwise to dodge an approval prompt would be a lie told to the host's

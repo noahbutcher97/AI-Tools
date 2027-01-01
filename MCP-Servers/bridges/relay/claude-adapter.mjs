@@ -4,7 +4,7 @@ import path from "node:path";
 import { runProvider } from "./provider-process.mjs";
 import { buildRelayEnvelopeWithVia, findExecutable, GENERIC_SEND_CAUSES as SEND_CAUSES, normalizeCapabilities, reserveReceipt } from "./relay-leaf.mjs";
 import {
-  claudeProof, defaultClaudeSessionsDir, locateClaudeSession, readClaudePermissionMode, readClaudePresence, readClaudeTargets,
+  claudeProof, claudeTranscriptHas, defaultClaudeSessionsDir, locateClaudeSession, readClaudePermissionMode, readClaudePresence, readClaudeTargets,
   readClaudePermissionClass, resolveClaudeReference,
 } from "./claude-reader.mjs";
 
@@ -299,7 +299,10 @@ const PERMISSION_FLAGS = ["--permission-mode", "--dangerously-skip-permissions"]
 const closed = Object.freeze({
   locate: locateClaudeSession,
   presence: readClaudePresence,
-  identityEnv: ["CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_ENTRYPOINT"],
+  arrived: claudeTranscriptHas,
+  // Everything about the calling session, and a config folder other than the
+  // one relay checked. How this machine signs in stays.
+  callerEnv: /^(CLAUDECODE|CLAUDE_CONFIG_DIR|CLAUDE_CODE_(?!OAUTH_TOKEN$|USE_|GIT_BASH_PATH$).*)$/i,
   invocation({ id, cwd, text, args = [] }, options = {}) {
     const command = findExecutable("claude", options);
     if (!command) return null;

@@ -86,11 +86,14 @@ const sendHelp = `Usage: relay send <target> | --id LITERAL [--adapter KEY] [--h
   It works on the machine the session is on. An open session gets the message as
   usual; some open sessions also need --via-delegate. For a closed one:
     report    send nothing and say that it is closed
-    hold      store the message until the session is next opened or picks it up
+    hold      store the message. A provider with its own queue runs it when the
+              session is next opened; otherwise it waits for relay pickup
     continue  run the session without a window, in its own folder, on this message
-  Relay continues a session only once its process is confirmed gone. What an
-  unattended session may do is set by the machine's owner, never by a sender, in
-  ~/.cross-agent-relay/continue.json. Its receipt reports the end of the run.
+  Relay continues a session only once its process is confirmed gone. Don't open
+  it again before the receipt says the run has ended. It works unattended with
+  the permissions it was last used with, including bypassed prompts. A sender
+  can't change them. The machine's owner can, per provider and folder, in
+  ~/.cross-agent-relay/continue.json.
 
 ${literalTargetHelp}`;
 

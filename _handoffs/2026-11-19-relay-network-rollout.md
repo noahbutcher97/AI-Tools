@@ -629,13 +629,17 @@ Live at `38d9564`, a Claude recipient answered and stopped, and a Codex recipien
 **Change.** `relay send --id <session> --if-closed report|hold|continue`, and `if_closed` on the MCP send tool.
 - An open session gets the message through the ordinary route, whatever the choice.
 - `report` says that the session is closed and sends nothing. `hold` leaves the message for the session. `continue` runs the session without a window, with the message as its prompt.
-- A continued Claude Code or Antigravity session runs in a detached worker, so the command returns once it has started. Its receipt (`continued.<id>`) reads pending, delivered, failed or unknown through `relay ping --status`. Codex continues its thread through its own local daemon and keeps its ordinary receipt.
-- A Claude Code session keeps the permission mode recorded in its transcript. The machine's owner can set launch arguments per provider and folder in `~/.cross-agent-relay/continue.json`. A sender can't pass any.
+- A continued Claude Code or Antigravity session runs in a detached worker, so the command returns once it has started. Its receipt (`continued.<id>`) reads pending, delivered, finished, failed or unknown through `relay ping --status`. Codex continues its thread through its own local daemon and keeps its ordinary receipt.
+- Delivered means that the message was found in the session's own record. Finished means only that the program ended normally, which is all that is known for Antigravity.
+- A continued session works unattended. A Claude Code session keeps the permission mode recorded in its transcript, bypassed prompts included. The machine's owner can set launch arguments per provider and folder in `~/.cross-agent-relay/continue.json`. A sender can't pass any. A rule for Codex is refused, because its daemon takes none.
+- The caller's session variables and config folder don't reach the continued session.
 
-**Built-in limit.** A session is continued only after its process is confirmed gone, checked again right before the start and with one continuation per session at a time. Live trials had shown why: continuing an open Claude Code session split its history and lost work, and an open Antigravity window did not show what the second process did. When relay can't tell, it refuses. No option lifts this. When to use each choice is left to the workspace's own rules.
+**Built-in limit.** A session is continued only after its process is confirmed gone, checked again right before the start and with one continuation per session at a time. Codex's own daemon is the single writer of its threads, so for Codex there is one check. Live trials had shown why: continuing an open Claude Code session split its history and lost work, and an open Antigravity window did not show what the second process did. When relay can't tell, it refuses. No option lifts this. When to use each choice is left to the workspace's own rules.
 
-**Limits.** Only a session on the same machine can be continued. A window opened in the moment between the last check and the provider's start is not detected.
+**Limits.** Only a session on the same machine can be continued. Relay can't stop a person from opening the session's window while it runs unattended. The receipt says so if the window is still open at the end. A Claude Code window that leaves no registry entry is noticed only by its transcript, so a session whose transcript changed in the last two minutes is not continued yet. A session whose registry entry is older than the machine's last start, with that process number in use again, is refused.
 
-**Evidence.** Relay suite on Linux: 698 tests, 673 passed, 25 skipped, none failed. It includes a run of the command line against a stand-in program that outlives the command.
+**Review.** An independent review of `fa3084a` found three ways in which an uncertain answer was read as closed (a corrected clock, an unregistered Claude Code window, a missing Antigravity presence folder), and receipts that claimed more than was known. All are fixed, each with a test.
+
+**Evidence.** Relay suite on Linux: 700 tests, 675 passed, 25 skipped, none failed. It includes a run of the command line against a stand-in program that outlives the command.
 
 **Pending.** Live runs of all three providers on Windows, the full suite on Windows and the operator walkthrough.

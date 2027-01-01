@@ -52,7 +52,7 @@ export function createAntigravityAdapter({
     closed: Object.freeze({
       locate: (id, options) => locateAntigravityConversation(id, { geminiHome: getGeminiHome(), ...(openDb && { openDb }), ...options }),
       presence: (id, options) => readAntigravityPresence(id, { geminiHome: getGeminiHome(), platform, ...options }),
-      identityEnv: ["ANTIGRAVITY_CONVERSATION_ID"],
+      callerEnv: /^ANTIGRAVITY_CONVERSATION_ID$/i,
       // It has no stdin prompt, so the text is an argument and bounded by the
       // Windows command line. Permissions come only from this machine's settings.
       maxEnvelopeChars: Math.floor((32767 - 2048) / 2),

@@ -62,11 +62,11 @@ function fixture(t, { presence = "closed", script, submit, start } = {}) {
   const profile = temp(t);
   const cwd = path.join(profile, "work");
   fs.mkdirSync(cwd);
-  const state = { presence, opened: [], started: [] };
+  const state = { arrived: true, presence, opened: [], started: [] };
   const adapter = { kind: "sample", closed: {
     locate: async wanted => wanted === id ? { cwd } : null,
     presence: () => state.presence,
-    identityEnv: ["SAMPLE_SESSION_ID"],
+    callerEnv: /^SAMPLE_SESSION_ID$/, arrived: async () => state.arrived,
     ...(submit ? { submit } : { invocation: ({ text, args }) => ({ command: process.execPath, args: ["-e", script ?? "", "--", ...args], stdin: text }) }),
   } };
   const send = createSessionSend({ adapters: [adapter], profile, hostLabel: () => "host-a",
@@ -140,6 +140,29 @@ test("a failed run, a cut-off run and an unknown receipt are never reported as d
   assert.equal(continuedStatus(handle, { profile: f.profile, alive: () => true }).state, "pending");
   assert.equal(continuedStatus(RUN_PREFIX + id, { profile: f.profile }).state, "proof_unavailable");
   assert.equal(continuedStatus(RUN_PREFIX + "../../x", { profile: f.profile }).state, "proof_unavailable");
+});
+
+test("a receipt says delivered only when the session's own record has the message, and tells of a window opened meanwhile", async t => {
+  for (const [arrived, ok, state] of [[true, true, "delivered"], [undefined, true, "finished"], [false, false, "finished"]]) {
+    const f = fixture(t);
+    f.state.arrived = arrived;
+    let looks = 0;
+    f.adapter.closed.presence = () => looks++ < 2 ? "closed" : "open";
+    const { handle } = await f.send("continue");
+    await f.state.run;
+    const status = continuedStatus(handle, { profile: f.profile });
+    assert.deepEqual([status.ok, status.state], [ok, state]);
+    assert.match(status.detail, /window was opened while it ran/);
+  }
+});
+
+test("a program the session leaves behind doesn't keep its run open", async t => {
+  const f = fixture(t, { script: `require("child_process").spawn(process.execPath,["-e","setTimeout(()=>{},8000)"],{detached:true,stdio:["ignore","ignore","inherit"]}).unref()` });
+  const { handle } = await f.send("continue");
+  const began = Date.now();
+  await f.state.run;
+  assert.ok(Date.now() - began < 6000);
+  assert.equal(continuedStatus(handle, { profile: f.profile }).state, "delivered");
 });
 
 test("a second message does not continue a session that is already being continued", async t => {
@@ -218,7 +241,7 @@ test("launch arguments come from the most specific folder, and a bad settings fi
 test("a held message waits for a provider without a queue and is picked up once", async t => {
   const profile = temp(t);
   savedClaude(profile);
-  const send = createSessionSend({ adapters: [builtinAdapter("claude")], profile, closedOptions: claudeOptions(profile) });
+  const send = createSessionSend({ adapters: [builtinAdapter("claude")], profile, closedOptions: { ...claudeOptions(profile), now: Date.now() + 600000 } });
   const result = await send({ id }, { message: "for later", ifClosed: "hold" });
   assert.deepEqual([result.ok, result.state], [true, "held"]);
   const picked = await pickupHeldMessages({ adapter: "claude", id, profile });
@@ -230,13 +253,15 @@ test("a held message waits for a provider without a queue and is picked up once"
 test("Claude presence follows the process, not the registry file it leaves behind", t => {
   const profile = temp(t);
   const { register } = savedClaude(profile);
-  const look = (options = {}) => readClaudePresence(id, { ...claudeOptions(profile), ...options });
+  const look = (options = {}) => readClaudePresence(id, { ...claudeOptions(profile), now: Date.now() + 600000, bootTimeMs: 0, ...options });
   assert.equal(look(), "closed");
+  assert.equal(look({ now: Date.now() }), "unknown", "written a moment ago, by something unregistered");
   register(4242);
   assert.equal(look({ alive: () => true }), "open");
   assert.equal(look({ alive: () => false }), "closed");
   register(4242, { startedAt: 1000 });
-  assert.equal(look({ alive: () => true, bootTimeMs: 2000 }), "closed", "a process from before this boot");
+  assert.equal(look({ alive: () => true, bootTimeMs: 2000 }), "unknown", "the number was reused, or the clock was corrected");
+  assert.equal(look({ alive: () => false, bootTimeMs: 2000 }), "closed");
   register(4242, { entrypoint: "sdk-cli" });
   assert.equal(look({ alive: () => true }), "running");
   register(4242, { sessionId: null });
@@ -289,6 +314,11 @@ test("Codex queues for a closed thread, resumes it when asked, and never reads a
   stderr = `Warning: message was queued, but could not resume thread ${id}: start a local daemon or specify a server with --remote`;
   const failed = await attempt("continue");
   assert.deepEqual([failed.ok, failed.cause, failed.dispatch], [false, "resume_failed", "accepted"]);
+  const settings = path.join(profile, ".cross-agent-relay", "continue.json");
+  fs.mkdirSync(path.dirname(settings), { recursive: true });
+  fs.writeFileSync(settings, JSON.stringify({ rules: [{ adapter: "codex", under: profile, args: ["--sandbox", "read-only"] }] }));
+  assert.equal((await attempt("continue")).cause, "settings_unsupported", "a rule that can't be applied is never ignored");
+  fs.rmSync(settings);
   holdWriter(lock);
   assert.equal((await attempt("continue")).state, "open route");
   releaseWriter(lock);
@@ -313,6 +343,8 @@ test("Antigravity continues only its CLI's own conversations, with the lock free
     assert.equal(closed.presence(id, { isLockHeld: held }), expected);
   }
   assert.equal(createAntigravityAdapter({ geminiHome, platform: "linux" }).closed.presence(id), "unknown");
+  fs.rmdirSync(path.join(dir, "presence"));
+  assert.equal(closed.presence(id, { isLockHeld: () => false }), "unknown", "presence is recorded elsewhere");
   const bin = path.join(geminiHome, "bin");
   fs.mkdirSync(bin);
   fs.writeFileSync(path.join(bin, process.platform === "win32" ? "agy.exe" : "agy"), "");
@@ -320,8 +352,9 @@ test("Antigravity continues only its CLI's own conversations, with the lock free
 });
 
 test("the caller's identity never reaches the continued session", () => {
-  const env = { PATH: "p", claudecode: "1", CLAUDE_CODE_SESSION_ID: "a", CODEX_THREAD_ID: "b", ANTIGRAVITY_CONVERSATION_ID: "c", ANTHROPIC_MODEL: "kept" };
-  assert.deepEqual(childEnvironment(allInstalledAdapters, env), { PATH: "p", ANTHROPIC_MODEL: "kept" });
+  const env = { PATH: "p", claudecode: "1", CLAUDE_CODE_SESSION_ID: "a", CODEX_THREAD_ID: "b", ANTIGRAVITY_CONVERSATION_ID: "c", ANTHROPIC_MODEL: "kept",
+    CLAUDE_CONFIG_DIR: "d", CLAUDE_CODE_SESSION_ACCESS_TOKEN: "e", CLAUDE_CODE_OAUTH_TOKEN: "own" };
+  assert.deepEqual(childEnvironment(allInstalledAdapters, env), { PATH: "p", ANTHROPIC_MODEL: "kept", CLAUDE_CODE_OAUTH_TOKEN: "own" });
 });
 
 test("the CLI accepts the choice only for an exact session", () => {
@@ -335,10 +368,13 @@ test("the CLI accepts the choice only for an exact session", () => {
 test("the command line continues a closed session, outlives the command and reports the end", { ...posix, timeout: 60000 }, async t => {
   const profile = temp(t);
   const { cwd } = savedClaude(profile);
+  const transcript = path.join(profile, ".claude", "projects", encodeProjectDir(cwd), id + ".jsonl");
+  const earlier = new Date(Date.now() - 600000);
+  fs.utimesSync(transcript, earlier, earlier);
   const bin = path.join(profile, "bin");
   fs.mkdirSync(bin);
   fs.writeFileSync(path.join(bin, "claude"), `#!${process.execPath}\nlet s="";process.stdin.on("data",d=>s+=d).on("end",()=>setTimeout(()=>{` +
-    `require("fs").writeFileSync("seen.json",JSON.stringify({args:process.argv.slice(2),s,nested:process.env.CLAUDE_CODE_SESSION_ID??null}))},1500))`, { mode: 0o755 });
+    `require("fs").appendFileSync(${JSON.stringify(transcript)},JSON.stringify({type:"user",message:s})+"\\n");require("fs").writeFileSync("seen.json",JSON.stringify({args:process.argv.slice(2),s,nested:process.env.CLAUDE_CODE_SESSION_ID??null}))},1500))`, { mode: 0o755 });
   const cli = fileURLToPath(new URL("./cli.mjs", import.meta.url));
   const env = { ...process.env, HOME: profile, USERPROFILE: profile, PATH: bin, CLAUDE_CODE_SESSION_ID: "22222222-2222-4333-8444-555555555555" };
   const run = args => new Promise(resolve => execFile(process.execPath, [cli, ...args], { env, encoding: "utf8" },

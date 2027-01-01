@@ -29,6 +29,7 @@ const details = {
   continue_unsupported: "Relay has no way to continue a closed session of this kind. Nothing was sent.",
   launcher_unavailable: "The program for this session was not found on PATH. Nothing was sent.",
   settings_invalid: "~/.cross-agent-relay/continue.json can't be used, so nothing was continued or sent. Expected {\"rules\":[{\"adapter\":\"KEY\",\"under\":\"FOLDER\",\"args\":[\"--flag\"]}]}.",
+  settings_unsupported: "~/.cross-agent-relay/continue.json sets launch arguments for this session, but its provider continues it with its saved settings and takes none. Nothing was sent. Remove that rule, or use hold.",
   message_too_large: "The message is too long for this session's command line. Nothing was sent.",
   not_started: "The session could not be started, so it did not get the message.",
   hold_failed: "The message could not be stored for this session.",
@@ -140,13 +141,14 @@ export function createSessionSend({ adapters, open, reserve, settle, hostLabel =
     if (ifClosed === "continue") {
       let args;
       try { args = launchArgs(profile, adapter.kind, session.cwd); } catch { return no("settings_invalid"); }
+      if (adapter.closed.submit && args.length) return no("settings_unsupported");
       if (!session.cwd || !fs.statSync(session.cwd, { throwIfNoEntry: false })?.isDirectory()) return no("folder_unavailable");
       if (!adapter.closed.submit) {
         if (!adapter.closed.invocation({ id, cwd: session.cwd, text, args }, { ...closedOptions, profile })) return no("launcher_unavailable");
         if (dryRun) return { ok: true, ...sent, dispatch: "not_submitted", state: "eligible", detail: "The session is closed and can be continued." };
         const handle = RUN_PREFIX + randomUUID();
         await onHandle?.(handle);
-        const outcome = await start({ run: handle.slice(RUN_PREFIX.length), adapter: adapter.kind, id, cwd: session.cwd, text, args, profile });
+        const outcome = await start({ run: handle.slice(RUN_PREFIX.length), adapter: adapter.kind, id, cwd: session.cwd, text, args, profile, messageId });
         if (outcome === "started") return { ok: true, ...sent, dispatch: "accepted", state: "continuing", handle,
           detail: "The session was closed. It is now working on the message without a window. Check its receipt for the end: relay ping --status " + handle };
         if (Object.hasOwn(details, outcome)) return no(outcome);
@@ -178,28 +180,30 @@ export function createSessionSend({ adapters, open, reserve, settle, hostLabel =
     try { stored = (await queue.submit(binding, text)).ok === true; } catch { /* reported below */ }
     if (!stored) return { ok: false, ...sent, cause: "hold_failed", dispatch: "unknown", detail: details.hold_failed };
     return { ok: true, ...sent, dispatch: "accepted", state: "held", ...(receipt?.handle && { handle: receipt.handle }),
-      detail: `The session is closed. The message waits for it: relay pickup --adapter ${adapter.kind} --id ${id}` };
+      detail: `The session is closed. The message waits until someone picks it up in that session: relay pickup --adapter ${adapter.kind} --id ${id}` };
   };
 }
 
 const heldQueueFor = (kind, profile) => createHeldQueue(heldDescriptor(kind), { profile });
 
-// A continued session's receipt. Its end is the proof: the provider ran the
-// session with this message as its prompt and exited cleanly.
-export function continuedStatus(handle, { profile = os.homedir(), alive = processAlive } = {}) {
+// A continued session's receipt. Delivered means that the message was found in
+// the session's own record. Finished means only that the program ended normally.
+export function continuedStatus(handle, { profile = os.homedir(), alive = processAlive, bootTimeMs = Date.now() - os.uptime() * 1000 } = {}) {
   const run = typeof handle === "string" && handle.startsWith(RUN_PREFIX) ? handle.slice(RUN_PREFIX.length) : "";
   const answer = (state, detail, extra = {}) => ({ ok: state === "delivered", state, handle, kind: "send", ...extra, detail });
   if (!matches(UUID, run)) return answer("proof_unavailable", "Invalid receipt.");
   let record;
   try { record = JSON.parse(fs.readFileSync(runFile(profile, run), "utf8")); } catch {
-    return answer("proof_unavailable", "This machine has no record of that run. If it was sent a moment ago, check again. Otherwise it did not start.");
+    return answer("proof_unavailable", "This machine has no record of that run. Records are kept for 30 days. Check the session before sending again.");
   }
   const extra = { to: record.id, binding: { adapter: record.adapter, id: record.id }, startedAt: record.startedAt,
     ...(record.endedAt && { endedAt: record.endedAt, exitCode: record.exitCode }) };
-  if (record.state === "finished") return record.exitCode === 0
-    ? answer("delivered", "The session took the message, worked without a window and finished.", extra)
-    : answer("failed", `The session ended with exit code ${record.exitCode}. It may have done part of the work, so check it before sending again.` +
-      (record.errors ? " Its last error output: " + record.errors : ""), extra);
-  if (!alive(record.worker)) return answer("unknown", "The run was cut off before it reported its end. Check the session before sending again.", extra);
+  const overlap = record.opened ? " Its window was opened while it ran, so that window may not show this work, and the two may have split the session." : "";
+  if (record.state === "finished" && record.exitCode === 0) return record.arrived
+    ? answer("delivered", "The session took the message, worked without a window and finished." + overlap, extra)
+    : { ...answer("finished", "The session's program ran on the message and ended normally. Relay could not confirm in the session itself that it arrived." + overlap, extra), ok: record.arrived === undefined };
+  if (record.state === "finished") return answer("failed",  `The session ended with exit code ${record.exitCode}. It may have done part of the work, so check it before sending again.` +
+      (record.errors ? " Its last error output: " + record.errors : "") + overlap, extra);
+  if (!alive(record.worker) || Date.parse(record.startedAt) < bootTimeMs) return answer("unknown", "The run was cut off before it reported its end. Check the session before sending again.", extra);
   return answer("pending", "The session is working on the message without a window.", extra);
 }

@@ -161,11 +161,22 @@ export function readClaudePermissionMode(target, options = {}) {
 // Whether a session is running, from the process behind its registry entry.
 // The entry outlives a window that was closed or killed, so the file alone
 // proves nothing. Anything that can't be read for a live process is unknown:
-// continuing a session whose window is open splits its history.
+// continuing a session whose window is open splits its history. A window that
+// ended normally leaves no entry, so a missing one reads as closed, but not
+// while the transcript is fresh: something may be writing it unregistered.
+const FRESH_TRANSCRIPT_MS = 2 * 60 * 1000;
+function transcriptIsFresh(id, options, now) {
+  const root = projectsDir(options);
+  return fs.readdirSync(root).some(folder => {
+    const stat = fs.statSync(path.join(root, folder, id + ".jsonl"), { throwIfNoEntry: false });
+    return stat !== undefined && Math.abs(now - stat.mtimeMs) < FRESH_TRANSCRIPT_MS;
+  });
+}
+
 export function readClaudePresence(id, {
-  claudeSessionsDir = defaultClaudeSessionsDir(), alive = processAlive, bootTimeMs = Date.now() - os.uptime() * 1000,
+  claudeSessionsDir = defaultClaudeSessionsDir(), alive = processAlive, now = Date.now(), bootTimeMs = now - os.uptime() * 1000, ...options
 } = {}) {
-  let entries;
+  let entries, registered = false;
   try { entries = fs.readdirSync(claudeSessionsDir); } catch { return "unknown"; }
   let presence = "closed";
   for (const entry of entries) {
@@ -173,16 +184,37 @@ export function readClaudePresence(id, {
     let session = null;
     try { session = JSON.parse(fs.readFileSync(path.join(claudeSessionsDir, entry), "utf8")); } catch { /* judged by its process */ }
     const pid = Number(session?.pid ?? entry.slice(0, -".json".length));
-    // A process started before this boot is gone, whatever holds its number now.
-    const live = Number.isSafeInteger(pid) && pid > 0
-      ? !(Number.isFinite(session?.startedAt) && session.startedAt < bootTimeMs) && alive(pid) : true;
+    if (session?.sessionId === id) registered = true;
+    const live = Number.isSafeInteger(pid) && pid > 0 ? alive(pid) : true;
     if (!live) continue;
     if (!session?.sessionId) { if (presence === "closed") presence = "unknown"; continue; }
     if (session.sessionId !== id) continue;
+    // Older than this boot: another process may hold the number now, or the
+    // clock was corrected since. Neither can be told from the other.
+    if (Number.isFinite(session.startedAt) && session.startedAt < bootTimeMs) { presence = "unknown"; continue; }
     if (session.entrypoint !== "sdk-cli") return "open";
     presence = "running";
   }
+  if (presence === "closed" && !registered) {
+    try { if (transcriptIsFresh(id, options, now)) return "unknown"; } catch { return "unknown"; }
+  }
   return presence;
+}
+
+// Whether the session's transcript holds this relay message.
+export async function claudeTranscriptHas(id, messageId, options = {}) {
+  const root = projectsDir(options);
+  const { createInterface } = await import("node:readline");
+  for (const folder of fs.readdirSync(root)) {
+    const file = path.join(root, folder, id + ".jsonl");
+    if (!fs.existsSync(file)) continue;
+    const stream = fs.createReadStream(file, { encoding: "utf8" });
+    const lines = createInterface({ input: stream, crlfDelay: Infinity });
+    try {
+      for await (const line of lines) if (line.includes('"user"') && line.includes(messageId)) return true;
+    } finally { lines.close(); stream.destroy(); }
+  }
+  return false;
 }
 
 // The saved session and the folder it must be continued in, or null.

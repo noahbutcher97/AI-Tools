@@ -342,9 +342,9 @@ export function processAlive(pid) {
 export function findExecutable(name, { platform = process.platform, pathValue = process.env.PATH || "" } = {}) {
   const windows = platform === "win32";
   for (const dir of pathValue.split(windows ? ";" : ":")) {
-    if (!dir) continue;
+    if (!path.isAbsolute(dir)) continue;
     const file = path.join(dir, windows ? name + ".exe" : name);
-    if (fs.existsSync(file)) return file;
+    if (fs.statSync(file, { throwIfNoEntry: false })?.isFile()) return file;
   }
   return null;
 }
