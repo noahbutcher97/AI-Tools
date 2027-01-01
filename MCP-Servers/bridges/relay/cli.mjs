@@ -92,7 +92,9 @@ const sendHelp = `Usage: relay send <target> | --id LITERAL [--adapter KEY] [--h
     continue  run the session without a window, in its own folder, on this message
               A provider that forgets what it did without a window gets a
               minimized one instead (Windows only). The session fetches the
-              message there with relay pickup, and its window stays open
+              message there with relay pickup, and its window stays open.
+              This machine's settings decide its permissions, so it may stop
+              at a prompt in that window
   Relay continues a session only once its process is confirmed gone. If it runs
   without a window, don't open it before the receipt says the run has ended. It
   works unattended with the permissions it was last used with, including bypassed

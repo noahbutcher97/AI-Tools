@@ -24,12 +24,13 @@ export async function waitForHeldMessages({ id, adapter, adapters = allInstalled
   try { return await watch(); } finally { try { touch(); } catch { /* the last one still counts */ } }
 
   async function watch() {
-    for (let round = 0, closed = 0, unknown = 0, failed = 0, untouched = 0; ; round++) {
+    for (let round = 0, replaced = false, closed = 0, unknown = 0, failed = 0, untouched = 0; ; round++) {
       try { touch(); untouched = 0; } catch { if (++untouched > 30) return lost(); }
-      // This machine slept, say, and relay took the session for closed. Ending now would wake a second copy of it.
-      if (continuing(profile, adapter, id)) { await pause(pauseMs); continue; }
+      // This machine slept, say, and relay took the session for closed. Ending now would wake a second copy of it,
+      // and so would a message found later, which is for the window or run that replaced this one.
+      if (continuing(profile, adapter, id)) { replaced = true; await pause(pauseMs); continue; }
       const found = await look({ ...options, profile, id, adapter, peek: true });
-      if (found.ok && (found.messages.length || found.remaining)) return found;
+      if (!replaced && found.ok && (found.messages.length || found.remaining)) return found;
       failed = found.ok ? 0 : failed + 1;
       if (failed && (found.cause !== "storage_unavailable" || failed > 30)) return found;
       if (closed || round % presenceEvery === 0) {

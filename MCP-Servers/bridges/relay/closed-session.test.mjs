@@ -479,6 +479,11 @@ test("a window that isn't seen is never opened twice, and its message stays stor
     assert.equal((await f.send()).cause, "closed_unconfirmed", "it may still open");
     assert.equal(f.held.length, 1);
   }
+  const early = windowed(t);
+  fs.mkdirSync(path.join(early.profile, ".cross-agent-relay", "continued"), { recursive: true });
+  fs.writeFileSync(path.join(early.profile, ".cross-agent-relay", "continued", "waits"), "no folder");
+  const refusal = await early.send();
+  assert.deepEqual([refusal.ok, refusal.dispatch, early.log], [false, "not_submitted", []], "a mark that can't be made stops it before anything is stored");
   const lost = windowed(t, { stores: false });
   assert.equal((await lost.send()).cause, "hold_failed");
   assert.deepEqual(lost.log, ["receipt", "held"], "no window without the message");
@@ -501,6 +506,7 @@ test("the window's command line keeps each argument whole", async () => {
     { env: { SystemRoot: "C:\\Windows" }, run: async (command, args, options) => { seen = { command, args, ...options }; return { code }; } });
   assert.deepEqual([await open(0), await open(3), await open(1)], ["started", "no_desktop", "not_started"]);
   assert.deepEqual(JSON.parse(seen.stdin), { commandLine: 'C:\\Windows\\System32\\conhost.exe "C:\\p q\\x.exe" --say "one two"', cwd: "C:\\w" });
+  assert.deepEqual(seen.env, { SystemRoot: "C:\\Windows", PSModulePath: "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\Modules" });
   assert.equal(await openMinimized({ command: "x", args: [], cwd: "." }, { run: async () => { throw Error("cut off"); } }), "unknown");
 });
 
@@ -609,6 +615,17 @@ test("a session that waited for messages in the last two minutes is not continue
   await f.state.run;
 });
 
+test("a wait that relay replaced with a new window never ends on that window's message", async t => {
+  const profile = temp(t), lock = heldLock(profile, "sample", id);
+  let rounds = 0, looks = 0;
+  const wait = await waitForHeldMessages({ id, adapter: "sample", profile, presenceEvery: 1,
+    adapters: [{ kind: "sample", closed: { presence: () => rounds < 8 ? "open" : "closed" } }],
+    look: async () => { looks++; return rounds ? { ok: true, messages: [{}], remaining: 0 } : { ok: true, messages: [], remaining: 0 }; },
+    pause: async () => { if (++rounds === 1) fs.mkdirSync(lock, { recursive: true }); if (rounds === 3) fs.rmSync(lock, { recursive: true }); } });
+  assert.equal(wait.cause, "session_closed");
+  assert.ok(looks > 2);
+});
+
 test("a session that relay is continuing can't start a wait", async t => {
   const f = fixture(t, { script: "setTimeout(() => {}, 1500)" });
   assert.equal(waitedLately(f.profile, "sample", id), false);
@@ -626,8 +643,8 @@ test("a wait keeps its mark fresh to its end, and stays silent while relay conti
   let round = 0;
   const found = await waitForHeldMessages({ id, adapter: "sample", adapters: [f.adapter], profile: f.profile,
     look: async () => { looks.push(round); fresh.push(waitedLately(f.profile, "sample", id)); fs.utimesSync(file, old, old); return { ok: true, messages: round >= 1 ? ["x"] : [], remaining: 0 }; },
-    pause: async () => { round++; if (round === 1) fs.mkdirSync(lock, { recursive: true }); if (round === 4) fs.rmSync(lock, { recursive: true }); } });
-  assert.deepEqual([found.ok, looks, fresh], [true, [0, 4], [true, true]]);
+    pause: async () => { round++; if (round === 1) fs.mkdirSync(lock, { recursive: true }); if (round === 4) { fs.rmSync(lock, { recursive: true }); f.state.presence = "closed"; } } });
+  assert.deepEqual([found.cause, looks[0], looks[1], fresh.every(Boolean)], ["session_closed", 0, 4, true]);
   assert.equal(waitedLately(f.profile, "sample", id), true, "the end counts too");
   const ahead = new Date(Date.now() + 60 * 60 * 1000);
   fs.utimesSync(file, ahead, ahead);

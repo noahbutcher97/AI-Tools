@@ -687,7 +687,7 @@ Live at `38d9564`, a Claude recipient answered and stopped, and a Codex recipien
 
 **Why.** Run without a window, it does the work and then forgets it (above). Opened again in an ordinary minimized window, both test sessions kept what they had done, in two of two.
 
-**Change.** For a provider whose adapter has `closed.window`, `--if-closed continue` stores the message, opens the session in its own minimized console without taking the focus, and waits up to 45 seconds to see it open. The window's first prompt holds no message text, only the `relay pickup` command that fetches it. The run without a window is gone for Antigravity. Windows only, and only from a signed-in desktop: from an SSH session or a service the result is `no_desktop` and the message stays stored. The window stays open afterwards, so the session can start `relay pickup --wait` in it.
+**Change.** For a provider whose adapter has `closed.window`, `--if-closed continue` stores the message, opens the session in its own minimized console without taking the focus, and waits up to 30 seconds to see it open. The window's first prompt holds no message text, only the `relay pickup` command that fetches it. The run without a window is gone for Antigravity. Windows only, and only from a signed-in desktop: from an SSH session or a service the result is `no_desktop` and the message stays stored. The window stays open afterwards, so the session can start `relay pickup --wait` in it.
 
 **Never two windows.** The sender holds the session's lock until the window is seen and marks the session for two minutes, so a second send is refused (`closed_unconfirmed`) while a slow window may still open.
 

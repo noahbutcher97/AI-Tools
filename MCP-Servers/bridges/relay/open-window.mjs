@@ -11,14 +11,16 @@ export const quoteArgument = arg => /^[^\s"]+$/.test(arg) ? arg
 // "started", "no_desktop", "not_started" or "unknown". Started says nothing yet about the
 // session: the caller looks for it.
 export async function openMinimized({ command, args, cwd }, { env = process.env, run = runProvider } = {}) {
-  const system = path.win32.join(env.SystemRoot ?? "C:\\Windows", "System32");
+  const SystemRoot = env.SystemRoot ?? "C:\\Windows";
+  const system = path.win32.join(SystemRoot, "System32"), shell = path.win32.join(system, "WindowsPowerShell", "v1.0");
   const helper = fileURLToPath(new URL("./open-window.ps1", import.meta.url));
   // Named, because the default terminal may be one that ignores "minimized".
   const commandLine = [path.win32.join(system, "conhost.exe"), command, ...args].map(quoteArgument).join(" ");
   try {
-    const { code } = await run(path.win32.join(system, "WindowsPowerShell", "v1.0", "powershell.exe"),
+    const { code } = await run(path.win32.join(shell, "powershell.exe"),
       ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", helper],
-      { stdin: JSON.stringify({ commandLine, cwd }), env, timeoutMs: 30000, maxBytes: 16384 });
+      // Its own modules only: a sender under PowerShell 7 would pass on ones that it can't load.
+      { stdin: JSON.stringify({ commandLine, cwd }), env: { SystemRoot, PSModulePath: path.win32.join(shell, "Modules") }, timeoutMs: 15000, maxBytes: 16384 });
     return code === 0 ? "started" : code === 3 ? "no_desktop" : "not_started";
   } catch { return "unknown"; }
 }

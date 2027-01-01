@@ -24,7 +24,8 @@ const SETTINGS = "continue.json";
 // Never read as a flag by the program it is passed to.
 const MODEL_NAME = /^[A-Za-z0-9][A-Za-z0-9 ._:\/@()[\]-]{0,127}$/;
 const START_WAIT_MS = 30000;
-const WINDOW_WAIT_MS = 45000;
+// With the steps before it, less than the minute that some callers wait for an answer.
+const WINDOW_WAIT_MS = 30000;
 const MODEL_UNKNOWN = " Relay doesn't know the model it last used, so this machine's default applies. Name one with --model.";
 
 const details = {
@@ -43,8 +44,8 @@ const details = {
   invalid_model: "The model or effort is not a valid name. Nothing was sent.",
   message_too_large: "The message is too long for this session's command line. Nothing was sent.",
   not_started: "The session could not be started, so it did not get the message.",
-  no_desktop: "This session is continued in a window, and relay runs here without a desktop to open one on. The message is stored for the session and waits until it is next opened.",
-  window_not_opened: "The message is stored for the session, but its window could not be opened. It gets the message when it is next opened, so don't send it again.",
+  no_desktop: "This session is continued in a window, and relay runs here without a desktop to open one on. The message is stored and not sent again by itself.",
+  window_not_opened: "The message is stored for the session, but its window could not be opened. Don't send it again.",
   hold_failed: "The message could not be stored for this session.",
 };
 
@@ -119,7 +120,7 @@ export function launchArgs(profile, adapter, cwd) {
 // the window is seen open, and the mark keeps a second sender away from one
 // that opens late.
 async function continueInWindow({ adapter, id, text, binding, profile, planned, cwd, reserve, closedOptions, launch, pause, waitMs }) {
-  let entered = false;
+  let entered = false, stored = false;
   try {
     return await withWriter(lockDir(profile, adapter.kind, id), async () => {
       entered = true;
@@ -129,7 +130,6 @@ async function continueInWindow({ adapter, id, text, binding, profile, planned, 
       const receipt = reserve();
       try { await receipt.reserve(binding, text); } catch { /* sent without a receipt */ }
       const handle = receipt.handle ?? undefined;
-      let stored = false;
       try { stored = (await adapter.submit(binding, text)).ok === true; } catch { /* reported by the caller */ }
       if (!stored) return { state: "hold_failed", handle };
       const started = await launch({ ...planned, cwd });
@@ -140,7 +140,7 @@ async function continueInWindow({ adapter, id, text, binding, profile, planned, 
       }
       return { state: "unseen", handle };
     }, { waitMs: 1000 });
-  } catch { return entered ? { state: "unseen" } : { refused: "continuation_running" }; }
+  } catch { return stored ? { state: "unseen" } : { refused: entered ? "hold_failed" : "continuation_running" }; }
 }
 
 // The adapters that hold this exact saved session.
@@ -238,15 +238,16 @@ export function createSessionSend({ adapters, open, reserve, settle, hostLabel =
         const uses = planned.model ?? null;
         const aboutModel = uses ? ` It runs on the model ${uses}.` : MODEL_UNKNOWN;
         if (dryRun) return { ok: true, ...sent, dispatch: "not_submitted", state: "eligible", model: uses, detail: "The session is closed and can be continued in a minimized window." + aboutModel };
+        const fetchIt = ` It waits until someone picks it up in that session: relay pickup --adapter ${adapter.kind} --id ${id}`;
         const { refused: cause, state, handle } = await continueInWindow({ adapter, id, text, binding, profile, planned, cwd: session.cwd,
           reserve: () => reserve({ onHandle }), closedOptions, launch, pause, waitMs: windowWaitMs });
         if (cause) return no(cause);
         if (state === "open") return { ok: true, ...sent, dispatch: "accepted", state: "continuing", model: uses, handle,
           detail: "The session was closed. Its window is open again, minimized, and it was told to fetch the message." + aboutModel };
         if (state === "hold_failed") return { ok: false, ...sent, cause: state, dispatch: "unknown", handle, detail: details[state] };
-        if (state !== "unseen") return { ok: false, ...sent, cause: state, dispatch: "accepted", state: "held", handle, detail: details[state] };
+        if (state !== "unseen") return { ok: false, ...sent, cause: state, dispatch: "accepted", state: "held", handle, detail: details[state] + fetchIt };
         return { ok: false, ...sent, cause: "unknown", dispatch: "unknown", handle,
-          detail: "Relay started the session's window but didn't see it open. The message is stored for the session. Look at the session before sending again." };
+          detail: "Relay started the session's window but didn't see it open. The message is stored for the session. Look at the session before sending again." + fetchIt };
       }
       if (!adapter.closed.submit) {
         const planned = adapter.closed.invocation({ id, cwd: session.cwd, text, args, model, effort }, { ...closedOptions, profile });
