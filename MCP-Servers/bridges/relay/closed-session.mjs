@@ -132,7 +132,12 @@ async function continueInWindow({ adapter, id, text, binding, profile, planned, 
       const receipt = reserve();
       try { await receipt.reserve(binding, text); } catch { /* sent without a receipt */ }
       const handle = receipt.handle ?? undefined;
-      try { stored = (await adapter.submit(binding, text)).ok === true; } catch { /* reported by the caller */ }
+      let submitted;
+      try { submitted = await adapter.submit(binding, text); } catch { /* reported by the caller */ }
+      stored = submitted?.ok === true;
+      // Nothing was stored and no window opens, so the next sender needn't wait.
+      // A wait that still runs touches its record again within seconds.
+      if (submitted?.ok === false && submitted.dispatch !== "unknown") fs.utimesSync(waitFile(profile, adapter.kind, id), 0, 0);
       if (!stored) return { state: "hold_failed", handle };
       const started = await launch({ ...planned, cwd });
       if (started === "no_desktop") return { state: started, handle };

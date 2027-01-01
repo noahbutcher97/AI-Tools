@@ -491,6 +491,8 @@ test("a window that isn't seen is never opened twice, and its message stays stor
   const lost = windowed(t, { stores: false });
   assert.equal((await lost.send()).cause, "hold_failed");
   assert.deepEqual(lost.log, ["receipt", "held"], "no window without the message");
+  assert.equal((await lost.send()).cause, "hold_failed", "it is tried again at once");
+  assert.equal(lost.held.length, 2);
 });
 
 test("two senders open one window", async t => {
