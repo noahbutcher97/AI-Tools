@@ -162,8 +162,9 @@ export function readClaudePermissionMode(target, options = {}) {
 // The entry outlives a window that was closed or killed, so the file alone
 // proves nothing. Anything that can't be read for a live process is unknown:
 // continuing a session whose window is open splits its history. A window that
-// ended normally leaves no entry, so a missing one reads as closed, but not
-// while the transcript is fresh: something may be writing it unregistered.
+// ended normally leaves no entry, so a missing one reads as closed. Nothing
+// reads as closed while the transcript is fresh: an unregistered window may be
+// writing it. One that is unregistered and idle can't be seen.
 const FRESH_TRANSCRIPT_MS = 2 * 60 * 1000;
 function transcriptIsFresh(id, options, now) {
   const root = projectsDir(options);
@@ -176,7 +177,7 @@ function transcriptIsFresh(id, options, now) {
 export function readClaudePresence(id, {
   claudeSessionsDir = defaultClaudeSessionsDir(), alive = processAlive, now = Date.now(), bootTimeMs = now - os.uptime() * 1000, ...options
 } = {}) {
-  let entries, registered = false;
+  let entries;
   try { entries = fs.readdirSync(claudeSessionsDir); } catch { return "unknown"; }
   let presence = "closed";
   for (const entry of entries) {
@@ -184,7 +185,6 @@ export function readClaudePresence(id, {
     let session = null;
     try { session = JSON.parse(fs.readFileSync(path.join(claudeSessionsDir, entry), "utf8")); } catch { /* judged by its process */ }
     const pid = Number(session?.pid ?? entry.slice(0, -".json".length));
-    if (session?.sessionId === id) registered = true;
     const live = Number.isSafeInteger(pid) && pid > 0 ? alive(pid) : true;
     if (!live) continue;
     if (!session?.sessionId) { if (presence === "closed") presence = "unknown"; continue; }
@@ -195,7 +195,7 @@ export function readClaudePresence(id, {
     if (session.entrypoint !== "sdk-cli") return "open";
     presence = "running";
   }
-  if (presence === "closed" && !registered) {
+  if (presence === "closed") {
     try { if (transcriptIsFresh(id, options, now)) return "unknown"; } catch { return "unknown"; }
   }
   return presence;

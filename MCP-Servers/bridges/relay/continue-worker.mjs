@@ -75,7 +75,7 @@ export async function continueSession({ run, adapter: kind, id, cwd, text, args,
       child.stderr.destroy();
       if (!exit) return withdraw("not_started");
       let arrived, opened;
-      try { arrived = await adapter.closed.arrived?.(id, messageId, { ...options, profile }); } catch { /* reads as not checked */ }
+      try { arrived = await adapter.closed.arrived?.(id, messageId, { ...options, profile }); } catch { arrived = false; }
       try { opened = adapter.closed.presence(id, options) === "open"; } catch { /* reads as not seen */ }
       await record(profile, run, { ...base, state: "finished", ...(arrived !== undefined && { arrived }), ...(opened && { opened }), endedAt: new Date(now()).toISOString(), exitCode: exit.code,
         ...(exit.code !== 0 && errors.trim() && { errors: errors.trim() }) });

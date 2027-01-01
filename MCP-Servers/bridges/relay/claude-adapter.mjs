@@ -302,7 +302,7 @@ const closed = Object.freeze({
   arrived: claudeTranscriptHas,
   // Everything about the calling session, and a config folder other than the
   // one relay checked. How this machine signs in stays.
-  callerEnv: /^(CLAUDECODE|CLAUDE_CONFIG_DIR|CLAUDE_CODE_(?!OAUTH_TOKEN$|USE_|GIT_BASH_PATH$).*)$/i,
+  callerEnv: /^(CLAUDECODE|CLAUDE_CONFIG_DIR|CLAUDE_CODE_(?!OAUTH_TOKEN$|USE_|SKIP_\w+_AUTH$|CLIENT_|GIT_BASH_PATH$).*)$/i,
   invocation({ id, cwd, text, args = [] }, options = {}) {
     const command = findExecutable("claude", options);
     if (!command) return null;

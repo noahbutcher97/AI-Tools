@@ -344,7 +344,7 @@ export function findExecutable(name, { platform = process.platform, pathValue = 
   for (const dir of pathValue.split(windows ? ";" : ":")) {
     if (!path.isAbsolute(dir)) continue;
     const file = path.join(dir, windows ? name + ".exe" : name);
-    if (fs.statSync(file, { throwIfNoEntry: false })?.isFile()) return file;
+    try { if (fs.statSync(file).isFile()) return file; } catch { /* absent or unreadable: try the next */ }
   }
   return null;
 }

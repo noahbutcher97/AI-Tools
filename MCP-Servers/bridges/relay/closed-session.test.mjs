@@ -138,6 +138,7 @@ test("a failed run, a cut-off run and an unknown receipt are never reported as d
   fs.writeFileSync(file, JSON.stringify({ ...record, state: "running" }));
   assert.equal(continuedStatus(handle, { profile: f.profile, alive: () => false }).state, "unknown");
   assert.equal(continuedStatus(handle, { profile: f.profile, alive: () => true }).state, "pending");
+  assert.equal(continuedStatus(handle, { profile: f.profile, alive: () => true, bootTimeMs: Date.now() + 1000 }).state, "unknown");
   assert.equal(continuedStatus(RUN_PREFIX + id, { profile: f.profile }).state, "proof_unavailable");
   assert.equal(continuedStatus(RUN_PREFIX + "../../x", { profile: f.profile }).state, "proof_unavailable");
 });
@@ -353,8 +354,8 @@ test("Antigravity continues only its CLI's own conversations, with the lock free
 
 test("the caller's identity never reaches the continued session", () => {
   const env = { PATH: "p", claudecode: "1", CLAUDE_CODE_SESSION_ID: "a", CODEX_THREAD_ID: "b", ANTIGRAVITY_CONVERSATION_ID: "c", ANTHROPIC_MODEL: "kept",
-    CLAUDE_CONFIG_DIR: "d", CLAUDE_CODE_SESSION_ACCESS_TOKEN: "e", CLAUDE_CODE_OAUTH_TOKEN: "own" };
-  assert.deepEqual(childEnvironment(allInstalledAdapters, env), { PATH: "p", ANTHROPIC_MODEL: "kept", CLAUDE_CODE_OAUTH_TOKEN: "own" });
+    CLAUDE_CONFIG_DIR: "d", CLAUDE_CODE_SESSION_ACCESS_TOKEN: "e", CLAUDE_CODE_OAUTH_TOKEN: "own", CLAUDE_CODE_SKIP_BEDROCK_AUTH: "1" };
+  assert.deepEqual(childEnvironment(allInstalledAdapters, env), { PATH: "p", ANTHROPIC_MODEL: "kept", CLAUDE_CODE_OAUTH_TOKEN: "own", CLAUDE_CODE_SKIP_BEDROCK_AUTH: "1" });
 });
 
 test("the CLI accepts the choice only for an exact session", () => {

@@ -23,7 +23,7 @@ const START_WAIT_MS = 30000;
 const details = {
   session_not_found: "No saved session has this exact ID on this machine. Check the ID and the adapter.",
   session_closed: "The session is closed. Nothing was sent. Choose hold or continue to reach it.",
-  closed_unconfirmed: "Relay could not confirm that this session's process is gone, so it did not continue it. Nothing was sent.",
+  closed_unconfirmed: "Relay could not confirm that this session's process is gone, so it did not continue it. Nothing was sent. If it was closed or finished a moment ago, try again in two minutes.",
   continuation_running: "This session is already running without a window from an earlier message. Nothing was sent. Try again when it has finished.",
   folder_unavailable: "The folder this session worked in is missing or unknown, so it can't be continued. Nothing was sent.",
   continue_unsupported: "Relay has no way to continue a closed session of this kind. Nothing was sent.",
@@ -204,6 +204,7 @@ export function continuedStatus(handle, { profile = os.homedir(), alive = proces
     : { ...answer("finished", "The session's program ran on the message and ended normally. Relay could not confirm in the session itself that it arrived." + overlap, extra), ok: record.arrived === undefined };
   if (record.state === "finished") return answer("failed",  `The session ended with exit code ${record.exitCode}. It may have done part of the work, so check it before sending again.` +
       (record.errors ? " Its last error output: " + record.errors : "") + overlap, extra);
-  if (!alive(record.worker) || Date.parse(record.startedAt) < bootTimeMs) return answer("unknown", "The run was cut off before it reported its end. Check the session before sending again.", extra);
+  if (alive(record.worker) && Date.parse(record.startedAt) < bootTimeMs) return answer("unknown", "Relay can't tell whether this run is still going: it began before this machine's last start, or the clock was corrected. Check the session before sending again.", extra);
+  if (!alive(record.worker)) return answer("unknown", "The run was cut off before it reported its end. Check the session before sending again.", extra);
   return answer("pending", "The session is working on the message without a window.", extra);
 }
