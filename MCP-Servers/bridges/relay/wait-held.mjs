@@ -22,13 +22,15 @@ export async function waitForHeldMessages({ id, adapter, adapters = allInstalled
   const file = waitFile(profile, adapter, id);
   const touch = () => { const at = new Date(); fs.utimesSync(file, at, at); };
   const lost = () => no("storage_unavailable", "Relay can't keep the record that this session is waiting, so it doesn't wait.");
-  try { await preparePrivateFile(file); touch(); } catch { return lost(); }
+  try { try { touch(); } catch { await preparePrivateFile(file); touch(); } } catch { return lost(); }
   if (continuing(profile, adapter, id)) return no("continuation_running", "Relay is running this session without a window, and a wait would keep that run from ending. Finish the work and end.");
   try { return await watch(); } finally { try { touch(); } catch { /* the last one still counts */ } }
 
   async function watch() {
     for (let round = 0, closed = 0, unknown = 0, failed = 0, untouched = 0; ; round++) {
       try { touch(); untouched = 0; } catch { if (++untouched > 30) return lost(); }
+      // This machine slept, say, and relay took the session for closed. Ending now would wake a second copy of it.
+      if (continuing(profile, adapter, id)) { await pause(pauseMs); continue; }
       const found = await look({ ...options, profile, id, adapter, peek: true });
       if (found.ok && (found.messages.length || found.remaining)) return found;
       failed = found.ok ? 0 : failed + 1;

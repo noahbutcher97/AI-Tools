@@ -26,7 +26,7 @@ const details = {
   session_not_found: "No saved session has this exact ID on this machine. Check the ID and the adapter.",
   session_closed: "The session is closed. Nothing was sent. Choose hold or continue to reach it.",
   closed_unconfirmed: "Relay could not confirm that this session's process is gone, so it did not continue it. Nothing was sent. If it was closed or finished a moment ago, try again in two minutes.",
-  waiting: "This session was waiting for its messages within the last two minutes, and the end of that wait can still give it a turn, so relay did not continue it. Nothing was sent. Try again in two minutes.",
+  waiting: "This session started or ran a wait for its messages in the last two minutes, and the end of a wait can still give it a turn, so relay did not continue it. Nothing was sent. Try again in two minutes.",
   continuation_running: "This session is already running without a window from an earlier message. Nothing was sent. Try again when it has finished.",
   folder_unavailable: "The folder this session worked in is missing or unknown, so it can't be continued. Nothing was sent.",
   continue_unsupported: "Relay has no way to continue a closed session of this kind. Nothing was sent.",
@@ -61,13 +61,17 @@ const SILENT_MS = 6 * BEAT_MS;
 const WAIT_QUIET_MS = 2 * 60 * 1000;
 export const waitFile = (profile, adapter, id) => path.join(runsDir(profile), "waits", digest(adapter + ":" + id));
 export function waitedLately(profile, adapter, id, now = Date.now()) {
-  try { return now - fs.lstatSync(waitFile(profile, adapter, id)).mtimeMs < WAIT_QUIET_MS; } catch (err) { return err.code !== "ENOENT"; }
+  return touchedWithin(waitFile(profile, adapter, id), WAIT_QUIET_MS, now);
 }
 
-// Whether a worker is continuing this session now. It holds the lock throughout.
-export function continuing(profile, adapter, id, alive = processAlive) {
-  try { return fs.readdirSync(path.join(lockDir(profile, adapter, id), ".writer")).some(owner => alive(Number(owner.split("-")[0]))); }
-  catch (err) { return err.code !== "ENOENT"; }
+// Whether a worker is continuing this session now. It holds this lock, and
+// touches it, for the whole run.
+export const heldLock = (profile, adapter, id) => path.join(lockDir(profile, adapter, id), ".writer");
+export const continuing = (profile, adapter, id, now = Date.now()) => touchedWithin(heldLock(profile, adapter, id), SILENT_MS, now);
+
+// A time in the future comes from a corrected clock and says nothing.
+function touchedWithin(file, ms, now) {
+  try { return Math.abs(now - fs.lstatSync(file).mtimeMs) < ms; } catch (err) { return err.code !== "ENOENT"; }
 }
 
 // Folder names differ by case only where the file system tells them apart.

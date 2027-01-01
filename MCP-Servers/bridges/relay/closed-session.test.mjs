@@ -11,7 +11,7 @@ import { createAntigravityAdapter } from "./antigravity-adapter.mjs";
 import { builtinAdapter } from "./builtin-adapters.mjs";
 import { encodeProjectDir, locateClaudeSession, readClaudePresence } from "./claude-reader.mjs";
 import { parseArgs } from "./client.mjs";
-import { continuedStatus, createSessionSend, launchArgs, RUN_PREFIX, runFile, waitedLately, waitFile } from "./closed-session.mjs";
+import { continuedStatus, continuing, createSessionSend, heldLock, launchArgs, RUN_PREFIX, runFile, waitedLately, waitFile } from "./closed-session.mjs";
 import { childEnvironment, continueSession } from "./continue-worker.mjs";
 import { findExecutable } from "./relay-leaf.mjs";
 import { addIndexedSession } from "./fixtures/session-index.mjs";
@@ -548,4 +548,32 @@ test("a session that relay is continuing can't start a wait", async t => {
   const wait = await waitForHeldMessages({ id, adapter: "sample", adapters: [f.adapter], profile: f.profile, look: async () => assert.fail("it must not look") });
   assert.equal(wait.cause, "continuation_running");
   await f.state.run;
+});
+
+test("a wait keeps its mark fresh to its end, and stays silent while relay continues the session", async t => {
+  const f = fixture(t, { presence: "open" });
+  const old = new Date(Date.now() - 3 * 60 * 1000), file = waitFile(f.profile, "sample", id), lock = heldLock(f.profile, "sample", id);
+  const fresh = [];
+  const looks = [];
+  let round = 0;
+  const found = await waitForHeldMessages({ id, adapter: "sample", adapters: [f.adapter], profile: f.profile,
+    look: async () => { looks.push(round); fresh.push(waitedLately(f.profile, "sample", id)); fs.utimesSync(file, old, old); return { ok: true, messages: round >= 1 ? ["x"] : [], remaining: 0 }; },
+    pause: async () => { round++; if (round === 1) fs.mkdirSync(lock, { recursive: true }); if (round === 4) fs.rmSync(lock, { recursive: true }); } });
+  assert.deepEqual([found.ok, looks, fresh], [true, [0, 4], [true, true]]);
+  assert.equal(waitedLately(f.profile, "sample", id), true, "the end counts too");
+  const ahead = new Date(Date.now() + 60 * 60 * 1000);
+  fs.utimesSync(file, ahead, ahead);
+  assert.equal(waitedLately(f.profile, "sample", id), false, "a corrected clock doesn't block the session");
+});
+
+test("the lock of a dead worker stops counting, and a working one keeps it fresh", async t => {
+  const f = fixture(t, { script: "setTimeout(() => {}, 1500)" });
+  const lock = heldLock(f.profile, "sample", id), old = new Date(Date.now() - 3 * 60 * 1000);
+  const run = continueSession({ run: randomUUID(), adapter: "sample", id, cwd: f.cwd, text: "x", args: [], profile: f.profile }, () => {}, { adapters: [f.adapter], beatMs: 200 });
+  await until(() => continuing(f.profile, "sample", id));
+  fs.utimesSync(lock, old, old);
+  assert.equal(continuing(f.profile, "sample", id), false);
+  await until(() => continuing(f.profile, "sample", id));
+  await run;
+  assert.equal(continuing(f.profile, "sample", id), false);
 });
