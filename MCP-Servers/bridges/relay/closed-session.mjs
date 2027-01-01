@@ -26,6 +26,7 @@ const details = {
   session_not_found: "No saved session has this exact ID on this machine. Check the ID and the adapter.",
   session_closed: "The session is closed. Nothing was sent. Choose hold or continue to reach it.",
   closed_unconfirmed: "Relay could not confirm that this session's process is gone, so it did not continue it. Nothing was sent. If it was closed or finished a moment ago, try again in two minutes.",
+  waiting: "This session was waiting for its messages within the last two minutes, and the end of that wait can still give it a turn, so relay did not continue it. Nothing was sent. Try again in two minutes.",
   continuation_running: "This session is already running without a window from an earlier message. Nothing was sent. Try again when it has finished.",
   folder_unavailable: "The folder this session worked in is missing or unknown, so it can't be continued. Nothing was sent.",
   continue_unsupported: "Relay has no way to continue a closed session of this kind. Nothing was sent.",
@@ -53,6 +54,21 @@ export const lockDir = (profile, adapter, id) => path.join(runsDir(profile), "lo
 // run is still going, because the system gives a dead worker's ID to others.
 export const BEAT_MS = 20000;
 const SILENT_MS = 6 * BEAT_MS;
+
+// `pickup --wait` in a session touches this while it runs and once at its end.
+// Its end gives the session a turn, even one whose window has closed, so a
+// session is not continued until two minutes after the last touch.
+const WAIT_QUIET_MS = 2 * 60 * 1000;
+export const waitFile = (profile, adapter, id) => path.join(runsDir(profile), "waits", digest(adapter + ":" + id));
+export function waitedLately(profile, adapter, id, now = Date.now()) {
+  try { return now - fs.lstatSync(waitFile(profile, adapter, id)).mtimeMs < WAIT_QUIET_MS; } catch (err) { return err.code !== "ENOENT"; }
+}
+
+// Whether a worker is continuing this session now. It holds the lock throughout.
+export function continuing(profile, adapter, id, alive = processAlive) {
+  try { return fs.readdirSync(path.join(lockDir(profile, adapter, id), ".writer")).some(owner => alive(Number(owner.split("-")[0]))); }
+  catch (err) { return err.code !== "ENOENT"; }
+}
 
 // Folder names differ by case only where the file system tells them apart.
 const folderKey = dir => process.platform === "win32" ? normalizeCwd(dir) : path.resolve(dir).replace(/\/$/, "");
@@ -161,6 +177,7 @@ export function createSessionSend({ adapters, open, reserve, settle, hostLabel =
     if (limit && text.length > limit && (ifClosed === "continue" || adapter.closed.submit)) return no("message_too_large");
 
     if (ifClosed === "continue") {
+      if (waitedLately(profile, adapter.kind, id)) return no("closed_unconfirmed", details.waiting);
       // Continuing must never give a session more rights than it had.
       if (session.widened) return no("permissions_not_kept");
       let args;

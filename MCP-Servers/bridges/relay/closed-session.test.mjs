@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -10,7 +11,7 @@ import { createAntigravityAdapter } from "./antigravity-adapter.mjs";
 import { builtinAdapter } from "./builtin-adapters.mjs";
 import { encodeProjectDir, locateClaudeSession, readClaudePresence } from "./claude-reader.mjs";
 import { parseArgs } from "./client.mjs";
-import { continuedStatus, createSessionSend, launchArgs, RUN_PREFIX, runFile } from "./closed-session.mjs";
+import { continuedStatus, createSessionSend, launchArgs, RUN_PREFIX, runFile, waitedLately, waitFile } from "./closed-session.mjs";
 import { childEnvironment, continueSession } from "./continue-worker.mjs";
 import { findExecutable } from "./relay-leaf.mjs";
 import { addIndexedSession } from "./fixtures/session-index.mjs";
@@ -521,4 +522,30 @@ test("waiting for a held message ends on a message or on a closed window, and ta
   const found = await wait(["open"], { pause: async () => { if (++rounds === 3) assert.ok((await held.submit({ id, adapter: "antigravity" }, "hello")).ok !== false); } });
   assert.deepEqual([found.ok, found.messages.length, rounds], [true, 1, 3]);
   assert.equal((await pickupHeldMessages({ adapter: "antigravity", id, profile })).messages.length, 1, "still there to pick up");
+});
+
+test("a session that waited for messages in the last two minutes is not continued", async t => {
+  const f = fixture(t);
+  const wait = await waitForHeldMessages({ id, adapter: "sample", adapters: [f.adapter], profile: f.profile, pause: async () => {}, look: async () => ({ ok: true, messages: [], remaining: 0 }) });
+  assert.equal(wait.cause, "session_closed");
+  const refused = await f.send("continue");
+  assert.deepEqual([refused.cause, refused.dispatch, f.state.started.length], ["closed_unconfirmed", "not_submitted", 0]);
+  // The worker looks again, for a wait that began after the first check.
+  const job = { run: randomUUID(), adapter: "sample", id, cwd: f.cwd, text: "x", args: [], profile: f.profile };
+  const states = [];
+  await continueSession(job, state => states.push(state), { adapters: [f.adapter] });
+  assert.deepEqual(states, ["closed_unconfirmed"]);
+  const old = new Date(Date.now() - 3 * 60 * 1000);
+  fs.utimesSync(waitFile(f.profile, "sample", id), old, old);
+  assert.equal((await f.send("continue")).state, "continuing");
+  await f.state.run;
+});
+
+test("a session that relay is continuing can't start a wait", async t => {
+  const f = fixture(t, { script: "setTimeout(() => {}, 1500)" });
+  assert.equal(waitedLately(f.profile, "sample", id), false);
+  assert.equal((await f.send("continue")).state, "continuing");
+  const wait = await waitForHeldMessages({ id, adapter: "sample", adapters: [f.adapter], profile: f.profile, look: async () => assert.fail("it must not look") });
+  assert.equal(wait.cause, "continuation_running");
+  await f.state.run;
 });

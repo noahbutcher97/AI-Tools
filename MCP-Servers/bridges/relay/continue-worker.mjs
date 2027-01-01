@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { BEAT_MS, lockDir, runFile } from "./closed-session.mjs";
+import { BEAT_MS, lockDir, runFile, waitedLately } from "./closed-session.mjs";
 import { withWriter } from "./held-queue.mjs";
 import { allInstalledAdapters } from "./installed-readers.mjs";
 import { writeNewPrivateFile } from "./private-file.mjs";
@@ -56,6 +56,7 @@ export async function continueSession({ run, adapter: kind, id, cwd, text, args,
       // Last look, right before the start: the window may have been opened since.
       const presence = adapter.closed.presence(id, options);
       if (presence !== "closed") return withdraw(presence === "running" ? "continuation_running" : "closed_unconfirmed");
+      if (waitedLately(profile, kind, id)) return withdraw("closed_unconfirmed");
       let child;
       try {
         child = launch(command.command, command.args, { cwd, shell: false, windowsHide: true, stdio: ["pipe", "ignore", "pipe"],
