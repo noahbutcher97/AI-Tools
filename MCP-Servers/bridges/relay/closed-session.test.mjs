@@ -158,7 +158,8 @@ test("a receipt says delivered only when the session's own record has the messag
 });
 
 test("a program the session leaves behind doesn't keep its run open", async t => {
-  const f = fixture(t, { script: `require("child_process").spawn(process.execPath,["-e","setTimeout(()=>{},8000)"],{detached:true,stdio:["ignore","ignore","inherit"]}).unref()` });
+  // It runs outside the fixture: Windows can't remove a folder a program is still in.
+  const f = fixture(t, { script: `require("child_process").spawn(process.execPath,["-e","setTimeout(()=>{},8000)"],{cwd:require("path").dirname(process.execPath),detached:true,stdio:["ignore","ignore","inherit"]}).unref()` });
   const { handle } = await f.send("continue");
   const began = Date.now();
   await f.state.run;
