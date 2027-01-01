@@ -33,6 +33,7 @@ const details = {
   settings_invalid: "~/.cross-agent-relay/continue.json can't be used, so nothing was continued or sent. Expected {\"rules\":[{\"adapter\":\"KEY\",\"under\":\"FOLDER\",\"args\":[\"--flag\"]}]}.",
   settings_unsupported: "~/.cross-agent-relay/continue.json sets launch arguments for this session, but its provider continues it with its saved settings and takes none. Nothing was sent. Remove that rule, or use hold.",
   model_unsupported: "This session's provider continues it with the model and effort it was last used with, so relay can't set them. Nothing was sent. Leave them out.",
+  permissions_not_kept: "This session worked with limited access, or its access is not recorded, and its provider would continue it with this machine's default access, which can be wider. Nothing was sent. Use hold, or open the session yourself.",
   invalid_model: "The model or effort is not a valid name. Nothing was sent.",
   message_too_large: "The message is too long for this session's command line. Nothing was sent.",
   not_started: "The session could not be started, so it did not get the message.",
@@ -131,8 +132,11 @@ export function createSessionSend({ adapters, open, reserve, settle, hostLabel =
     if (host !== undefined && host !== local) return refused("nonlocal_host", "A closed session can only be reached on its own machine. Run this there.");
     if (!found.length) {
       // An open window may be one this machine can reach but not continue.
-      const openIn = among.filter(adapter => { try { return adapter.closed.presence(id, closedOptions) === "open"; } catch { return false; } });
-      return openIn.length === 1 ? open({ ...selector, adapter: openIn[0].kind }, options) : refused("session_not_found");
+      const look = adapter => { try { return adapter.closed.presence(id, closedOptions); } catch { return "unknown"; } };
+      const openIn = among.filter(adapter => look(adapter) === "open");
+      if (openIn.length === 1) return open({ ...selector, adapter: openIn[0].kind }, options);
+      // Not found doesn't mean gone while the one provider asked can't tell.
+      return refused(kind !== undefined && look(among[0]) !== "closed" ? "closed_unconfirmed" : "session_not_found");
     }
     if (found.length > 1) return refused("ambiguous", "More than one provider has this session ID. Name its adapter.");
     const [{ adapter, session }] = found;
@@ -156,6 +160,8 @@ export function createSessionSend({ adapters, open, reserve, settle, hostLabel =
     if (limit && text.length > limit && (ifClosed === "continue" || adapter.closed.submit)) return no("message_too_large");
 
     if (ifClosed === "continue") {
+      // Continuing must never give a session more rights than it had.
+      if (session.widened) return no("permissions_not_kept");
       let args;
       try { args = launchArgs(profile, adapter.kind, session.cwd); } catch { return no("settings_invalid"); }
       if (adapter.closed.submit && args.length) return no("settings_unsupported");

@@ -632,7 +632,8 @@ Live at `38d9564`, a Claude recipient answered and stopped, and a Codex recipien
 - A continued Claude Code or Antigravity session runs in a detached worker, so the command returns once it has started. Its receipt (`continued.<id>`) reads pending, delivered, finished, failed or unknown through `relay ping --status`. Codex continues its thread through its own local daemon and keeps its ordinary receipt.
 - Delivered means that the message was found in the session's own record. Finished means only that the program ended normally, which is all that is known for Antigravity.
 - A continued session works unattended. A Claude Code session keeps the permission mode recorded in its transcript, bypassed prompts included. The machine's owner can set launch arguments per provider and folder in `~/.cross-agent-relay/continue.json`. A sender can't pass any. A rule for Codex is refused, because its daemon takes none.
-- A continued session keeps its model: Claude Code's is read from the last answer in its transcript. Antigravity's saved conversation doesn't tell relay its model, so the sender names it with `--model` and `--effort`; otherwise the result says that the machine's default applies. The owner's launch arguments win. Codex keeps both by itself.
+- A continued session keeps its model: Claude Code's is read from the last answer in its transcript. Antigravity's saved conversation doesn't tell relay its model, so the sender names it with `--model` and `--effort`; otherwise the result says that the machine's default applies. The owner's launch arguments win. Codex keeps its model and effort by itself.
+- A Codex thread is continued only if its last turn had full access. Codex CLI 0.180.0 continues a thread with the machine's default sandbox, so a restricted thread would come back with more rights. Its index records the last turn's policy; anything restricted, unknown or unreadable is refused as `permissions_not_kept`, and hold still works. Codex offers no way to name a sandbox for a queued message. A thread that was widened before, by anything, can't be recognised.
 - A running worker touches its record every 20 seconds. A record that has been silent for two minutes reads as unknown, because its process number may belong to another program.
 - The caller's session variables and config folder don't reach the continued session.
 
@@ -650,4 +651,6 @@ Live at `38d9564`, a Claude recipient answered and stopped, and a Codex recipien
 
 **Flaky on hosted Windows.** Two `run-handoff` tests failed once on `2287927` with `not_started` and passed on a re-run of the same commit. This change doesn't touch the code they test. The likely cause is their start deadline on a slow runner; that is not proven.
 
-**Pending.** A live Windows run of the model lines, and the operator walkthrough.
+**Live on Windows, `d960c2e`.** A Claude Code session kept its model, and an Antigravity session kept the one named with `--model` and `--effort`. A Codex thread started with `workspace-write` came back with full access, which the refusal above now prevents. In 87 threads compared, the index matched the newest turn on full or restricted access. A finished Codex thread read as open for about one minute, then as closed. Whether a Claude Code session keeps its effort is not known; a sender can name it.
+
+**Pending.** A live Windows check of the refusal, and the operator walkthrough.

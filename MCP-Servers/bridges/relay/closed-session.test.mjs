@@ -313,6 +313,13 @@ test("Codex queues for a closed thread, resumes it when asked, and never reads a
   const send = createSessionSend({ adapters: [builtinAdapter("codex")], profile, closedOptions, open: async () => ({ state: "open route" }),
     reserve: () => ({ handle: "local-proof.x", async reserve() {} }), settle: async (result, handle) => ({ ...result, handle }) });
   const attempt = ifClosed => send({ id }, { message: "hello", ifClosed });
+  // Codex continues a thread with the machine's default sandbox, so a restricted one would gain rights.
+  for (const sandbox of [{ type: "managed" }, { type: "workspace-write" }, { type: "read-only" }, { type: "new-kind" }, null]) {
+    addIndexedSession(DatabaseSync, codexHome, id, profile, "user", sandbox);
+    assert.equal((await attempt("continue")).cause, "permissions_not_kept");
+  }
+  assert.deepEqual(calls, []);
+  addIndexedSession(DatabaseSync, codexHome, id, profile, "user", { type: "danger-full-access" });
   assert.equal((await attempt("hold")).state, "held");
   assert.equal((await attempt("continue")).state, "continuing");
   assert.deepEqual(calls, [{ to: id, resume: false }, { to: id, resume: true }]);
@@ -413,6 +420,8 @@ test("an open window that can't be continued later is still reached", async t =>
   const f = fixture(t, { presence: "open" });
   f.adapter.closed.locate = async () => null;
   assert.equal((await f.send("continue")).state, "queued");
+  f.state.presence = "unknown";
+  assert.equal((await f.send("continue")).cause, "closed_unconfirmed");
   f.state.presence = "closed";
   assert.equal((await f.send("continue")).cause, "session_not_found");
 });

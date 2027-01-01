@@ -312,7 +312,8 @@ async function deliverLegacy(ctx) {
 
 // Codex keeps a queue for closed threads too, so a held message is simply
 // queued. --resume then loads the thread in the local Codex daemon, with the
-// folder, permissions and model the thread was saved with. A failed resume is
+// folder, model and approval policy the thread was saved with, but with this
+// machine's default sandbox; locateCodexThread marks a thread that would widen. A failed resume is
 // only a warning beside exit 0 (Codex CLI 0.180.0), and leaves the message queued.
 const RESUME_FAILED = /message was queued, but could not resume/i;
 async function submitClosed(id, text, { resume, runQueue = defaultRunQueue, codexHome = defaultCodexHome() } = {}) {

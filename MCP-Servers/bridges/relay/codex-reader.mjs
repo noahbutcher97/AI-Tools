@@ -283,6 +283,21 @@ export function readCodexPresence(id, { codexHome = defaultCodexHome(), platform
   } catch { return "unknown"; }
 }
 
+// Whether the thread's last turn ran with full access. Codex CLI 0.180.0 loads a
+// continued thread with this machine's default sandbox, not the thread's own,
+// so a restricted one would come back with more rights. Its index records the
+// newest turn's policy in either of two formats. Anything else, or no record,
+// counts as restricted.
+const FULL_ACCESS = new Set(["disabled", "danger-full-access"]);
+async function hasFullAccess(codexHome, id, openDb) {
+  let db;
+  try {
+    db = await openDb(path.join(codexHome, "state_5.sqlite"));
+    const row = db.prepare("select sandbox_policy from threads where lower(id) = ?").get(id.toLowerCase());
+    return FULL_ACCESS.has(JSON.parse(row.sandbox_policy).type);
+  } catch { return false; } finally { db?.close?.(); }
+}
+
 // A saved thread that a person's session may receive messages in, or null. The
 // same provenance rule as for an open thread: never one of Codex's subagents.
 export async function locateCodexThread(id, { codexHome = defaultCodexHome(), openDb = defaultOpenDb,
@@ -296,7 +311,7 @@ export async function locateCodexThread(id, { codexHome = defaultCodexHome(), op
   const row = index.get(id.toLowerCase());
   if (!row?.rolloutPath) return null;
   const vouched = !row.threadSource && readRegisteredThreads(registeredThreadsFile, warnings).ids.has(id) && await isCliThread(codexHome, id, openDb);
-  return { cwd: row.cwd, ...(row.threadSource !== "user" && !vouched && { refused: "Codex doesn't classify this thread as a person's session, so relay won't continue it." }) };
+  return { cwd: row.cwd, widened: !await hasFullAccess(codexHome, id, openDb), ...(row.threadSource !== "user" && !vouched && { refused: "Codex doesn't classify this thread as a person's session, so relay won't continue it." }) };
 }
 
 export function openStore(codexHome, openDb) {
