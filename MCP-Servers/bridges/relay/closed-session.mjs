@@ -245,7 +245,7 @@ export function createSessionSend({ adapters, open, reserve, settle, hostLabel =
         const uses = planned.model ?? null;
         const aboutModel = uses ? ` It runs on the model ${uses}.` : MODEL_UNKNOWN;
         if (dryRun) return { ok: true, ...sent, dispatch: "not_submitted", state: "eligible", model: uses, detail: "The session is closed and can be continued in a minimized window." + aboutModel };
-        const fetchIt = ` It waits until someone picks it up in that session: relay pickup --adapter ${adapter.kind} --id ${id}`;
+        const fetchIt = " " + fetchLater(adapter.kind, id);
         const { refused: cause, state, handle } = await continueInWindow({ adapter, id, text, binding, profile, planned, cwd: session.cwd,
           reserve: () => reserve({ onHandle }), closedOptions, launch, pause, waitMs: windowWaitMs });
         if (cause) return no(cause);
@@ -296,13 +296,24 @@ export function createSessionSend({ adapters, open, reserve, settle, hostLabel =
     try { stored = (await queue.submit(binding, text)).ok === true; } catch { /* reported below */ }
     if (!stored) return { ok: false, ...sent, cause: "hold_failed", dispatch: "unknown", detail: details.hold_failed };
     return { ok: true, ...sent, dispatch: "accepted", state: "held", ...(receipt?.handle && { handle: receipt.handle }),
-      detail: `The session is closed. The message waits until someone picks it up in that session: relay pickup --adapter ${adapter.kind} --id ${id}` };
+      detail: "The session is closed. " + fetchLater(adapter.kind, id) };
   };
 }
 
 // Single quotes: a double one inside an argument is read differently by each
 // program on the way to the window.
 const windowPrompt = (kind, id) => `A relay message is waiting for this session. Fetch it with: node '${fileURLToPath(new URL("./cli.mjs", import.meta.url))}' pickup --adapter ${kind} --id ${id}. Then do what it asks, within your own rules.`;
+
+// Whoever empties the queue is recorded as having the message, so a sender must not.
+const fetchLater = (kind, id) => `The message waits for the session itself. Don't send it again, and don't fetch it yourself, or the session never gets it. Once its window is open again, tell it to run: relay pickup --adapter ${kind} --id ${id}`;
+
+// Emptying the queue of a closed session takes its messages away unread, and
+// their receipts would say delivered. Only the session's own shell may.
+export function foreignPickup({ id, adapter, caller, adapters }) {
+  if (caller?.provider === adapter && caller.id === id) return null;
+  if (adapters.find(row => row.kind === adapter)?.closed?.presence?.(id) !== "closed") return null;
+  return { ok: false, cause: "session_closed", detail: "That session is closed, and its messages are only for the session itself. Nothing was taken. Use --peek to read them. To deliver them, open the session and tell it to run this command." };
+}
 
 const heldQueueFor = (kind, profile) => createHeldQueue(heldDescriptor(kind), { profile });
 

@@ -37,7 +37,7 @@ const resolutionDetails = {
   resolved: "Exact local match. This lookup did not send a notice.",
   invalid_selector: "Use the literal session ID and, if needed, its adapter and local host label.",
   unknown_adapter: "This local reader is not enabled. Check the adapter keys in list --json.",
-  missing: "No exact local match. Check the raw ID and its case in list --scope all --json.",
+  missing: "No exact local match. Check the raw ID and its case in list --scope all --json. A closed session may not be listed: relay send --id ID --adapter KEY --if-closed report finds it.",
   incomplete_inventory: "Local inventory is incomplete. Check reader coverage or specify the known adapter.",
   ambiguous: "Multiple sessions match. In list --scope all --json, the row's kind is its adapter key. Select it if the matches use different adapters.",
   host_unavailable: "The local machine label is unavailable. Check machine enrollment.",

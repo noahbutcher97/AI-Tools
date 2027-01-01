@@ -11,7 +11,7 @@ import { createAntigravityAdapter } from "./antigravity-adapter.mjs";
 import { builtinAdapter } from "./builtin-adapters.mjs";
 import { encodeProjectDir, locateClaudeSession, readClaudePresence } from "./claude-reader.mjs";
 import { parseArgs } from "./client.mjs";
-import { continuedStatus, continuing, createSessionSend, heldLock, launchArgs, RUN_PREFIX, runFile, waitedLately, waitFile } from "./closed-session.mjs";
+import { continuedStatus, continuing, createSessionSend, foreignPickup, heldLock, launchArgs, RUN_PREFIX, runFile, waitedLately, waitFile } from "./closed-session.mjs";
 import { childEnvironment, continueSession } from "./continue-worker.mjs";
 import { findExecutable } from "./relay-leaf.mjs";
 import { addIndexedSession } from "./fixtures/session-index.mjs";
@@ -493,6 +493,15 @@ test("a window that isn't seen is never opened twice, and its message stays stor
   assert.deepEqual(lost.log, ["receipt", "held"], "no window without the message");
   assert.equal((await lost.send()).cause, "hold_failed", "it is tried again at once");
   assert.equal(lost.held.length, 2);
+});
+
+test("only the session itself empties a closed session's queue", () => {
+  const ask = (presence, caller) => foreignPickup({ id, adapter: "sample", caller, adapters: [{ kind: "sample", closed: { presence: () => presence } }] });
+  assert.equal(ask("closed", null).cause, "session_closed");
+  assert.equal(ask("closed", { provider: "sample", id: "other" }).cause, "session_closed");
+  assert.equal(ask("closed", { provider: "sample", id }), null);
+  for (const presence of ["open", "running", "unknown"]) assert.equal(ask(presence, null), null);
+  assert.equal(foreignPickup({ id, adapter: "none", caller: null, adapters: [] }), null);
 });
 
 test("two senders open one window", async t => {

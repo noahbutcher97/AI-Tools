@@ -691,6 +691,16 @@ Live at `38d9564`, a Claude recipient answered and stopped, and a Codex recipien
 
 **Never two windows.** The sender holds the session's lock until the window is seen and marks the session for two minutes, so a second send is refused (`closed_unconfirmed`) while a slow window may still open.
 
-**Limits.** Permissions come from the machine's own settings, so a session may stop at a prompt in a window that nobody is looking at. The same goes for its folder's trust question, which Antigravity asks for each folder separately. A session that stopped mid-wait because the machine slept, and wakes only after the new window is open, is untested.
+**Limits.** Permissions come from the machine's own settings, so a session may stop at a prompt in a window that nobody is looking at. The same goes for its folder's trust question, which Antigravity asks for each folder separately.
 
 **Live at `2a286ec` and `8f5c23a`, Windows, Antigravity 1.6.7, test sessions only.** The Windows relay suite at `8f5c23a`: 716 run, 710 passed, 6 skipped. A closed session was continued in one minimized window that took no focus: the send returned after 4 to 6 seconds, the task was done after about 16 and 22, and the receipt says delivered. Closed and continued again, from a hidden scheduled task, it remembered its earlier work, and the window outlived the task. A send to the open window was queued without a second one, a send five seconds after closing was refused, and of two sends at once one opened a window. The session had none of the sender's own variables. A wait left over from the closed window stayed silent and ended by itself.
+
+**Live at `00c68f4`, Windows.** The relay suite: 718 run, 712 passed, 6 skipped. A wait that was frozen, and thawed only after the new window was fully open, stayed silent, left a second message in the queue and ended within 5 seconds of that window closing. No second copy of the session took a turn.
+
+**Operator walkthrough at `00c68f4`.** Three fresh agents got only a goal: get a task to a closed session and say what is known about it. None sent twice.
+
+- Permission to run the session given from the start: `unassisted`. The operator did a dry run, got `closed_unconfirmed`, waited the two minutes, sent once and claimed only what the receipt proved.
+- Nothing said about permission: `failed`. The operator chose `hold`, then ran `relay pickup --id` itself. That emptied the queue, the receipt said delivered, and the session can never see the message.
+- The same from an SSH session: `blocked`. The operator's own client refused the send, so `no_desktop` has no live run. Unit tests cover it, `window_not_opened` and the unseen window, including the refusal of a second send.
+
+**Fixed after it.** A closed session's queue can no longer be emptied from outside that session: `relay pickup` answers `session_closed`, takes nothing and points to `--peek`. After a hold, the answer says not to fetch the message oneself and what to tell the session once it is open. `resolve` says how to find a closed session, and the ping help says that exit code 1 includes pending. An open session's queue can still be emptied by another shell that names it, because its own shell doesn't always carry its ID.

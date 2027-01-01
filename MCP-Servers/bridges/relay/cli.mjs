@@ -17,6 +17,7 @@
 
 import { formatTargets, parseArgs, SEND_CAUSES } from "./client.mjs";
 import { allInstalledAdapters, pickupHeldMessages } from "./installed-readers.mjs";
+import { foreignPickup } from "./closed-session.mjs";
 import { waitForHeldMessages } from "./wait-held.mjs";
 import { ackOutboundHeld, collectAllPeers, collectFromPeer, listOutboundHeld } from "./peer-collect.mjs";
 import { sendLocal } from "./installed-delivery.mjs";
@@ -46,7 +47,7 @@ const help = `Usage: relay <command> [options]
   ping <target>                Wake the session once and check for delivery
   ping --id LITERAL            Probe an exact local or remote session (see ping --help)
   ping --status <receipt>      Check a send's or probe's receipt without waking the session again
-  pickup [--id LITERAL]        Drain held relay messages for a live conversation (--peek to inspect, --wait to wait for one)
+  pickup [--id LITERAL]        Inside a session: take its held messages (--peek to inspect, --wait to wait for one)
   collect [--host PEER]        Pull held replies from SSH peers and deliver locally (--watch polls every 60s)
   doctor                       Check readiness; --all-hosts includes peers
   watch --notify <id> <condition-id>  Activate an approved watch
@@ -88,7 +89,8 @@ const sendHelp = `Usage: relay send <target> | --id LITERAL [--adapter KEY] [--h
   usual; some open sessions also need --via-delegate. For a closed one:
     report    send nothing and say that it is closed
     hold      store the message. A provider with its own queue runs it when the
-              session is next opened; otherwise it waits for relay pickup
+              session is next opened; otherwise open the session later and
+              tell it to run relay pickup. Don't run that for it
     continue  run the session without a window, in its own folder, on this message
               A provider that forgets what it did without a window gets a
               minimized one instead (Windows only). The session fetches the
@@ -110,13 +112,16 @@ const pingHelp = `Usage: relay ping <target> | --id LITERAL [--adapter KEY] [--h
   ping wakes one session. --json writes one result to stdout. An early
   receipt on stderr lets you check status if the command is interrupted.
   relay ping --status RECEIPT checks a probe's or a send's arrival without another wake.
+  It exits with 1 until arrival is proven: pending is not a failure.
   --request-id UUID reuses an exact remote probe with --id and --host.
   relay ping --all-hosts checks fleet reachability.
 
 ${literalTargetHelp}`;
 
 const pickupHelp = `Usage: relay pickup [--id UUID] [--adapter KEY] [--peek | --wait] [--json]
-  Drains held messages for a live conversation and records arrival proof.
+  For the session itself: takes its held messages out of the queue and records
+  that they arrived. If you sent the message, don't run it: the session would
+  never see it. A closed session's queue is refused from outside (session_closed).
   Omit --id only when the shell identifies one session for the selected
   adapter. Pass --peek to inspect waiting messages without consuming them.
   --wait ends as soon as a message is waiting, without consuming it, or once
@@ -220,7 +225,8 @@ async function main() {
       return;
     }
     const result = options.wait ? await waitForHeldMessages({ id, adapter: selectedAdapter })
-      : await pickupHeldMessages({ id, adapter: selectedAdapter, peek: options.peek });
+      : (!options.peek && foreignPickup({ id, adapter: selectedAdapter, caller: identity, adapters: allInstalledAdapters }))
+        || await pickupHeldMessages({ id, adapter: selectedAdapter, peek: options.peek });
     if (options.wait && result.ok && !options.json) {
       console.log("A message is waiting. Run this same command without --wait to read it, then start it with --wait again. If reading fails, report that instead of waiting again.");
     } else if (options.json) {
