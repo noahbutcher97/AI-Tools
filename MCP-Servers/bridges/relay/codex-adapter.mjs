@@ -4,7 +4,7 @@ import path from "node:path";
 import { matches, UUID } from "./delivery-protocol.mjs";
 import { runProvider } from "./provider-process.mjs";
 import { isHeld, formatDuration, GENERIC_SEND_CAUSES as SEND_CAUSES, isThreadId, normalizeCapabilities, reserveReceipt } from "./relay-leaf.mjs";
-import { codexProof, defaultCodexHome, defaultOpenDb, readCodexTargets, resolveCodexReference, threadIsInStore } from "./codex-reader.mjs";
+import { codexProof, defaultCodexHome, defaultOpenDb, locateCodexThread, readCodexPresence, readCodexTargets, resolveCodexReference, threadIsInStore } from "./codex-reader.mjs";
 
 export const CODEX_META_KEY = "x-codex-turn-metadata";
 const capabilities = normalizeCapabilities({ capabilities: {
@@ -80,7 +80,7 @@ export function resolveCodexCommand({
 export async function defaultRunQueue(threadId, text, {
   resolveCommand = resolveCodexCommand,
   run = runProvider,
-  codexHome = defaultCodexHome(),
+  codexHome = defaultCodexHome(), resume = false,
 } = {}) {
   const resolved = resolveCommand();
   if (!resolved) throw new Error("No shell-free Codex launcher found on PATH; use a native codex.exe or an npm launcher with adjacent node_modules/@openai/codex/bin/codex.js");
@@ -88,7 +88,7 @@ export async function defaultRunQueue(threadId, text, {
   // pinning the queue to the same store discovery and cursor capture used.
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => key.toUpperCase() !== "CODEX_HOME"));
   env.CODEX_HOME = codexHome;
-  return run(resolved.command, [...resolved.prefix, "queue", "--thread", threadId, "--message", text], { env });
+  return run(resolved.command, [...resolved.prefix, "queue", "--thread", threadId, "--message", text, ...(resume ? ["--resume"] : [])], { env });
 }
 
 // Undelivered messages waiting on a thread past the wake threshold. Returns
@@ -310,11 +310,35 @@ async function deliverLegacy(ctx) {
   };
 }
 
+// Codex keeps a queue for closed threads too, so a held message is simply
+// queued. --resume then loads the thread in the local Codex daemon, with the
+// folder, model and approval policy the thread was saved with, but with this
+// machine's default sandbox; locateCodexThread marks a thread that would widen. A failed resume is
+// only a warning beside exit 0 (Codex CLI 0.180.0), and leaves the message queued.
+const RESUME_FAILED = /message was queued, but could not resume/i;
+async function submitClosed(id, text, { resume, runQueue = defaultRunQueue, codexHome = defaultCodexHome() } = {}) {
+  let outcome;
+  try { outcome = await runQueue(id, text, { codexHome, resume }); } catch { return "unknown"; }
+  const receipt = QUEUE_CONFIRMATION.exec(outcome.stdout || "");
+  if (outcome.code !== 0 || !receipt) return "unknown";
+  if (!resume) return "held";
+  return RESUME_FAILED.test(outcome.stderr || "") ? "resume_failed" : "resumed";
+}
+
+const closed = Object.freeze({
+  locate: locateCodexThread,
+  presence: readCodexPresence,
+  callerEnv: /^CODEX_(THREAD|SESSION)_ID$/i,
+  submit: submitClosed,
+  resumeFailedDetail: "Codex stored the message but could not continue the thread. Start its local daemon with: codex app-server daemon start. The message runs when the thread is next opened or continued, so don't send it again.",
+});
+
 export function createCodexAdapter() {
   return Object.freeze({
     kind: "codex",
     capabilities,
     proof: codexProof,
+    closed,
     // Worst-case Windows argument quoting plus image path and fixed arguments.
     maxEnvelopeChars: Math.floor((32767 - 1024) / 2),
     remoteRoute({ available, check, reference, run, capture, verify }) {

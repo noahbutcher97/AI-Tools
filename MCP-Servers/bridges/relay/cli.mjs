@@ -40,6 +40,8 @@ const help = `Usage: relay <command> [options]
                                Look up an exact session ID locally or on one enrolled host
   send <target> --message TEXT Send a notice; --dry-run previews the destination
   send --id LITERAL            Send to an exact local or remote session (see send --help)
+  send --id LITERAL --if-closed continue
+                               Reach a local session even if it is closed (also hold, report)
   ping <target>                Wake the session once and check for delivery
   ping --id LITERAL            Probe an exact local or remote session (see ping --help)
   ping --status <receipt>      Check a send's or probe's receipt without waking the session again
@@ -79,6 +81,22 @@ const sendHelp = `Usage: relay send <target> | --id LITERAL [--adapter KEY] [--h
   If recovery is unavailable, stdout includes unsavedMessage. Keep that output private.
   If the write is uncertain, check the reported file and any receipt before retrying.
   --request-id UUID reuses a remote request. Keep the original receipt for status.
+
+  --if-closed CHOICE reaches one exact session (--id) whether it is open or closed.
+  It works on the machine the session is on. An open session gets the message as
+  usual; some open sessions also need --via-delegate. For a closed one:
+    report    send nothing and say that it is closed
+    hold      store the message. A provider with its own queue runs it when the
+              session is next opened; otherwise it waits for relay pickup
+    continue  run the session without a window, in its own folder, on this message
+  Relay continues a session only once its process is confirmed gone. Don't open
+  it again before the receipt says the run has ended. It works unattended with
+  the permissions it was last used with, including bypassed prompts. A sender
+  can't change them. The machine's owner can, per provider and folder, in
+  ~/.cross-agent-relay/continue.json.
+  A continued session keeps the model it last used, where its provider records
+  one. --model NAME and --effort LEVEL set them for this run. The owner's own
+  settings win. The result names the model, or says that it isn't known.
 
 ${literalTargetHelp}`;
 
@@ -349,7 +367,8 @@ async function runSend(options) {
     inReplyTo: options.inReplyTo,
   };
   const result = options.selector
-    ? await addressedEffect("send", options.selector, { ...sendOptions, requestId: options.requestId, onHandle: printReceipt })
+    ? await addressedEffect("send", options.selector, { ...sendOptions, requestId: options.requestId, onHandle: printReceipt,
+      ...(options.ifClosed && { ifClosed: options.ifClosed, model: options.model, effort: options.effort }) })
     : await sendAddressed({ ...sendOptions, to: options.to, requestId: options.requestId }, { onHandle: printReceipt });
 
   if (options.json) {

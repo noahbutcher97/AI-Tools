@@ -2,9 +2,10 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { runProvider } from "./provider-process.mjs";
-import { buildRelayEnvelopeWithVia, GENERIC_SEND_CAUSES as SEND_CAUSES, normalizeCapabilities, reserveReceipt } from "./relay-leaf.mjs";
+import { buildRelayEnvelopeWithVia, findExecutable, GENERIC_SEND_CAUSES as SEND_CAUSES, modelFlags, normalizeCapabilities, reserveReceipt } from "./relay-leaf.mjs";
 import {
-  claudeProof, defaultClaudeSessionsDir, readClaudeTargets, readClaudePermissionClass, resolveClaudeReference,
+  claudeProof, claudeTranscriptHas, defaultClaudeSessionsDir, locateClaudeSession, readClaudeModel, readClaudePermissionMode, readClaudePresence, readClaudeTargets,
+  readClaudePermissionClass, resolveClaudeReference,
 } from "./claude-reader.mjs";
 
 const delegateTransport = Object.freeze({
@@ -292,11 +293,35 @@ async function deliverLegacy(ctx) {
     Object.hasOwn(DELEGATE_PERMISSION_MODES, permissionClass ?? "") ? permissionClass : "bypass");
 }
 
+// Continuing a closed session without a window. It keeps the permission mode
+// and the model the session last recorded, unless this machine's own settings
+// name one. Left out, the machine's default model would take over.
+const PERMISSION_FLAGS = ["--permission-mode", "--dangerously-skip-permissions"];
+const closed = Object.freeze({
+  locate: locateClaudeSession,
+  presence: readClaudePresence,
+  arrived: claudeTranscriptHas,
+  // Everything about the calling session, and a config folder other than the
+  // one relay checked. How this machine signs in stays.
+  callerEnv: /^(CLAUDECODE|CLAUDE_CONFIG_DIR|CLAUDE_CODE_(?!OAUTH_TOKEN$|USE_|SKIP_\w+_AUTH$|CLIENT_|GIT_BASH_PATH$).*)$/i,
+  invocation({ id, cwd, text, args = [], model, effort }, options = {}) {
+    const command = findExecutable("claude", options);
+    if (!command) return null;
+    let mode = null, last = null;
+    try { mode = readClaudePermissionMode({ id, cwd }, options); } catch { /* the provider's default applies */ }
+    const own = args.some(arg => PERMISSION_FLAGS.includes(arg.split("=")[0])) || !mode ? [] : ["--permission-mode", mode];
+    if (!model) try { last = readClaudeModel({ id, cwd }, options); } catch { /* reported as unknown */ }
+    const choice = modelFlags(args, { model: model ?? last, effort });
+    return { command, args: ["-p", "--resume", id, ...own, ...choice.args, ...args], stdin: text, model: choice.model };
+  },
+});
+
 export function createClaudeAdapter() {
   return Object.freeze({
     kind: "claude",
     capabilities,
     proof: claudeProof,
+    closed,
     identify(env) {
       return { id: env.CLAUDE_CODE_SESSION_ID };
     },

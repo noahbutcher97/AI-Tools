@@ -201,7 +201,8 @@ test("MCP send and ping refuse mixed selectors and unknown fields before deliver
       const legacy = name === "relay_send" ? "to" : "target";
       const base = name === "relay_send" ? { message: "fixture", dry_run: true } : {};
       const mixed = [{}, { adapter: "fixture" }, { [legacy]: "old", id: "new" }, { [legacy]: "old", host: "desk" }];
-      if (name === "relay_send") mixed.push({ id: "literal", request_id: "remote" });
+      if (name === "relay_send") mixed.push({ id: "literal", request_id: "remote" }, { to: "old", if_closed: "hold" },
+        { id: "literal", host: "desk", request_id: "remote", if_closed: "hold" }, { id: "literal", re: "turn", if_closed: "hold" });
       else mixed.push({ id: "literal", status: "receipt" }, { id: "literal", all_hosts: true }, { status: "receipt", adapter: "fixture" });
       for (const args of mixed) {
         const response = await client.callTool({ name, arguments: { ...base, ...args } });

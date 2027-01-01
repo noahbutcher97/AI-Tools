@@ -1,6 +1,6 @@
 import { localHostLabel } from "./local-address.mjs";
 import { activePeers, peerEffect } from "./ssh-peers.mjs";
-import { pingBound, sendExact } from "./installed-delivery.mjs";
+import { pingBound, sendExact, sendSession } from "./installed-delivery.mjs";
 import { loadDirectory, requestHost, INVENTORY_SURVEY_MS } from "./fleet.mjs";
 import { resolveAddress } from "./resolve-address.mjs";
 import { digest, exactKeys, matches, newRequestId, UUID } from "./delivery-protocol.mjs";
@@ -78,6 +78,14 @@ export async function addressedEffect(action, selector, options = {}) {
   if (peers && host === peers.local) {
     const { host: _, ...local } = selector;
     return addressedEffect(action, local, options);
+  }
+  if (options.ifClosed !== undefined) {
+    let local = null;
+    if (host !== undefined) try { local = localHostLabel(); } catch { /* refused below */ }
+    if (action !== "send" || options.requestId !== undefined || (host !== undefined && local !== host)) return failed("nonlocal_host", {
+      dispatch: "not_submitted", detail: "A closed session can only be reached on its own machine. Run this there." });
+    const { requestId: _, ...send } = options;
+    return sendSession(selector, send);
   }
   if (peers && options.requestId === undefined) {
     const result = await peerEffect(peers, action, selector, options);

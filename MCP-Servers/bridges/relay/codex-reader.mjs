@@ -273,6 +273,47 @@ export async function threadIsInStore(codexHome, id, openDb) {
   }
 }
 
+// Whether a thread is loaded somewhere, from its writer lock. Codex keeps the
+// lock files of closed threads, so only a held lock counts.
+export function readCodexPresence(id, { codexHome = defaultCodexHome(), platform = process.platform, isLockHeld = isHeld } = {}) {
+  const lock = path.join(codexHome, "thread-writer-locks", id + ".lock");
+  try {
+    if (!fs.existsSync(path.dirname(lock))) return "unknown";
+    return (platform === "win32" ? isLockHeld(lock) : fs.existsSync(lock)) ? "open" : "closed";
+  } catch { return "unknown"; }
+}
+
+// Whether the thread's last turn ran with full access. Codex CLI 0.180.0 loads a
+// continued thread with this machine's default sandbox, not the thread's own,
+// so a restricted one would come back with more rights. Its index records the
+// newest turn's policy in either of two formats. Anything else, or no record,
+// counts as restricted.
+const FULL_ACCESS = new Set(["disabled", "danger-full-access"]);
+async function hasFullAccess(codexHome, id, openDb) {
+  let db;
+  try {
+    db = await openDb(path.join(codexHome, "state_5.sqlite"));
+    const row = db.prepare("select sandbox_policy from threads where lower(id) = ?").get(id.toLowerCase());
+    return FULL_ACCESS.has(JSON.parse(row.sandbox_policy).type);
+  } catch { return false; } finally { db?.close?.(); }
+}
+
+// A saved thread that a person's session may receive messages in, or null. The
+// same provenance rule as for an open thread: never one of Codex's subagents.
+export async function locateCodexThread(id, { codexHome = defaultCodexHome(), openDb = defaultOpenDb,
+  registeredThreadsFile = defaultRegisteredThreadsFile() } = {}) {
+  const warnings = [];
+  const index = await readThreadIndex(codexHome, openDb, warnings);
+  if (!index) {
+    if (warnings.length) throw new Error("thread index unreadable");
+    return null;
+  }
+  const row = index.get(id.toLowerCase());
+  if (!row?.rolloutPath) return null;
+  const vouched = !row.threadSource && readRegisteredThreads(registeredThreadsFile, warnings).ids.has(id) && await isCliThread(codexHome, id, openDb);
+  return { cwd: row.cwd, widened: !await hasFullAccess(codexHome, id, openDb), ...(row.threadSource !== "user" && !vouched && { refused: "Codex doesn't classify this thread as a person's session, so relay won't continue it." }) };
+}
+
 export function openStore(codexHome, openDb) {
   const file = path.join(codexHome, "thread_history_1.sqlite");
   if (!fs.existsSync(file)) throw new Error(`thread store not found at ${file}`);

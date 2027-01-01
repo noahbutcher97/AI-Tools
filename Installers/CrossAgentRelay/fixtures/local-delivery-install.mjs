@@ -4,7 +4,7 @@ import { installedAdapters, permitsLocalProof, resolveLocalAddress, resolveLocal
 const installed = createInstalledDelivery({
   resolve: resolveLocalAddress, resolveAlias: resolveLocalAlias, checkProofBinding: permitsLocalProof, adapters: installedAdapters,
 });
-export const { sendBound, pingBound, sendLocal, pingLocal, status: localReceiptStatus } = installed;
+export const { sendBound, pingBound, sendLocal, pingLocal, sendSession, status: localReceiptStatus } = installed;
 
 // Exercise the exact selector's result forwarding with a recovery-producing
 // local sender. Production bound sends skip recovery on the receiving side.

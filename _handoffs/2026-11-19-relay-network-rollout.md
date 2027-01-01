@@ -621,3 +621,42 @@ Live at `38d9564`, a Claude recipient answered and stopped, and a Codex recipien
 **Evidence.** The hold notice and the attachment record were read from real transcripts of 2.1.354. The relay suite ran on Linux: 658 tests, 634 passed, 24 skipped, none failed. The proof and send receipt tests also passed on Windows.
 
 **Unexercised.** No held send was run live against this code. Also unexercised: the full suite on Windows, the SSH peer route, and the operator walkthrough for the new wording. A hold that happens after the two-second wait shows only in a later `ping --status`.
+
+## 2027-01-01: Reach a session whose window is closed
+
+**Problem.** Relay could only reach an open session. Every provider can continue a saved session without a window, so a sender had to know each provider's own command, and nothing stopped them from continuing a session that was still open.
+
+**Change.** `relay send --id <session> --if-closed report|hold|continue`, and `if_closed` on the MCP send tool.
+- An open session gets the message through the ordinary route, whatever the choice.
+- `report` says that the session is closed and sends nothing. `hold` leaves the message for the session. `continue` runs the session without a window, with the message as its prompt.
+- A continued Claude Code or Antigravity session runs in a detached worker, so the command returns once it has started. Its receipt (`continued.<id>`) reads pending, delivered, finished, failed or unknown through `relay ping --status`. Codex continues its thread through its own local daemon and keeps its ordinary receipt.
+- Delivered means that the message was found in the session's own record. Finished means only that the program ended normally, which is all that is known for Antigravity.
+- A continued session works unattended. A Claude Code session keeps the permission mode recorded in its transcript, bypassed prompts included. The machine's owner can set launch arguments per provider and folder in `~/.cross-agent-relay/continue.json`. A sender can't pass any. A rule for Codex is refused, because its daemon takes none.
+- A continued session keeps its model: Claude Code's is read from the last answer in its transcript. Antigravity's saved conversation doesn't tell relay its model, so the sender names it with `--model` and `--effort`; otherwise the result says that the machine's default applies. The owner's launch arguments win. Codex keeps its model and effort by itself.
+- A Codex thread is continued only if its last turn had full access. Codex CLI 0.180.0 continues a thread with the machine's default sandbox, so a restricted thread would come back with more rights. Its index records the last turn's policy; anything restricted, unknown or unreadable is refused as `permissions_not_kept`, and hold still works. Codex offers no way to name a sandbox for a queued message. A thread that was widened before, by anything, can't be recognised.
+- A running worker touches its record every 20 seconds. A record that has been silent for two minutes reads as unknown, because its process number may belong to another program.
+- The caller's session variables and config folder don't reach the continued session.
+
+**Built-in limit.** A session is continued only after its process is confirmed gone, checked again right before the start and with one continuation per session at a time. Codex's own daemon is the single writer of its threads, so for Codex there is one check. Live trials had shown why: continuing an open Claude Code session split its history and lost work, and an open Antigravity window did not show what the second process did. When relay can't tell, it refuses. No option lifts this. When to use each choice is left to the workspace's own rules.
+
+**Limits.** Only a session on the same machine can be continued. Relay can't stop a person from opening the session's window while it runs unattended. The receipt says so if the window is still open at the end. A Claude Code window that leaves no registry entry is noticed only while its transcript changes: a session whose transcript changed in the last two minutes is not continued yet, and an unregistered window that has been idle for longer is not noticed at all. Whether every kind of window registers has to be confirmed live. A session whose registry entry is older than the machine's last start, with that process number in use again, is refused.
+
+**Review.** An independent review of `fa3084a` found three ways in which an uncertain answer was read as closed (a corrected clock, an unregistered Claude Code window, a missing Antigravity presence folder), and receipts that claimed more than was known. The clock and the folder are fixed. The unregistered window is narrowed, as described under Limits. A second pass on `0b0e343` found no blocker; its six smaller findings are fixed.
+
+**Evidence.** Relay suite on Linux: 706 tests, 681 passed, 25 skipped, none failed. It includes a run of the command line against a stand-in program that outlives the command.
+
+**Live on Windows, `c259a1e`, one run per case.** Closed sessions of all three providers were continued without a window and answered from memory: Claude Code in 12 s, Antigravity in 36 s, Codex in 34 s. A normally closed or killed Claude Code window read as unconfirmed for about two minutes, then as closed. A second send during a run was refused. Hold and pickup worked for Claude Code. An open Antigravity window accepted the message and didn't act on it in almost five minutes. Claude Code and Antigravity came back on the machine's default model, which the model lines above fix. Not tried: a busy, held or killed Codex session, Codex without its daemon running, and a Claude Code session with bypassed prompts.
+
+**Windows suite, `c259a1e`.** 700 tests, 694 passed, 5 skipped, 1 failed: the new test for a leftover program could not delete its own folder while that program was still in it. Fixed in `2287927`.
+
+**Flaky on hosted Windows.** Two `run-handoff` tests failed once on `2287927` with `not_started` and passed on a re-run of the same commit. This change doesn't touch the code they test. The likely cause is their start deadline on a slow runner; that is not proven.
+
+**Live on Windows, `d960c2e`.** A Claude Code session kept its model, and an Antigravity session kept the one named with `--model` and `--effort`. A Codex thread started with `workspace-write` came back with full access, which the refusal above now prevents. In 87 threads compared, the index matched the newest turn on full or restricted access. A finished Codex thread read as open for about one minute, then as closed. Whether a Claude Code session keeps its effort is not known; a sender can name it.
+
+**Live on Windows, `5b4a72d`.** A closed `workspace-write` Codex thread was refused as `permissions_not_kept`; its queue, index row and transcript were unchanged. Hold was accepted, and the thread took no turn in the three minutes watched. A full-access thread was continued and kept its access, model and effort.
+
+**Operator walkthrough, `5b4a72d`.** Recovery passed. First use ended `blocked` in three of three runs, with nothing sent: the operator typed `ping --host desk-b --id <id>`, which the practice terminal can't route. This is the gap recorded on 2026-12-07 and still deferred, so first use remains unproven on this revision.
+
+**Review of `49dae11`.** Five findings fixed, tested on Linux only: an open desktop conversation is found without the command line version's records, an answer too long to parse still names its model, an empty `--model` is refused, the plain output names the model, and a finished run no longer waits two seconds.
+
+**Known limits.** There is no pickup for a message held for Codex, so one that is no longer wanted stays queued until its thread is next opened. If a worker dies and another program takes its process number, that session can't be continued until the program exits.

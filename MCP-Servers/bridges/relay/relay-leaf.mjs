@@ -332,6 +332,41 @@ export function normalizeCapabilities(adapter = {}) {
   });
 }
 
+// Whether a process exists. Access denied means it exists under another account.
+export function processAlive(pid) {
+  try { process.kill(pid, 0); return true; } catch (err) { return err.code !== "ESRCH"; }
+}
+
+// The model and effort flags for a continued session, and the model it will
+// use, or null when only this machine's default applies. Flags the machine's
+// owner set in `args` win over the ones asked for.
+export function modelFlags(args, wanted) {
+  const out = [];
+  let model = wanted.model ?? null;
+  for (const name of ["model", "effort"]) {
+    const flag = "--" + name, at = args.findIndex(arg => arg === flag || arg.startsWith(flag + "="));
+    if (at !== -1) { if (name === "model") model = args[at].includes("=") ? args[at].slice(flag.length + 1) : args[at + 1] ?? null; }
+    else if (wanted[name]) out.push(flag, wanted[name]);
+  }
+  return { args: out, model };
+}
+
+// First shell-free executable of these names on PATH. A batch or script wrapper
+// is not returned: it would put the message through a shell's quoting.
+export function findExecutable(name, { platform = process.platform, pathValue = process.env.PATH || "" } = {}) {
+  const windows = platform === "win32";
+  for (const dir of pathValue.split(windows ? ";" : ":")) {
+    if (!path.isAbsolute(dir)) continue;
+    const file = path.join(dir, windows ? name + ".exe" : name);
+    try {
+      if (!fs.statSync(file).isFile()) continue;
+      if (!windows) fs.accessSync(file, fs.constants.X_OK);
+      return file;
+    } catch { /* absent, unreadable or not executable: try the next */ }
+  }
+  return null;
+}
+
 // libuv's UV_FS_O_EXLOCK: open with no sharing. It fails while anyone else has
 // the file open and writes nothing.
 const NO_SHARING = 0x10000000;

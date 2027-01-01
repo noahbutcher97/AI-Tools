@@ -42,6 +42,26 @@ async function describe(dir, ids, openDb) {
   }
 }
 
+// Presence of one conversation across the CLI and the desktop app. The lock
+// file stays behind after a window closes, so only a held lock counts.
+export function readAntigravityPresence(id, { geminiHome = path.join(os.homedir(), ".gemini"), platform = process.platform, isLockHeld = isHeld } = {}) {
+  if (platform !== "win32") return "unknown";
+  try {
+    if (ROOTS.some(root => isLockHeld(path.join(geminiHome, root, "presence", id + ".lock")))) return "open";
+    // No folder means this version records presence elsewhere, not that it is closed.
+    return fs.existsSync(path.join(geminiHome, ROOTS[0], "presence")) ? "closed" : "unknown";
+  } catch { return "unknown"; }
+}
+
+// Only the CLI's own conversations can be continued from a command line.
+export async function locateAntigravityConversation(id, { geminiHome = path.join(os.homedir(), ".gemini"), openDb = defaultOpenDb } = {}) {
+  const dir = path.join(geminiHome, ROOTS[0]);
+  if (!fs.existsSync(path.join(dir, "conversation_summaries.db"))) return null;
+  const row = (await describe(dir, [id], openDb)).get(id);
+  if (!row) return null;
+  return { cwd: workspaceOf(row.workspace_uris), ...(row.parent_conversation_id && { refused: "This conversation is a subagent's, not a session to send to." }) };
+}
+
 export function createAntigravityReader({
   geminiHome = path.join(os.homedir(), ".gemini"), platform = process.platform, openDb = defaultOpenDb,
 } = {}) {

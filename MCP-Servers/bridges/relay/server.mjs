@@ -163,15 +163,25 @@ server.registerTool("relay_send", {
       .string()
       .optional()
       .describe("The message id being answered, quoted from a relay header."),
+    if_closed: z.enum(["report", "hold", "continue"]).optional().describe(
+      "With an exact local id: what to do if that session is closed. report sends nothing and says so, hold stores the message until the session picks it up, continue runs the session without a window on this message, unattended and with the permissions it was last used with. An open session gets the message as usual."),
+    model: z.string().max(128).optional().describe("Only with if_closed continue: the model for this run. Left out, the session keeps the one it last used, where its provider records it."),
+    effort: z.string().max(128).optional().describe("Only with if_closed continue: the effort level for this run."),
   }).strict(),
   // NOT read-only: it queues a message into another agent's session. Claiming
   // otherwise to dodge an approval prompt would be a lie told to the host's
   // safety layer. It is non-destructive — it adds a message, removes nothing.
   annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
-}, async ({ to, id, adapter, host, message, dry_run = false, from, conversation, kind, in_reply_to, request_id, re }, extra) => {
+}, async ({ to, id, adapter, host, message, dry_run = false, from, conversation, kind, in_reply_to, request_id, re, if_closed, model, effort }, extra) => {
   if ((id === undefined) === (to === undefined) || (id === undefined && (adapter !== undefined || host !== undefined)) ||
       (id !== undefined && request_id !== undefined && host === undefined)) {
     return { ...toolJsonResult({ ok: false, cause: "invalid_send_mode", detail: "Use either to or id. Only id accepts adapter and host. A request_id requires a remote address." }), isError: true };
+  }
+  if (if_closed !== undefined && (id === undefined || request_id !== undefined || re !== undefined)) {
+    return { ...toolJsonResult({ ok: false, cause: "invalid_send_mode", detail: "if_closed needs an exact local id and can't be combined with request_id or re." }), isError: true };
+  }
+  if ((model !== undefined || effort !== undefined) && if_closed !== "continue") {
+    return { ...toolJsonResult({ ok: false, cause: "invalid_send_mode", detail: "model and effort go with if_closed continue." }), isError: true };
   }
   const options = {
     message,
@@ -190,7 +200,7 @@ server.registerTool("relay_send", {
     re,
   };
   if (id !== undefined) {
-    const result = await addressedEffect("send", { id, adapter, host }, { ...options, requestId: request_id });
+    const result = await addressedEffect("send", { id, adapter, host }, { ...options, requestId: request_id, ...(if_closed && { ifClosed: if_closed, model, effort }) });
     return { ...toolJsonResult(result), isError: !result.ok };
   }
   return toolJsonResult(await sendAddressed({ ...options, to, requestId: request_id }));
