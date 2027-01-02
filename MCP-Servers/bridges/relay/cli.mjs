@@ -100,8 +100,8 @@ const sendHelp = `Usage: relay send <target> | --id LITERAL [--adapter KEY] [--h
   Relay continues a session only once its process is confirmed gone. If it runs
   without a window, don't open it before the receipt says the run has ended. It
   works unattended with the permissions it was last used with, including bypassed
-  prompts. A sender can't change them. The machine's owner can, per provider and
-  folder, in ~/.cross-agent-relay/continue.json.
+  prompts. A sender can't change them. The machine's owner can, per provider, for
+  a folder or for one session, in ~/.cross-agent-relay/continue.json.
   A continued session keeps the model it last used, where its provider records
   one. --model NAME and --effort LEVEL set them for this run. The owner's own
   settings win. The result names the model, or says that it isn't known.
