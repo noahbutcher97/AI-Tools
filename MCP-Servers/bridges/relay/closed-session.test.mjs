@@ -13,7 +13,7 @@ import { encodeProjectDir, locateClaudeSession, readClaudePresence } from "./cla
 import { parseArgs } from "./client.mjs";
 import { continuedStatus, continuing, createSessionSend, foreignPickup, heldLock, launchArgs, RUN_PREFIX, runFile, waitedLately, waitFile } from "./closed-session.mjs";
 import { childEnvironment, continueSession } from "./continue-worker.mjs";
-import { findExecutable } from "./relay-leaf.mjs";
+import { findExecutable, processStartTime } from "./relay-leaf.mjs";
 import { addIndexedSession } from "./fixtures/session-index.mjs";
 import { holdWriter, releaseWriter } from "./fixtures/writer-lock.mjs";
 import { openMinimized, quoteArgument } from "./open-window.mjs";
@@ -292,6 +292,48 @@ test("Claude presence follows the process, not the registry file it leaves behin
   assert.equal(look({ alive: pid => pid === 77 }), "unknown");
   assert.equal(look({ alive: () => false }), "closed");
   assert.equal(readClaudePresence(id, { claudeSessionsDir: path.join(profile, "absent") }), "unknown");
+});
+
+test("a Claude registry entry whose process number was reused reads as closed", t => {
+  const profile = temp(t);
+  const { register } = savedClaude(profile);
+  const look = (startedOf, options = {}) => readClaudePresence(id, { ...claudeOptions(profile), now: Date.now() + 600000, bootTimeMs: 0, alive: () => true, startedOf, ...options });
+  // Neighbouring values that a JavaScript number can't tell apart.
+  const procStart = "134431330472083805";
+  const other = "134431330472083806";
+  for (const entry of [{}, { entrypoint: "sdk-cli" }, { sessionId: null }]) {
+    register(4242, { procStart, ...entry });
+    assert.equal(look(() => other), "closed", JSON.stringify(entry));
+  }
+  register(4242, { procStart });
+  assert.equal(look(() => procStart), "open");
+  assert.equal(look(() => null), "open", "a start time that can't be read proves nothing");
+  register(4242, { procStart: "0" + procStart });
+  assert.equal(look(() => procStart), "open", "the same time, written with a leading zero");
+  assert.equal(look(() => other), "closed");
+  register(4242, { procStart, startedAt: 1000 });
+  assert.equal(look(() => procStart, { bootTimeMs: 2000 }), "unknown", "older than this boot stays undecided");
+  assert.equal(look(() => other, { bootTimeMs: 2000 }), "closed");
+  assert.equal(look(() => null, { bootTimeMs: 2000 }), "unknown");
+  const unread = () => assert.fail("read a start time it can't use");
+  for (const value of [undefined, null, "", "Sat Jan  2 08:00:00 2027", 134431330472083805]) {
+    register(4242, { procStart: value });
+    assert.equal(look(unread), "open", String(value));
+  }
+  register(4242, { procStart, sessionId: "someone-else" });
+  assert.equal(look(unread), "closed");
+});
+
+test("a process start time is read exactly on Windows, and is null when it can't be", () => {
+  assert.equal(processStartTime(0), null);
+  assert.equal(processStartTime(-1), null);
+  assert.equal(processStartTime("1; exit"), null);
+  const mine = processStartTime(process.pid);
+  if (process.platform !== "win32") return assert.equal(mine, null);
+  assert.match(mine, /^\d{18}$/);
+  assert.equal(processStartTime(process.pid), mine);
+  const started = Number(BigInt(mine) / 10000n - 11644473600000n);
+  assert.ok(Math.abs(started - (Date.now() - process.uptime() * 1000)) < 5000, String(started));
 });
 
 test("a Claude session is continued from the folder its transcript belongs to, in its own permission mode", async t => {

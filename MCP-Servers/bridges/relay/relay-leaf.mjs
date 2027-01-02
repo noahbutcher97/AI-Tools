@@ -1,6 +1,7 @@
 // Shared provider-neutral leaf primitives for discovery, envelopes, capabilities,
 // receipts, and pinned file reads. Imports only node:*, ./delivery-protocol.mjs,
 // and ./host-meta.mjs so adapters and core modules form a strict one-way DAG.
+import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -335,6 +336,19 @@ export function normalizeCapabilities(adapter = {}) {
 // Whether a process exists. Access denied means it exists under another account.
 export function processAlive(pid) {
   try { process.kill(pid, 0); return true; } catch (err) { return err.code !== "ESRCH"; }
+}
+
+// When a process started, as the digits of a Windows file time: too large for
+// a number to hold exactly. Null when it can't be read, and off Windows.
+export function processStartTime(pid) {
+  if (process.platform !== "win32" || !Number.isSafeInteger(pid) || pid <= 0) return null;
+  try {
+    const shell = path.join(process.env.SystemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+    const out = execFileSync(shell, ["-NoProfile", "-NonInteractive", "-Command", `(Get-Process -Id ${pid} -ErrorAction Stop).StartTime.ToFileTimeUtc()`], {
+      encoding: "utf8", timeout: 5000, windowsHide: true, stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+    return /^\d+$/.test(out) ? out : null;
+  } catch { return null; }
 }
 
 // The model and effort flags for a continued session, and the model it will

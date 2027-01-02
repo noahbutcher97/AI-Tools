@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { matches, UUID, digest } from "./delivery-protocol.mjs";
-import { inventoryText, isThreadId, MAX_INPUT, pinnedFile, processAlive } from "./relay-leaf.mjs";
+import { inventoryText, isThreadId, MAX_INPUT, pinnedFile, processAlive, processStartTime } from "./relay-leaf.mjs";
 
 export function defaultClaudeSessionsDir() {
   return path.join(os.homedir(), ".claude", "sessions");
@@ -194,11 +194,13 @@ function lastInTranscript(target, options, { mark, max, pick, pickLong }) {
 
 // Whether a session is running, from the process behind its registry entry.
 // The entry outlives a window that was closed or killed, so the file alone
-// proves nothing. Anything that can't be read for a live process is unknown:
-// continuing a session whose window is open splits its history. A window that
-// ended normally leaves no entry, so a missing one reads as closed. Nothing
-// reads as closed while the transcript is fresh: an unregistered window may be
-// writing it. One that is unregistered and idle can't be seen.
+// proves nothing, and its process number may belong to another program by now:
+// only a start time that differs from the recorded one shows that. Anything
+// that can't be read for a live process is unknown: continuing a session whose
+// window is open splits its history. A window that ended normally leaves no
+// entry, so a missing one reads as closed. Nothing reads as closed while the
+// transcript is fresh: an unregistered window may be writing it. One that is
+// unregistered and idle can't be seen.
 const FRESH_TRANSCRIPT_MS = 2 * 60 * 1000;
 function transcriptIsFresh(id, options, now) {
   const root = projectsDir(options);
@@ -209,7 +211,7 @@ function transcriptIsFresh(id, options, now) {
 }
 
 export function readClaudePresence(id, {
-  claudeSessionsDir = defaultClaudeSessionsDir(), alive = processAlive, now = Date.now(), bootTimeMs = now - os.uptime() * 1000, ...options
+  claudeSessionsDir = defaultClaudeSessionsDir(), alive = processAlive, startedOf = processStartTime, now = Date.now(), bootTimeMs = now - os.uptime() * 1000, ...options
 } = {}) {
   let entries;
   try { entries = fs.readdirSync(claudeSessionsDir); } catch { return "unknown"; }
@@ -221,8 +223,11 @@ export function readClaudePresence(id, {
     const pid = Number(session?.pid ?? entry.slice(0, -".json".length));
     const live = Number.isSafeInteger(pid) && pid > 0 ? alive(pid) : true;
     if (!live) continue;
+    if (session?.sessionId && session.sessionId !== id) continue;
+    const recorded = typeof session?.procStart === "string" && /^\d+$/.test(session.procStart) ? session.procStart : null;
+    const started = recorded && startedOf(pid);
+    if (started && BigInt(started) !== BigInt(recorded)) continue;
     if (!session?.sessionId) { if (presence === "closed") presence = "unknown"; continue; }
-    if (session.sessionId !== id) continue;
     // Older than this boot: another process may hold the number now, or the
     // clock was corrected since. Neither can be told from the other.
     if (Number.isFinite(session.startedAt) && session.startedAt < bootTimeMs) { presence = "unknown"; continue; }
