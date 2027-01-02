@@ -308,8 +308,11 @@ test("a Claude registry entry whose process number was reused reads as closed", 
   register(4242, { procStart });
   assert.equal(look(() => procStart), "open");
   assert.equal(look(() => null), "open", "a start time that can't be read proves nothing");
+  register(4242, { procStart: "0" + procStart });
+  assert.equal(look(() => procStart), "open", "the same time, written with a leading zero");
+  assert.equal(look(() => other), "closed");
   register(4242, { procStart, startedAt: 1000 });
-  assert.equal(look(() => procStart, { bootTimeMs: 2000 }), "open", "the same process, so the clock was corrected");
+  assert.equal(look(() => procStart, { bootTimeMs: 2000 }), "unknown", "older than this boot stays undecided");
   assert.equal(look(() => other, { bootTimeMs: 2000 }), "closed");
   assert.equal(look(() => null, { bootTimeMs: 2000 }), "unknown");
   const unread = () => assert.fail("read a start time it can't use");

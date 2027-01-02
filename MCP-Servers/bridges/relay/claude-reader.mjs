@@ -226,12 +226,11 @@ export function readClaudePresence(id, {
     if (session?.sessionId && session.sessionId !== id) continue;
     const recorded = typeof session?.procStart === "string" && /^\d+$/.test(session.procStart) ? session.procStart : null;
     const started = recorded && startedOf(pid);
-    if (started && started !== recorded) continue;
+    if (started && BigInt(started) !== BigInt(recorded)) continue;
     if (!session?.sessionId) { if (presence === "closed") presence = "unknown"; continue; }
-    // Older than this boot, and no start time to compare: another process may
-    // hold the number now, or the clock was corrected since. Neither can be
-    // told from the other.
-    if (!started && Number.isFinite(session.startedAt) && session.startedAt < bootTimeMs) { presence = "unknown"; continue; }
+    // Older than this boot: another process may hold the number now, or the
+    // clock was corrected since. Neither can be told from the other.
+    if (Number.isFinite(session.startedAt) && session.startedAt < bootTimeMs) { presence = "unknown"; continue; }
     if (session.entrypoint !== "sdk-cli") return "open";
     presence = "running";
   }
