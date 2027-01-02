@@ -241,7 +241,17 @@ test("launch arguments come from the most specific folder, and a bad settings fi
   assert.deepEqual(launchArgs(f.profile, "sample", path.join(deep, "x")), ["--deep"]);
   assert.deepEqual(launchArgs(f.profile, "sample", f.cwd), ["--wide"]);
   assert.deepEqual(launchArgs(f.profile, "sample", f.cwd + "-sibling"), []);
-  for (const bad of ["{", { rules: [{ adapter: "sample", under: "relative", args: [] }] }, { rules: [], extra: 1 }]) {
+  write({ rules: [{ adapter: "sample", under: f.cwd, args: ["--wide"] }, { adapter: "sample", session: id, args: ["--own"] },
+    { adapter: "other", session: id, args: ["--other"] }] });
+  assert.deepEqual(launchArgs(f.profile, "sample", f.cwd, id), ["--own"], "a session's own rule wins over its folder's");
+  assert.deepEqual(launchArgs(f.profile, "sample", f.cwd, "another"), ["--wide"], "and reaches no other session in that folder");
+  assert.deepEqual(launchArgs(f.profile, "sample", f.cwd + "-sibling"), [], "a session rule needs a session");
+  write({ rules: [{ adapter: "sample", session: id, args: [] }, { adapter: "sample", under: f.cwd, args: ["--wide"] }] });
+  assert.deepEqual(launchArgs(f.profile, "sample", f.cwd, id), [], "an empty one takes the folder's away");
+  const until = "2030-01-01T00:00:00Z";
+  write({ rules: [{ adapter: "sample", session: id, until, args: ["--own"] }, { adapter: "sample", under: f.cwd, args: ["--wide"] }] });
+  assert.deepEqual([-1, 0].map(ms => launchArgs(f.profile, "sample", f.cwd, id, Date.parse(until) + ms)), [["--own"], ["--wide"]], "a rule ends at its time");
+  for (const bad of ["{", { rules: [{ adapter: "sample", session: id, until: "soon", args: [] }] }, { rules: [null] }, { rules: [{ adapter: "sample", session: "", args: [] }] }, { rules: [{ adapter: "sample", session: id, under: f.cwd, args: [] }] }, { rules: [{ adapter: "sample", under: "relative", args: [] }] }, { rules: [], extra: 1 }]) {
     write(bad);
     assert.equal((await f.send("continue")).cause, "settings_invalid");
   }

@@ -37,7 +37,7 @@ const details = {
   folder_unavailable: "The folder this session worked in is missing or unknown, so it can't be continued. Nothing was sent.",
   continue_unsupported: "Relay has no way to continue a closed session of this kind. Nothing was sent.",
   launcher_unavailable: "The program for this session was not found on PATH. Nothing was sent.",
-  settings_invalid: "~/.cross-agent-relay/continue.json can't be used, so nothing was continued or sent. Expected {\"rules\":[{\"adapter\":\"KEY\",\"under\":\"FOLDER\",\"args\":[\"--flag\"]}]}.",
+  settings_invalid: "~/.cross-agent-relay/continue.json can't be used, so nothing was continued or sent. Expected {\"rules\":[{\"adapter\":\"KEY\",\"under\":\"FOLDER\",\"args\":[\"--flag\"]}]}, where \"session\":\"ID\" can stand in place of \"under\", with \"until\":\"TIME\" if it ends.",
   settings_unsupported: "~/.cross-agent-relay/continue.json sets launch arguments for this session, but its provider continues it with its saved settings and takes none. Nothing was sent. Remove that rule, or use hold.",
   model_unsupported: "This session's provider continues it with the model and effort it was last used with, so relay can't set them. Nothing was sent. Leave them out.",
   permissions_not_kept: "This session worked with limited access, or its access is not recorded, and its provider would continue it with this machine's default access, which can be wider. Nothing was sent. Use hold, or open the session yourself.",
@@ -92,10 +92,11 @@ function touchedWithin(file, ms, now) {
 // Folder names differ by case only where the file system tells them apart.
 const folderKey = dir => process.platform === "win32" ? normalizeCwd(dir) : path.resolve(dir).replace(/\/$/, "");
 
-// Launch arguments the machine's owner sets per provider and folder, such as
-// the permissions an unattended session works with. They never come from a
-// sender. The most specific folder wins.
-export function launchArgs(profile, adapter, cwd) {
+// Launch arguments the machine's owner sets per provider, for a folder or for
+// one session, such as the permissions an unattended session works with. They
+// never come from a sender. A session's own rule wins until its time is up, then
+// the most specific folder.
+export function launchArgs(profile, adapter, cwd, id, now = Date.now()) {
   let config;
   try {
     config = JSON.parse(fs.readFileSync(path.join(relayDir(profile), SETTINGS), "utf8").replace(/^\uFEFF/, ""));
@@ -104,11 +105,18 @@ export function launchArgs(profile, adapter, cwd) {
     throw err;
   }
   const valid = exactKeys(config, ["rules"]) && Array.isArray(config.rules) && config.rules.every(rule =>
-    exactKeys(rule, ["adapter", "under", "args"]) && matches(HOST, rule.adapter) && typeof rule.under === "string" &&
-    path.isAbsolute(rule.under) && Array.isArray(rule.args) && rule.args.length <= 32 && rule.args.every(arg => inventoryText(arg, 1024)));
+    matches(HOST, rule?.adapter) && (Object.hasOwn(rule, "session")
+      ? exactKeys(rule, ["adapter", "session", "args", ...(Object.hasOwn(rule, "until") ? ["until"] : [])]) && inventoryText(rule.session, 128) &&
+        (!Object.hasOwn(rule, "until") || (typeof rule.until === "string" && Number.isFinite(Date.parse(rule.until))))
+      : exactKeys(rule, ["adapter", "under", "args"]) && typeof rule.under === "string" && path.isAbsolute(rule.under)) &&
+    Array.isArray(rule.args) && rule.args.length <= 32 && rule.args.every(arg => inventoryText(arg, 1024)));
   if (!valid) throw new Error("invalid continue settings");
+  const own = config.rules.find(rule => rule.adapter === adapter && rule.session !== undefined && rule.session === id &&
+    (rule.until === undefined || now < Date.parse(rule.until)));
+  if (own) return own.args;
   const folder = folderKey(cwd ?? "");
   const matching = config.rules.filter(rule => {
+    if (rule.session !== undefined) return false;
     const under = folderKey(rule.under);
     return rule.adapter === adapter && (folder === under || folder.startsWith(under + "/"));
   });
@@ -235,7 +243,7 @@ export function createSessionSend({ adapters, open, reserve, settle, hostLabel =
       // Continuing must never give a session more rights than it had.
       if (session.widened) return no("permissions_not_kept");
       let args;
-      try { args = launchArgs(profile, adapter.kind, session.cwd); } catch { return no("settings_invalid"); }
+      try { args = launchArgs(profile, adapter.kind, session.cwd, id); } catch { return no("settings_invalid"); }
       if (adapter.closed.submit && args.length) return no("settings_unsupported");
       if (adapter.closed.submit && (model || effort)) return no("model_unsupported");
       if (!session.cwd || !fs.statSync(session.cwd, { throwIfNoEntry: false })?.isDirectory()) return no("folder_unavailable");
